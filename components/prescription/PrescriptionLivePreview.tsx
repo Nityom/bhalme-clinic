@@ -587,7 +587,7 @@ export default function PrescriptionLivePreview({
             type="button"
             onClick={handlePrintablePrescription}
             disabled={loading || saving}
-            className="px-4 py-2 bg-[#7B1828] hover:bg-[#621320] text-white rounded-lg text-xs font-bold transition flex items-center gap-1.5 shadow-xs disabled:opacity-50 cursor-pointer"
+            className="px-4 py-2 bg-[#c02222] hover:bg-[#9e1b1b] text-white rounded-lg text-xs font-bold transition flex items-center gap-1.5 shadow-xs disabled:opacity-50 cursor-pointer"
           >
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path
@@ -602,213 +602,160 @@ export default function PrescriptionLivePreview({
         </div>
       )}
 
-      {/* Letterhead Container */}
-      <div className={`max-w-4xl mx-auto bg-white ${isModalPreview ? 'shadow-xl rounded-xl border border-slate-300 p-5 sm:p-7' : 'shadow-2xl rounded-2xl border border-slate-300 p-6 sm:p-9'} relative overflow-hidden font-sans text-slate-900 transition`}>
+      {/* Letterhead Container (Matching bhalme_prescription_2026.pdf) */}
+      <div
+        className={`max-w-4xl mx-auto bg-white ${
+          includeHeaderFooter
+            ? `${isModalPreview ? 'shadow-xl rounded-xl border border-[#dadada]' : 'shadow-2xl rounded-2xl border border-[#dadada]'}`
+            : `${isModalPreview ? 'shadow-xl rounded-xl border border-slate-300 p-5 sm:p-7' : 'shadow-2xl rounded-2xl border border-slate-300 p-6 sm:p-9'}`
+        } relative overflow-hidden font-sans text-slate-900 flex flex-col transition`}
+      >
         {/* Background Watermark */}
-        <img
-          src="/bhalme_logo.svg"
-          alt="Watermark"
-          className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-80 opacity-[0.08] pointer-events-none select-none"
-        />
+        {includeHeaderFooter && (
+          <img
+            src="/bhalme_logo.svg"
+            alt="Watermark"
+            className="absolute top-[55%] left-1/2 -translate-x-1/2 -translate-y-1/2 w-72 opacity-[0.06] pointer-events-none select-none z-0"
+          />
+        )}
 
-        {/* Top Meta Row */}
-        {includeHeaderFooter && <div className="flex justify-between items-center text-[11px] text-slate-500 font-mono border-b border-slate-200 pb-1.5 mb-3">
-          <span>
-            {formData.date
-              ? `${formatPrescriptionDate(formData.date)} ${new Date().toLocaleTimeString('en-US', {
-                hour: '2-digit',
-                minute: '2-digit',
-              })}`
-              : 'Live Preview'}
-          </span>
-          <span className="font-bold text-slate-700">Svaasth HMS</span>
-        </div>}
-
-        {/* Header Area */}
-        {includeHeaderFooter && <div className="flex justify-between items-start pb-3 border-b-2 border-slate-800 gap-4">
-          <div className="flex items-center pt-1">
+        {/* Official Bhalme Clinic Letterhead Header + Wave Pattern from PDF */}
+        {includeHeaderFooter && (
+          <div className="relative z-10 w-full">
             <img
-              src={hospitalConfig.branding.logoUrl}
-              alt={hospitalConfig.name}
-              className="h-16 w-auto object-contain"
+              src="/bhalme_letterhead_header.png"
+              alt="Bhalme Clinic — Dr. Nitin Bhalme & Dr. Minal Bhalme"
+              className="w-full h-auto block select-none"
             />
           </div>
+        )}
 
-          <div className="text-right">
-            {(() => {
-              const activeDoc = getDoctorProfile(selectedDoctorName);
-              return (
-                <>
-                  <h1 className="text-xl sm:text-2xl font-black text-[#7B1828] tracking-tight leading-tight">
-                    {activeDoc?.name || selectedDoctorName || 'Consulting Physician'}
-                  </h1>
-                  <div className="text-xs font-semibold text-slate-700 mt-0.5">
-                    {activeDoc?.degrees}
-                  </div>
-                  {activeDoc?.registrationNumber && (
-                    <div className="text-[11px] text-slate-500">Reg. No. {activeDoc.registrationNumber}</div>
-                  )}
-                  {activeDoc?.fellowshipOrDiplomate && (
-                    <div className="text-xs font-semibold text-slate-800">
-                      {activeDoc.fellowshipOrDiplomate}
-                    </div>
-                  )}
-                  {(() => {
-                    const spec = activeDoc?.subSpecialty || activeDoc?.designation || hospitalConfig.tagline;
-                    if (spec && spec.trim().toLowerCase() !== (activeDoc?.fellowshipOrDiplomate || '').trim().toLowerCase()) {
-                      return <div className="text-xs font-semibold text-slate-800">{spec}</div>;
-                    }
-                    return null;
-                  })()}
-                </>
-              );
-            })()}
-          </div>
-        </div>}
-
-        {/* Patient Bar */}
-        <div className="flex flex-wrap justify-between items-center py-2 text-xs sm:text-sm font-bold text-black border-b border-slate-300">
-          <div className="flex-1 min-w-[240px]">
-            <span>{formData.reference_number || patientReferenceNumber || 'CRX0001'}</span>
-            {formData.token ? (
-              <span className="ml-1 px-1.5 py-0.5 bg-emerald-50 text-emerald-800 rounded border border-emerald-200 text-[10px] font-black">
-                Token #{formData.token}
+        {/* Inner Sheet Body */}
+        <div className={`relative z-10 flex-1 flex flex-col ${includeHeaderFooter ? 'px-5 sm:px-8 pt-2 pb-3' : ''}`}>
+          {/* Patient Bar */}
+          <div className="flex flex-wrap justify-between items-center py-2 text-xs sm:text-sm font-bold text-black border-b border-[#e1c8b2]">
+            <div className="flex-1 min-w-[240px]">
+              <span>{formData.reference_number || patientReferenceNumber || 'CRX0001'}</span>
+              {formData.token ? (
+                <span className="ml-1 px-1.5 py-0.5 bg-amber-50 text-[#c02222] rounded border border-[#e1c8b2] text-[10px] font-black">
+                  Token #{formData.token}
+                </span>
+              ) : null}{' '}
+              :{' '}
+              <span>MR./MS. {(formData.patientName || 'PATIENT NAME').toUpperCase()}</span>{' '}
+              <span className="font-medium text-slate-700">
+                ({formData.age ? `${formData.age} Y` : '—'}
+                {formData.age && formData.sex ? ', ' : ''}
+                {formData.sex || ''})
               </span>
-            ) : null}{' '}
-            :{' '}
-            <span>MR./MS. {(formData.patientName || 'PATIENT NAME').toUpperCase()}</span>{' '}
-            <span className="font-medium text-slate-700">
-              ({formData.age ? `${formData.age} Y` : '—'}
-              {formData.age && formData.sex ? ', ' : ''}
-              {formData.sex || ''})
-            </span>
-            {formData.phoneNumber ? (
-              <span className="font-normal text-slate-600"> - Ph: {formData.phoneNumber}</span>
-            ) : (
-              ''
-            )}
+              {formData.phoneNumber ? (
+                <span className="font-normal text-slate-600"> - Ph: {formData.phoneNumber}</span>
+              ) : (
+                ''
+              )}
+            </div>
+            <div className="whitespace-nowrap font-bold text-slate-900">
+              Date:{' '}
+              {formatPrescriptionDate(formData.date || new Date().toISOString().slice(0, 10))}
+            </div>
           </div>
-          <div className="whitespace-nowrap font-bold text-slate-900">
-            Date:{' '}
-            {formatPrescriptionDate(formData.date || new Date().toISOString().slice(0, 10))}
+
+          {/* Dynamic Medical Body Sections in Custom User Order */}
+          <div className="space-y-1.5 mt-2">
+            {effectiveOrder.map((sectionKey) => {
+              switch (sectionKey) {
+                case 'vitals':
+                  return renderVitals();
+                case 'complaints':
+                  return renderComplaints();
+                case 'history':
+                  return renderHistory();
+                case 'findings':
+                  return renderFindings();
+                case 'diagnosis':
+                  return renderDiagnosis();
+                case 'drawing_board':
+                  return renderDrawingBoard();
+                case 'medicines':
+                  return renderMedicines();
+                case 'clinical_notes':
+                  return renderClinicalNotes();
+                case 'next_visit':
+                  return renderNextVisit();
+                default:
+                  return null;
+              }
+            })}
           </div>
-        </div>
 
-        {/* Dynamic Medical Body Sections in Custom User Order */}
-        <div className="space-y-1.5 mt-2">
-          {effectiveOrder.map((sectionKey) => {
-            switch (sectionKey) {
-              case 'vitals':
-                return renderVitals();
-              case 'complaints':
-                return renderComplaints();
-              case 'history':
-                return renderHistory();
-              case 'findings':
-                return renderFindings();
-              case 'diagnosis':
-                return renderDiagnosis();
-              case 'drawing_board':
-                return renderDrawingBoard();
-              case 'medicines':
-                return renderMedicines();
-              case 'clinical_notes':
-                return renderClinicalNotes();
-              case 'next_visit':
-                return renderNextVisit();
-              default:
-                return null;
-            }
-          })}
-        </div>
+          {/* Doctor Signature (Immediately after content on the right) */}
+          <div className="flex justify-end mt-3">
+            {renderSignature()}
+          </div>
 
-        {/* Doctor Signature (Immediately after content on the right) */}
-        <div className="flex justify-end mt-3">
-          {renderSignature()}
-        </div>
-
-        {/* Bottom Fixed Footer Container */}
-        <div className="mt-auto pt-3">
-          {includeHeaderFooter ? (
-            <>
-              {/* Validity Note & Generic Medicine Note */}
-              <div className="mb-2">
-                {!isGyno && (
-                  <div className="text-rose-700 font-extrabold text-[11px] tracking-wide">
-                    * Prescription is valid for 30 days only
-                  </div>
-                )}
-                <div className="text-slate-800 font-bold text-[10.5px]">
-                  * Medicine can be purchased from any medical store and in a generic form also
-                </div>
-              </div>
-
-              {/* Bottom Schedule Banner */}
-              <div className="pt-2 border-t-2 border-slate-300 text-center">
-                {hospitalConfig.schedule.clinicDetails && (
-                  <div className="flex items-center justify-center gap-2 mb-1.5 flex-wrap">
-                    <span className="bg-[#7B1828] text-white text-[11px] font-bold px-3 py-0.5 rounded-full">
-                      {hospitalConfig.schedule.clinicDetails.split('•')[0]?.trim()}
-                    </span>
-                    <span className="text-xs font-bold text-slate-900">
-                      {hospitalConfig.schedule.clinicDetails.split('•')[1]?.trim() || ''}
-                    </span>
-                  </div>
-                )}
-
-                <div className="text-xs sm:text-sm font-extrabold text-black">
-                  {hospitalConfig.tagline}
-                </div>
-
-                <div className="text-[11px] font-semibold text-slate-700 mt-0.5">
-                  <span className="font-bold text-[#7B1828]">OPD Time : </span>
-                  {hospitalConfig.schedule.opdTimings}
-                </div>
-
-                {hospitalConfig.schedule.sundayStatus && (
-                  <div className="text-[11px] font-bold text-[#7B1828] mt-0.5">{hospitalConfig.schedule.sundayStatus}</div>
-                )}
-
-                <div className="text-[10px] text-slate-600 mt-1">
-                  {hospitalConfig.address.fullFormatted} &nbsp;|&nbsp; Ph. : {hospitalConfig.contacts.phones.join(', ')}
-                </div>
-
-                <div className="h-1 bg-gradient-to-r from-purple-800 via-[#7B1828] to-purple-800 rounded mt-2"></div>
-              </div>
-
-              {/* Powered by Svaasth-HMS Line at Bottom Corner */}
-              {hospitalConfig.branding.poweredBySvasth && (
-                <div className="flex items-center justify-end gap-1.5 mt-2 pt-1 text-[10px] text-slate-500 text-right select-none">
-                  <span>Powered by</span>
-                  <img src={hospitalConfig.branding.svasthLogoUrl} alt="Svaasth HMS" className="h-3 w-auto inline-block" />
-                  <strong className="text-emerald-700 font-extrabold">Svaasth-HMS</strong>
+          {/* Validity Notes + P.T.O. */}
+          <div className="mt-auto pt-4 flex justify-between items-end gap-4">
+            <div className="flex-1">
+              {!isGyno && (
+                <div className="text-[#c02222] font-extrabold text-[11px] tracking-wide">
+                  * Prescription is valid for 30 days only
                 </div>
               )}
-            </>
-          ) : (
-            <div className="flex justify-between items-end gap-4 pt-2 border-t border-slate-200">
-              <div className="flex-1">
-                {!isGyno && (
-                  <div className="text-rose-700 font-extrabold text-[11px] tracking-wide">
-                    * Prescription is valid for 30 days only
-                  </div>
-                )}
-                <div className="text-slate-800 font-bold text-[10.5px]">
-                  * Medicine can be purchased from any medical store and in a generic form also
-                </div>
+              <div className="text-slate-800 font-bold text-[10.5px]">
+                * Medicine can be purchased from any medical store and in a generic form also
               </div>
-
-              {/* Powered by Svaasth-HMS Line at Bottom Corner */}
-              {hospitalConfig.branding.poweredBySvasth && (
+            </div>
+            {includeHeaderFooter ? (
+              <span className="text-[11px] font-bold text-slate-500 tracking-wider shrink-0">P.T.O.</span>
+            ) : (
+              hospitalConfig.branding.poweredBySvasth && (
                 <div className="flex items-center justify-end gap-1.5 text-[10px] text-slate-500 text-right select-none shrink-0">
                   <span>Powered by</span>
                   <img src={hospitalConfig.branding.svasthLogoUrl} alt="Svaasth HMS" className="h-3 w-auto inline-block" />
                   <strong className="text-emerald-700 font-extrabold">Svaasth-HMS</strong>
                 </div>
-              )}
-            </div>
-          )}
+              )
+            )}
+          </div>
         </div>
+
+        {/* Bottom Clinic Info Strip & Accent Bar matching bhalme_prescription_2026.pdf */}
+        {includeHeaderFooter && (
+          <div className="relative z-10 w-full mt-1">
+            <div className="border-t border-[#e1c8b2] bg-[#fdfaf7] px-5 sm:px-8 py-2 text-center">
+              <div className="text-[11px] sm:text-xs font-bold text-[#2b2b2a]">
+                <span className="text-[#c02222] font-extrabold">भलमे क्लिनीक</span>
+                {' • '}
+                नागपूर रोड, बडे चौक, वनमाली मेडीकल्स् च्या बाजूला, वर्धा. - ४४२००१
+              </div>
+              <div className="text-[10.5px] font-semibold text-slate-700 mt-0.5">
+                <span className="text-[#c02222] font-bold">डॉ. नितीन अ. भलमे :</span> स. १०.०० ते ७.३० (१ तास लंच ब्रेक)
+                {'  |  '}
+                <span className="text-[#c02222] font-bold">डॉ. मिनल नि. भलमे :</span> स. ११.०० ते २.००
+                {'  |  '}
+                <span className="text-[#c02222] font-bold">रविवार बंद</span>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 mt-1 pt-1 border-t border-[#e1c8b2]/50 text-[10px] text-slate-700">
+                <span className="font-bold text-[#7c4d2b]">
+                  नोंदणी व चौकशी : 7385381369 &nbsp;•&nbsp; व्हॉट्सअॅप मेसेज : 9422144878
+                </span>
+                {hospitalConfig.branding.poweredBySvasth && (
+                  <span className="inline-flex items-center gap-1 text-[9.5px] text-slate-500 select-none">
+                    <span>
+                      {formData.date
+                        ? `${formatPrescriptionDate(formData.date)}`
+                        : 'Live Preview'}
+                    </span>
+                    <span>• Powered by</span>
+                    <img src={hospitalConfig.branding.svasthLogoUrl} alt="Svaasth HMS" className="h-2.5 w-auto inline-block" />
+                    <strong className="text-emerald-700 font-extrabold">Svaasth-HMS</strong>
+                  </span>
+                )}
+              </div>
+            </div>
+            <div className="h-3.5 w-full bg-[#e1c8b2]" />
+          </div>
+        )}
       </div>
     </div>
   );

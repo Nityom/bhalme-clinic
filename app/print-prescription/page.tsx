@@ -889,7 +889,7 @@ function PrintPrescriptionContent() {
         @media print {
           @page {
             size: A4 portrait;
-            margin: ${includeHeaderFooter ? `5mm ${margins.right || 5}mm 5mm ${margins.left || 20}mm` : `${margins.top}mm ${margins.right || 5}mm ${margins.bottom}mm ${margins.left || 20}mm`};
+            margin: ${includeHeaderFooter ? '5mm 6mm 5mm 6mm' : `${margins.top}mm ${margins.right || 5}mm ${margins.bottom}mm ${margins.left || 20}mm`};
           }
 
           html, body {
@@ -914,13 +914,13 @@ function PrintPrescriptionContent() {
           .prescription-sheet {
             width: 100% !important;
             max-width: 100% !important;
-            height: ${includeHeaderFooter ? '268mm' : `calc(297mm - ${margins.top + margins.bottom}mm)`} !important;
-            max-height: ${includeHeaderFooter ? '268mm' : `calc(297mm - ${margins.top + margins.bottom}mm)`} !important;
-            min-height: ${includeHeaderFooter ? '268mm' : `calc(297mm - ${margins.top + margins.bottom}mm)`} !important;
+            height: ${includeHeaderFooter ? '282mm' : `calc(297mm - ${margins.top + margins.bottom}mm)`} !important;
+            max-height: ${includeHeaderFooter ? '282mm' : `calc(297mm - ${margins.top + margins.bottom}mm)`} !important;
+            min-height: ${includeHeaderFooter ? '282mm' : `calc(297mm - ${margins.top + margins.bottom}mm)`} !important;
             margin: 0 !important;
             padding: 0 !important;
             box-shadow: none !important;
-            border: none !important;
+            border: ${includeHeaderFooter ? '1px solid #dadada' : 'none'} !important;
             display: flex !important;
             flex-direction: column !important;
             justify-content: space-between !important;
@@ -935,8 +935,8 @@ function PrintPrescriptionContent() {
 
           .sheet-content {
             height: 100% !important;
-            max-height: ${includeHeaderFooter ? '268mm' : `calc(297mm - ${margins.top + margins.bottom}mm)`} !important;
-            min-height: ${includeHeaderFooter ? '268mm' : `calc(297mm - ${margins.top + margins.bottom}mm)`} !important;
+            max-height: ${includeHeaderFooter ? '282mm' : `calc(297mm - ${margins.top + margins.bottom}mm)`} !important;
+            min-height: ${includeHeaderFooter ? '282mm' : `calc(297mm - ${margins.top + margins.bottom}mm)`} !important;
             display: flex !important;
             flex-direction: column !important;
             justify-content: space-between !important;
@@ -979,8 +979,9 @@ function PrintPrescriptionContent() {
             max-width: 210mm;
             margin: 0 auto 40px auto;
             background: #ffffff;
+            border: ${includeHeaderFooter ? '1px solid #dadada' : 'none'};
             box-shadow: 0 4px 25px rgba(0, 0, 0, 0.15);
-            padding: ${includeHeaderFooter ? `5mm ${margins.right || 5}mm 8mm ${margins.left || 20}mm` : `${margins.top}mm ${margins.right || 5}mm ${margins.bottom}mm ${margins.left || 20}mm`};
+            padding: ${includeHeaderFooter ? '0' : `${margins.top}mm ${margins.right || 5}mm ${margins.bottom}mm ${margins.left || 20}mm`};
             box-sizing: border-box;
             display: flex;
             flex-direction: column;
@@ -990,7 +991,7 @@ function PrintPrescriptionContent() {
 
           .sheet-content {
             height: 100%;
-            min-height: calc(297mm - ${includeHeaderFooter ? '10mm' : `${margins.top + margins.bottom}mm`});
+            min-height: calc(297mm - ${includeHeaderFooter ? '2px' : `${margins.top + margins.bottom}mm`});
             display: flex;
             flex-direction: column;
             justify-content: space-between;
@@ -1058,6 +1059,81 @@ function PrintPrescriptionContent() {
           flex-shrink: 0;
           page-break-inside: avoid !important;
           break-inside: avoid !important;
+        }
+
+        /* ── Bhalme PDF Letterhead Layout ── */
+        .bhalme-letterhead-img {
+          width: 100%;
+          height: auto;
+          display: block;
+          user-select: none;
+        }
+
+        .sheet-body-padded {
+          padding: 2mm 6.5mm 2mm 6.5mm;
+          display: flex;
+          flex-direction: column;
+          flex: 1;
+        }
+
+        .bhalme-validity-row {
+          padding: 0 6.5mm 2.5mm 6.5mm;
+          display: flex;
+          justify-content: space-between;
+          align-items: flex-end;
+          gap: 12px;
+        }
+
+        .bhalme-footer-strip {
+          border-top: 1px solid #e1c8b2;
+          background-color: #fdfaf7;
+          padding: 2mm 6.5mm;
+          text-align: center;
+        }
+
+        .bhalme-footer-addr {
+          font-size: 8.5pt;
+          font-weight: 700;
+          color: #2b2b2a;
+        }
+
+        .bhalme-footer-addr strong {
+          color: #c02222;
+          font-weight: 800;
+        }
+
+        .bhalme-footer-timings {
+          font-size: 7.5pt;
+          font-weight: 600;
+          color: #374151;
+          margin-top: 1.5px;
+        }
+
+        .bhalme-footer-timings strong {
+          color: #c02222;
+          font-weight: 700;
+        }
+
+        .bhalme-footer-meta {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          gap: 8px;
+          margin-top: 2px;
+          padding-top: 2px;
+          border-top: 1px solid rgba(225, 200, 178, 0.55);
+          font-size: 7.5pt;
+        }
+
+        .bhalme-footer-contact {
+          font-weight: 700;
+          color: #7c4d2b;
+        }
+
+        .bhalme-bottom-bar {
+          height: 4.5mm;
+          width: 100%;
+          background-color: #e1c8b2;
         }
 
         /* ── Top Small Meta Line ── */
@@ -1413,7 +1489,7 @@ function PrintPrescriptionContent() {
 
         .validity-rule {
           font-weight: 600;
-          color: #b91c1c;
+          color: #c02222;
         }
 
         .generic-rule {
@@ -1554,7 +1630,7 @@ function PrintPrescriptionContent() {
         }
       `}</style>
 
-      {/* Main Prescription Sheet */}
+      {/* Main Prescription Sheet (Matching bhalme_prescription_2026.pdf) */}
       <div className="prescription-sheet">
         {/* Faint Background Watermark (Only rendered on plain paper with Header & Footer) */}
         {includeHeaderFooter && (
@@ -1562,168 +1638,123 @@ function PrintPrescriptionContent() {
             src="/bhalme_logo.svg"
             alt="Watermark"
             className="sheet-watermark"
+            style={{ top: '55%' }}
           />
         )}
 
         <div className="sheet-content">
           <div className="sheet-top-and-body">
-            {/* Top Meta Line */}
+            {/* Official Bhalme Clinic Letterhead Header + Wave Pattern */}
             {includeHeaderFooter && (
-              <div className="top-meta-row">
-                <span>{printTimestampFull || formatTimestamp(prescriptionData.prescription_date)}</span>
-                <span>Svaasth HMS</span>
-              </div>
+              <img
+                src="/bhalme_letterhead_header.png"
+                alt="Bhalme Clinic — Dr. Nitin Bhalme & Dr. Minal Bhalme"
+                className="bhalme-letterhead-img"
+              />
             )}
 
-            {/* Header Area or Pre-printed Letterhead Top Spacing */}
-            {includeHeaderFooter ? (
-              <div className="header-row">
-                <div className="flex items-center">
-                  <img
-                    src={hospitalConfig.branding.logoUrl}
-                    alt={hospitalConfig.name}
-                    className="hospital-logo"
-                  />
+            <div className={includeHeaderFooter ? 'sheet-body-padded' : ''}>
+              {/* Patient Info Bar */}
+              <div
+                className="patient-row"
+                style={includeHeaderFooter ? { borderBottom: '1px solid #e1c8b2', marginBottom: '2px' } : undefined}
+              >
+                <div className="patient-info-left">
+                  <span>{refNumber}</span>
+                  {prescriptionData.token ? (
+                    <span style={{ marginLeft: '4px', fontSize: '8pt', fontWeight: 'bold' }}>
+                      [Token #{prescriptionData.token}]
+                    </span>
+                  ) : null}{' '}
+                  : <span>{patientNameFormatted}</span>{' '}
+                  {(ageDisplay || sexDisplay) ? (
+                    <span>
+                      ({[ageDisplay, sexDisplay].filter(Boolean).join(', ')})
+                    </span>
+                  ) : null}
+                  {phoneDisplay ? <span> - {phoneDisplay}</span> : ''}
                 </div>
-
-                <div className="doctor-header-block">
-                  {(() => {
-                    const activeDoc = getDoctorProfile(resolvedDoctorName);
-                    return (
-                      <>
-                        <h1 className="doctor-title-name">
-                          {activeDoc?.name || resolvedDoctorName || 'Consulting Physician'}
-                        </h1>
-                        <div className="doctor-qualifications">
-                          {activeDoc?.degrees || ''}
-                        </div>
-                        {activeDoc?.registrationNumber && (
-                          <div className="doctor-reg">Reg. No. {activeDoc.registrationNumber}</div>
-                        )}
-                        {activeDoc?.fellowshipOrDiplomate && (
-                          <div className="doctor-diplomate">
-                            {activeDoc.fellowshipOrDiplomate}
-                          </div>
-                        )}
-                        {(() => {
-                          const spec = activeDoc?.subSpecialty || activeDoc?.designation || hospitalConfig.tagline;
-                          if (spec && spec.trim().toLowerCase() !== (activeDoc?.fellowshipOrDiplomate || '').trim().toLowerCase()) {
-                            return <div className="doctor-specialty">{spec}</div>;
-                          }
-                          return null;
-                        })()}
-                      </>
-                    );
-                  })()}
+                <div className="patient-date-right">
+                  Date: {formatPrescriptionDate(prescriptionData.prescription_date)}
+                  {printTimeFormatted ? ` | Time: ${printTimeFormatted}` : ''}
                 </div>
               </div>
-            ) : null}
 
-            {/* Patient Info Bar */}
-            <div className="patient-row">
-              <div className="patient-info-left">
-                <span>{refNumber}</span>
-                {prescriptionData.token ? (
-                  <span style={{ marginLeft: '4px', fontSize: '8pt', fontWeight: 'bold' }}>
-                    [Token #{prescriptionData.token}]
-                  </span>
-                ) : null}{' '}
-                : <span>{patientNameFormatted}</span>{' '}
-                {(ageDisplay || sexDisplay) ? (
-                  <span>
-                    ({[ageDisplay, sexDisplay].filter(Boolean).join(', ')})
-                  </span>
-                ) : null}
-                {phoneDisplay ? <span> - {phoneDisplay}</span> : ''}
+              {/* Dynamic Body Sections in Doctor Custom Order */}
+              {effectiveOrder.map((sectionKey) => {
+                switch (sectionKey) {
+                  case 'vitals':
+                    return renderVitals();
+                  case 'complaints':
+                    return renderComplaints();
+                  case 'history':
+                    return renderHistory();
+                  case 'findings':
+                    return renderFindings();
+                  case 'diagnosis':
+                    return renderDiagnosis();
+                  case 'drawing_board':
+                    return renderDrawingBoard();
+                  case 'medicines':
+                    return renderMedicines();
+                  case 'clinical_notes':
+                    return renderClinicalNotes();
+                  case 'procedure':
+                    return renderClinicalNotes();
+                  case 'next_visit':
+                    return renderNextVisit();
+                  default:
+                    return null;
+                }
+              })}
+
+              {/* Doctor Signature (Immediately after content on the right) */}
+              <div className="sheet-signature-section" style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '4mm' }}>
+                {renderSignature()}
               </div>
-              <div className="patient-date-right">
-                Date: {formatPrescriptionDate(prescriptionData.prescription_date)}
-                {printTimeFormatted ? ` | Time: ${printTimeFormatted}` : ''}
-              </div>
-            </div>
-
-            {/* Dynamic Body Sections in Doctor Custom Order */}
-            {effectiveOrder.map((sectionKey) => {
-              switch (sectionKey) {
-                case 'vitals':
-                  return renderVitals();
-                case 'complaints':
-                  return renderComplaints();
-                case 'history':
-                  return renderHistory();
-                case 'findings':
-                  return renderFindings();
-                case 'diagnosis':
-                  return renderDiagnosis();
-                case 'drawing_board':
-                  return renderDrawingBoard();
-                case 'medicines':
-                  return renderMedicines();
-                case 'clinical_notes':
-                  return renderClinicalNotes();
-                case 'procedure':
-                  return renderClinicalNotes();
-                case 'next_visit':
-                  return renderNextVisit();
-                default:
-                  return null;
-              }
-            })}
-
-            {/* Doctor Signature (Immediately after content on the right) */}
-            <div className="sheet-signature-section" style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '4mm' }}>
-              {renderSignature()}
             </div>
           </div>
 
-          {/* Bottom Fixed Footer: Validity Note, Schedule Banner & Powered by Svaasth-HMS */}
+          {/* Bottom Fixed Footer matching bhalme_prescription_2026.pdf */}
           <div className="sheet-footer-fixed-bottom">
             {includeHeaderFooter ? (
               <>
-                {/* Validity Note & Generic Medicine Note */}
-                <div className="prescription-validity-note" style={{ marginBottom: '4px' }}>
-                  {!isGyno && (
-                    <div className="validity-rule">* Prescription is valid for 30 days only</div>
-                  )}
-                  <div className="generic-rule">* Medicine can be purchased from any medical store and in a generic form also</div>
+                <div className="bhalme-validity-row">
+                  <div className="prescription-validity-note" style={{ flex: 1 }}>
+                    {!isGyno && (
+                      <div className="validity-rule">* Prescription is valid for 30 days only</div>
+                    )}
+                    <div className="generic-rule">* Medicine can be purchased from any medical store and in a generic form also</div>
+                  </div>
+                  <span style={{ fontSize: '9pt', fontWeight: 700, color: '#64748b', letterSpacing: '0.5px', flexShrink: 0 }}>
+                    P.T.O.
+                  </span>
                 </div>
 
-                {/* Footer Schedule Banner */}
-                <div className="footer-banner-container">
-                  {hospitalConfig.schedule.clinicDetails && (
-                    <div className="footer-top-pill-row">
-                      <span className="clinic-pill">{hospitalConfig.schedule.clinicDetails.split('•')[0]?.trim()}</span>
-                      <span className="clinic-time">{hospitalConfig.schedule.clinicDetails.split('•')[1]?.trim() || ''}</span>
-                    </div>
-                  )}
-
-                  <div className="footer-clinic-title">{hospitalConfig.tagline}</div>
-
-                  <div className="footer-opd-line">
-                    <span className="footer-opd-label">OPD Time : </span>
-                    {hospitalConfig.schedule.opdTimings}
+                <div className="bhalme-footer-strip">
+                  <div className="bhalme-footer-addr">
+                    <strong>भलमे क्लिनीक</strong> • नागपूर रोड, बडे चौक, वनमाली मेडीकल्स् च्या बाजूला, वर्धा. - ४४२००१
                   </div>
-
-                  {hospitalConfig.schedule.sundayStatus && (
-                    <div className="footer-sunday-line">{hospitalConfig.schedule.sundayStatus}</div>
-                  )}
-
-                  <div className="footer-address-line">
-                    {hospitalConfig.address.fullFormatted}
-                    &nbsp;|&nbsp; Ph. : {hospitalConfig.contacts.phones.join(', ')}
+                  <div className="bhalme-footer-timings">
+                    <strong>डॉ. नितीन अ. भलमे :</strong> स. १०.०० ते ७.३० (१ तास लंच ब्रेक) &nbsp;|&nbsp;{' '}
+                    <strong>डॉ. मिनल नि. भलमे :</strong> स. ११.०० ते २.०० &nbsp;|&nbsp;{' '}
+                    <strong>रविवार बंद</strong>
                   </div>
-
-                  <div className="footer-bottom-bar"></div>
+                  <div className="bhalme-footer-meta">
+                    <span className="bhalme-footer-contact">
+                      नोंदणी व चौकशी : 7385381369 &nbsp;•&nbsp; व्हॉट्सअॅप मेसेज : 9422144878
+                    </span>
+                    {hospitalConfig.branding.poweredBySvasth && (
+                      <span className="footer-hms-branding" style={{ margin: 0, padding: 0 }}>
+                        <span>{printTimestampFull || formatTimestamp(prescriptionData.prescription_date)} • Powered by</span>
+                        <img src={hospitalConfig.branding.svasthLogoUrl} alt="Svaasth HMS" />
+                        <strong>Svaasth-HMS</strong>
+                      </span>
+                    )}
+                  </div>
                 </div>
 
-                {/* Powered by Svaasth-HMS Line at Bottom Corner */}
-                {hospitalConfig.branding.poweredBySvasth && (
-                  <div className="footer-hms-branding">
-                    <span>Powered by</span>
-                    <img src={hospitalConfig.branding.svasthLogoUrl} alt="Svaasth HMS" />
-                    <strong>Svaasth-HMS</strong>
-                  </div>
-                )}
+                <div className="bhalme-bottom-bar" />
               </>
             ) : (
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', width: '100%', gap: '12px' }}>
@@ -1876,14 +1907,14 @@ function PrintPrescriptionContent() {
           onClick={() => window.print()}
           style={{
             padding: '10px 26px',
-            backgroundColor: '#7B1828',
+            backgroundColor: '#c02222',
             color: 'white',
             border: 'none',
             borderRadius: '8px',
             fontSize: '14px',
             fontWeight: '700',
             cursor: 'pointer',
-            boxShadow: '0 2px 8px rgba(123, 24, 40, 0.4)',
+            boxShadow: '0 2px 8px rgba(192, 34, 34, 0.35)',
           }}
         >
           🖨️ Print Prescription
