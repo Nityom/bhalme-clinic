@@ -9,6 +9,8 @@ import React, {
   useImperativeHandle,
 } from 'react';
 import { Sparkles, Plus, Check, BookmarkPlus, X } from 'lucide-react';
+import PrescriptionTypingSuggestions from './PrescriptionTypingSuggestions';
+import { usePrescriptionTransliteration } from './usePrescriptionTransliteration';
 import {
   CLINICAL_SECTION_PRESETS,
   ClinicalSectionPreset,
@@ -26,6 +28,7 @@ export interface AutoResizeTextareaProps
   category?: string;
   onApplyTemplate?: (templateData: any) => void;
   showSaveButton?: boolean;
+  onTransliterate?: (value: string) => void;
 }
 
 export const AutoResizeTextarea = forwardRef<HTMLTextAreaElement, AutoResizeTextareaProps>(
@@ -46,12 +49,14 @@ export const AutoResizeTextarea = forwardRef<HTMLTextAreaElement, AutoResizeText
       category,
       onApplyTemplate,
       showSaveButton = true,
+      onTransliterate,
       ...props
     },
     ref
   ) => {
     const internalRef = useRef<HTMLTextAreaElement | null>(null);
     const containerRef = useRef<HTMLDivElement | null>(null);
+    const typing = usePrescriptionTransliteration(internalRef, String(value ?? ''), onTransliterate);
 
     useImperativeHandle(ref, () => internalRef.current as HTMLTextAreaElement);
 
@@ -214,7 +219,8 @@ export const AutoResizeTextarea = forwardRef<HTMLTextAreaElement, AutoResizeText
     };
 
     const handleKeyDownInternal = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-      if (showSuggestions && matchingSuggestions.length > 0) {
+      if (typing.handleKeyDown(e)) return;
+      if (showSuggestions && matchingSuggestions.length > 0 && !typing.word) {
         if (e.key === 'ArrowDown') {
           e.preventDefault();
           setHighlightedIndex((prev) => (prev < matchingSuggestions.length - 1 ? prev + 1 : 0));
@@ -259,7 +265,10 @@ export const AutoResizeTextarea = forwardRef<HTMLTextAreaElement, AutoResizeText
         <textarea
           ref={internalRef}
           value={value}
-          onChange={onChange}
+          onChange={(event) => {
+            typing.update(event.currentTarget.value, event.currentTarget.selectionEnd, (event.nativeEvent as InputEvent).isComposing);
+            onChange?.(event);
+          }}
           rows={minRows || rows}
           onFocus={(e) => {
             setIsFocused(true);
@@ -268,6 +277,7 @@ export const AutoResizeTextarea = forwardRef<HTMLTextAreaElement, AutoResizeText
           }}
           onBlur={(e) => {
             setIsFocused(false);
+            typing.dismiss();
             if (onBlur) onBlur(e);
           }}
           onInput={(e) => {
@@ -284,8 +294,10 @@ export const AutoResizeTextarea = forwardRef<HTMLTextAreaElement, AutoResizeText
           {...props}
         />
 
+        <PrescriptionTypingSuggestions {...typing} />
+
         {/* Floating Auto-suggestions Dropdown */}
-        {showSuggestions && matchingSuggestions.length > 0 && (
+        {!typing.word && showSuggestions && matchingSuggestions.length > 0 && (
           <div className="absolute left-0 right-0 top-full mt-1.5 z-50 bg-white border border-slate-200 rounded-xl shadow-2xl overflow-hidden text-xs animate-in fade-in zoom-in-95 duration-100 divide-y divide-slate-100">
             <div className="px-3 py-1.5 bg-emerald-50/80 border-b border-emerald-100 flex items-center justify-between text-[11px] font-bold text-emerald-900">
               <span className="flex items-center gap-1.5">

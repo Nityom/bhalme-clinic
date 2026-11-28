@@ -17,6 +17,8 @@ interface MedicineSearchInputProps {
   placeholder?: string;
   className?: string;
   index: number;
+  onAddCustom?: (name: string) => void;
+  autoFocus?: boolean;
 }
 
 export default function MedicineSearchInput({
@@ -26,6 +28,8 @@ export default function MedicineSearchInput({
   options,
   placeholder = 'Search medicine, generic name, or code...',
   className = '',
+  onAddCustom,
+  autoFocus,
 }: MedicineSearchInputProps) {
   const [searchTerm, setSearchTerm] = useState(value || '');
   const [debouncedQuery, setDebouncedQuery] = useState(value || '');
@@ -125,6 +129,18 @@ export default function MedicineSearchInput({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter' && onAddCustom) {
+      e.preventDefault();
+      if (e.nativeEvent.isComposing) return;
+      const name = searchTerm.trim();
+      const highlighted = isOpen && searchTerm === debouncedQuery ? filteredOptions[highlightedIndex] : undefined;
+      const exact = name ? options.find((medicine) => medicine.name.trim().toLowerCase() === name.toLowerCase()) : undefined;
+      const choice = highlighted ?? exact;
+      if (choice) handleSelect(choice);
+      else if (name && !options.some((medicine) => matchesMedicineSearch(medicine, name.toLowerCase()))) onAddCustom(name);
+      else if (name) setIsOpen(true);
+      return;
+    }
     if (!isOpen) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         setIsOpen(true);
@@ -171,6 +187,8 @@ export default function MedicineSearchInput({
           onKeyDown={handleKeyDown}
           placeholder={placeholder}
           autoComplete="off"
+          autoFocus={autoFocus}
+          aria-label={placeholder}
           className="w-full pl-9 pr-8 p-2.5 border border-gray-300 rounded-lg text-base text-gray-900 bg-white focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition placeholder:text-gray-400"
         />
 
@@ -189,7 +207,7 @@ export default function MedicineSearchInput({
       {/* Clean & Simple Search Dropdown */}
       {isOpen && (
         <div
-          className={`absolute left-0 w-full min-w-[340px] max-w-lg bg-white border border-slate-300 rounded-xl shadow-2xl max-h-72 overflow-y-auto divide-y divide-slate-100 z-[100] ${
+          className={`absolute left-0 w-full max-w-lg bg-white border border-slate-300 rounded-xl shadow-2xl max-h-72 overflow-y-auto divide-y divide-slate-100 z-[100] ${
             openUpward ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
           }`}
         >

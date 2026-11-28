@@ -1,5 +1,6 @@
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
+import { prescriptionEntryFields } from "./prescriptionFieldValidators";
 
 /**
  * Helper to check if a text contains RCT or Crown keywords
@@ -246,6 +247,16 @@ export const create = mutation({
         medicines: v.optional(v.any()), // JSON
         treatment_done: v.optional(v.any()), // JSON
         dr_notes: v.optional(v.string()),
+        quick_notes: v.optional(v.string()),
+        ...prescriptionEntryFields,
+        referral_doc_name: v.optional(v.string()),
+        referral_speciality: v.optional(v.string()),
+        referral_phone: v.optional(v.string()),
+        referral_email: v.optional(v.string()),
+        diet_exercise: v.optional(v.string()),
+        past_medication: v.optional(v.string()),
+        systemic_exam: v.optional(v.string()),
+        general_exam: v.optional(v.string()),
         advice: v.optional(v.string()),
         followup_date: v.optional(v.string()),
         doctor_name: v.optional(v.string()),
@@ -352,6 +363,16 @@ export const update = mutation({
         medicines: v.optional(v.any()), // JSON
         treatment_done: v.optional(v.any()), // JSON
         dr_notes: v.optional(v.string()),
+        quick_notes: v.optional(v.string()),
+        ...prescriptionEntryFields,
+        referral_doc_name: v.optional(v.string()),
+        referral_speciality: v.optional(v.string()),
+        referral_phone: v.optional(v.string()),
+        referral_email: v.optional(v.string()),
+        diet_exercise: v.optional(v.string()),
+        past_medication: v.optional(v.string()),
+        systemic_exam: v.optional(v.string()),
+        general_exam: v.optional(v.string()),
         advice: v.optional(v.string()),
         followup_date: v.optional(v.string()),
         doctor_name: v.optional(v.string()),

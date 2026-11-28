@@ -36,6 +36,7 @@ const PRINT_SECTIONS_CHECKLIST: ChecklistItem[] = [
   { key: 'findings', label: 'Clinical Findings & Examination', desc: 'Physical and systemic exam findings' },
   { key: 'drawing_board', label: 'Clinical Sketch / Drawing Board', desc: 'Anatomical sketch or diagram annotation' },
   { key: 'medicines', label: 'Prescribed Medicines Table', desc: '℞ Medicines, dosage, timing & frequency' },
+  { key: 'procedure', label: 'Procedure Done', desc: 'Treatments and procedures recorded for this visit' },
   { key: 'clinical_notes', label: 'Clinical Advice, Test & Investigations', desc: 'Special advice, diet recommendations & investigations' },
   { key: 'next_visit', label: 'Follow-Up / Next Visit Date', desc: 'Return schedule and elapsed days calculation' },
   { key: 'signature', label: 'Doctor Signature Image', desc: 'Official digital signature image and doctor name' },
@@ -52,6 +53,7 @@ export const DEFAULT_PRINT_ENABLED_SECTIONS: Record<string, boolean> = {
   findings: true,
   drawing_board: true,
   medicines: true,
+  procedure: true,
   clinical_notes: true,
   next_visit: true,
   signature: true,
@@ -375,6 +377,10 @@ export default function PrescriptionPrintModal({
                   referralDocName={form.referralDocName}
                   referralSpeciality={form.referralSpeciality}
                   referralPhone={form.referralPhone}
+                  referralEmail={form.referralEmail}
+                  pastMedication={form.pastMedication}
+                  systemicExam={form.systemicExam}
+                  generalExam={form.generalExam}
                   drawingDataUrl={form.drawingDataUrl}
                   bpSystolic={form.bpSystolic}
                   bpDiastolic={form.bpDiastolic}

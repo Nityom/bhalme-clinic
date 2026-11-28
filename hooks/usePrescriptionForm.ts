@@ -131,12 +131,15 @@ export function usePrescriptionForm() {
         if (saved) {
           const parsed = JSON.parse(saved);
           if (Array.isArray(parsed) && parsed.length > 0) {
-            const existing = new Set(parsed);
-            const complete = [...parsed];
-            for (const k of DEFAULT_RX_SECTION_ORDER) {
-              if (!existing.has(k)) complete.push(k);
-            }
-            return complete;
+            const oldDefault = [
+              'vitals', 'history', 'complaints', 'diagnosis', 'findings', 'medicines',
+              'clinical_notes', 'doctor_notes', 'quick_notes', 'next_visit', 'procedure',
+              'drawing_board', 'signature',
+            ];
+            const valid = parsed.filter((key): key is PrescriptionSectionKey => DEFAULT_RX_SECTION_ORDER.includes(key));
+            const oldOrder = oldDefault.filter((key) => valid.includes(key as PrescriptionSectionKey));
+            if (valid.join(',') === oldOrder.join(',')) return DEFAULT_RX_SECTION_ORDER;
+            return [...new Set([...valid, ...DEFAULT_RX_SECTION_ORDER])];
           }
         }
       } catch {}
@@ -174,6 +177,7 @@ export function usePrescriptionForm() {
               findings: true,
               drawing_board: true,
               medicines: true,
+              procedure: true,
               clinical_notes: true,
               next_visit: true,
               signature: true,
@@ -192,6 +196,7 @@ export function usePrescriptionForm() {
       findings: true,
       drawing_board: true,
       medicines: true,
+      procedure: true,
       clinical_notes: true,
       next_visit: true,
       signature: true,
@@ -1191,6 +1196,31 @@ export function usePrescriptionForm() {
     }
   };
 
+  const loadClinicalEntries = useCallback((visit: Partial<Prescription> & {
+    investigations?: string;
+    past_medications?: string;
+    systemic_examinations?: string;
+    general_examinations?: string;
+  }) => {
+    setComplaintsList(visit.complaints_list ?? (visit.chief_complaint ? [{
+      id: 'previous-complaint', complaint: visit.chief_complaint, frequency: '', severity: '', duration: '', date: '',
+    }] : []));
+    setDiagnosesList(visit.diagnoses_list ?? (visit.diagnosis ? [{
+      id: 'previous-diagnosis', diagnosis: visit.diagnosis, snomed_code: '', duration: '', date: '',
+    }] : []));
+    setTestsRequested(visit.tests_requested ?? []);
+    setInvestigationText(visit.investigation_notes ?? visit.investigations ?? visit.investigation ?? '');
+    setProcedureAdvice(visit.procedure_advice ?? '');
+    setReferralDocName(visit.referral_doc_name ?? '');
+    setReferralSpeciality(visit.referral_speciality ?? '');
+    setReferralPhone(visit.referral_phone ?? '');
+    setReferralEmail(visit.referral_email ?? '');
+    setDietExercise(visit.diet_exercise ?? '');
+    setPastMedication(visit.past_medication ?? visit.past_medications ?? '');
+    setSystemicExam(visit.systemic_exam ?? visit.systemic_examinations ?? '');
+    setGeneralExam(visit.general_exam ?? visit.general_examinations ?? '');
+  }, []);
+
   // Load Past Prescription into Form
   const handleLoadPastPrescription = useCallback(
     (pastRx: any, isGynaeAutoFill: boolean = false) => {
@@ -1207,19 +1237,12 @@ export function usePrescriptionForm() {
         ...prev,
         date: todayDate,
         followupDate: '', // Clear stale followup date from past visit
+        de: pastRx.diagnosis || '',
+        cc: pastRx.chief_complaint || '',
+        investigation: '',
       }));
 
-      if (pastRx.diagnosis) {
-        setFormData((prev) => ({ ...prev, de: pastRx.diagnosis }));
-        setDiagnosesList([{ id: 'd_past_1', diagnosis: pastRx.diagnosis, snomed_code: '', duration: '', date: '' }]);
-      }
-      if (pastRx.chief_complaint) {
-        const cleanCc = String(pastRx.chief_complaint).replace(/^[\s,]+/, '').trim();
-        setFormData((prev) => ({ ...prev, cc: cleanCc }));
-        setComplaintsList([
-          { id: 'c_past_1', complaint: cleanCc, frequency: 'Regular', severity: 'Moderate', duration: '' },
-        ]);
-      }
+      loadClinicalEntries(pastRx);
       if (pastRx.medicines) {
         let meds = Array.isArray(pastRx.medicines)
           ? pastRx.medicines
@@ -1245,27 +1268,6 @@ export function usePrescriptionForm() {
       if (pastRx.quick_notes) {
         setQuickNotes(pastRx.quick_notes);
       }
-      if (pastRx.procedure_advice) {
-        setProcedureAdvice(pastRx.procedure_advice);
-      }
-      if (pastRx.diet_exercise) {
-        setDietExercise(pastRx.diet_exercise);
-      }
-      if (pastRx.investigations) {
-        setInvestigationText(pastRx.investigations);
-      }
-      if (pastRx.tests_requested && Array.isArray(pastRx.tests_requested)) {
-        setTestsRequested(pastRx.tests_requested);
-      }
-      if (pastRx.general_examinations) {
-        setGeneralExam(pastRx.general_examinations);
-      }
-      if (pastRx.systemic_examinations) {
-        setSystemicExam(pastRx.systemic_examinations);
-      }
-      if (pastRx.past_medications) {
-        setPastMedication(pastRx.past_medications);
-      }
       if (pastRx.vitals) {
         const v = pastRx.vitals;
         if (v.bp_systolic) setBpSystolic(v.bp_systolic);
@@ -1290,7 +1292,7 @@ export function usePrescriptionForm() {
         showTemplateToast(`Loaded records from visit (${visitDateStr}) into new active prescription!`);
       }
     },
-    [autoPopulateAntenatalFromPastRx, todayDate]
+    [autoPopulateAntenatalFromPastRx, loadClinicalEntries, todayDate]
   );
 
   // Create brand new consultation from past prescription (HealthPlix IMG_0902 flow)
@@ -1341,24 +1343,12 @@ export function usePrescriptionForm() {
         followupDate: targetVisit.followup_date || targetVisit.follow_up_date || '',
         de: targetVisit.diagnosis || '',
         cc: targetVisit.chief_complaint || '',
+        investigation: '',
+        mh: targetVisit.medical_history || '',
         advice: targetVisit.advice || '',
       }));
 
-      if (targetVisit.diagnosis) {
-        setDiagnosesList([{ id: 'd_edit_1', diagnosis: targetVisit.diagnosis, snomed_code: '', duration: '', date: '' }]);
-      } else {
-        setDiagnosesList([]);
-      }
-
-      if (targetVisit.chief_complaint) {
-        const cleanCc = String(targetVisit.chief_complaint).replace(/^[\s,]+/, '').trim();
-        setComplaintsList([
-          { id: 'c_edit_1', complaint: cleanCc, frequency: 'Regular', severity: 'Moderate', duration: '' },
-        ]);
-      } else {
-        setComplaintsList([]);
-      }
-
+      loadClinicalEntries(targetVisit);
       if (targetVisit.medicines) {
         let meds = Array.isArray(targetVisit.medicines)
           ? targetVisit.medicines
@@ -1373,14 +1363,6 @@ export function usePrescriptionForm() {
       setFindingsText(targetVisit.findings || targetVisit.oral_exam_notes || '');
       setDrNotes(targetVisit.dr_notes || '');
       setQuickNotes(targetVisit.quick_notes || '');
-      setProcedureAdvice(targetVisit.procedure_advice || '');
-      setDietExercise(targetVisit.diet_exercise || '');
-      setInvestigationText(targetVisit.investigations || '');
-      setTestsRequested(Array.isArray(targetVisit.tests_requested) ? targetVisit.tests_requested : []);
-      setGeneralExam(targetVisit.general_examinations || '');
-      setSystemicExam(targetVisit.systemic_examinations || '');
-      setPastMedication(targetVisit.past_medications || '');
-
       if (targetVisit.vitals) {
         const v = targetVisit.vitals;
         setBpSystolic(v.bp_systolic || '');
@@ -1401,7 +1383,7 @@ export function usePrescriptionForm() {
       setRepeatPatient(true);
       showTemplateToast(`Editing prescription (${rxDate}). Save will update this record.`);
     },
-    [pastVisitsList, selectedPastVisit, todayDate]
+    [loadClinicalEntries, pastVisitsList, selectedPastVisit, todayDate]
   );
 
   // Quick Print of a past consultation
@@ -1537,12 +1519,20 @@ export function usePrescriptionForm() {
       showTemplateToast('No previous prescription records found for this patient.');
       return;
     }
-    const val = prev[fieldKey];
+    const canonicalKeys: Record<string, string> = {
+      investigations: 'investigation_notes', general_examinations: 'general_exam',
+      systemic_examinations: 'systemic_exam', past_medications: 'past_medication',
+    };
+    const val = prev[canonicalKeys[fieldKey] ?? fieldKey] ?? prev[fieldKey] ??
+      (fieldKey === 'investigations' ? prev.investigation : undefined);
     if (!val) {
       showTemplateToast(`No previous ${fieldKey.replace('_', ' ')} found in past records.`);
       return;
     }
     switch (fieldKey) {
+      case 'medical_history':
+        setFormData((f) => ({ ...f, mh: val }));
+        break;
       case 'advice':
         setFormData((f) => ({ ...f, advice: val }));
         break;
@@ -1847,12 +1837,11 @@ export function usePrescriptionForm() {
       const bpFull = bpSystolic && bpDiastolic ? `${bpSystolic}/${bpDiastolic}` : formData.bp || '';
       const allComplaints = complaintsList.length > 0 ? complaintsList.map((c) => c.complaint).filter(Boolean).join(', ') : formData.cc;
       const allDiagnoses = diagnosesList.length > 0 ? diagnosesList.map((d) => d.diagnosis).filter(Boolean).join(', ') : formData.de;
-      const allAdvice = [formData.advice, procedureAdvice].filter(Boolean).join('\n');
       const allInvestigations = [
         investigationText || formData.investigation,
         ...testsRequested.map((t) => `${t.name}${t.by_when && t.by_when !== 'Next Visit' ? ` (By: ${t.by_when})` : ''}`),
       ].filter(Boolean).join(', ');
-      const allFindings = [findingsText, generalExam, systemicExam].filter(Boolean).join('\n');
+      const allFindings = findingsText;
 
       const prescriptionData: Prescription = {
         patient_name: formData.patientName,
@@ -1864,11 +1853,29 @@ export function usePrescriptionForm() {
         prescription_date: formData.date,
         chief_complaint: allComplaints,
         medical_history: formData.mh,
-        investigation: allInvestigations || undefined,
+        investigation: allInvestigations,
         diagnosis: allDiagnoses,
         findings: allFindings || undefined,
         oral_exam_notes: allFindings || undefined,
         dr_notes: drNotes || undefined,
+        quick_notes: quickNotes || undefined,
+        complaints_list: complaintsList.map(({ id, complaint, frequency, severity, duration, date }) => ({
+          id, complaint, frequency: frequency || '', severity: severity || '', duration: duration || '', date: date || '',
+        })),
+        diagnoses_list: diagnosesList.map(({ id, diagnosis, snomed_code, duration, date }) => ({
+          id, diagnosis, snomed_code: snomed_code || '', duration: duration || '', date: date || '',
+        })),
+        tests_requested: testsRequested.map(({ id, name, by_when }) => ({ id, name, by_when: by_when || '' })),
+        procedure_advice: procedureAdvice,
+        investigation_notes: investigationText || formData.investigation || '',
+        referral_doc_name: referralDocName,
+        referral_speciality: referralSpeciality,
+        referral_phone: referralPhone,
+        referral_email: referralEmail,
+        diet_exercise: dietExercise,
+        past_medication: pastMedication,
+        systemic_exam: systemicExam,
+        general_exam: generalExam,
         medicines: medicinesWithQuantity,
         treatment_done: treatmentItems.map((item) => ({
           id: item.id,
@@ -1878,7 +1885,7 @@ export function usePrescriptionForm() {
           total: item.total,
           date: item.date,
         })),
-        advice: allAdvice || undefined,
+        advice: formData.advice || '',
         followup_date: formData.followupDate || undefined,
         doctor_name: selectedDoctorName || 'Dr. Nitin Bhalme',
         opd_visit_id: opdVisitId || undefined,
@@ -2208,8 +2215,7 @@ export function usePrescriptionForm() {
       investigationText || formData.investigation,
       ...testsRequested.map((t) => `${t.name}${t.by_when && t.by_when !== 'Next Visit' ? ` (By: ${t.by_when})` : ''}`),
     ].filter(Boolean).join(', ');
-    const allFindings = [findingsText, generalExam, systemicExam].filter(Boolean).join('\n');
-    const allDoctorNotes = [drNotes, quickNotes].filter(Boolean).join('\n');
+    const allFindings = findingsText;
 
     const printableSnapshot = {
       id: currentId || 'draft',
@@ -2230,10 +2236,18 @@ export function usePrescriptionForm() {
       advice: formData.advice || allAdvice,
       procedure_advice: procedureAdvice,
       procedureAdvice: procedureAdvice,
-      dr_notes: allDoctorNotes,
-      drNotes: allDoctorNotes,
-      notes: allDoctorNotes,
+      dr_notes: drNotes,
+      drNotes,
+      quick_notes: quickNotes,
+      quickNotes,
       diet_exercise: dietExercise,
+      past_medication: pastMedication,
+      systemic_exam: systemicExam,
+      general_exam: generalExam,
+      referral_doc_name: referralDocName,
+      referral_speciality: referralSpeciality,
+      referral_phone: referralPhone,
+      referral_email: referralEmail,
       referral_doctor: referralDocName
         ? `${referralDocName}${referralSpeciality ? ` (${referralSpeciality})` : ''}${referralPhone ? ` - ${referralPhone}` : ''}`
         : '',
@@ -2424,7 +2438,7 @@ export function usePrescriptionForm() {
               date: isCreatedToday ? (existing.prescription_date || todayDate) : todayDate,
               cc: existing.chief_complaint || '',
               mh: existing.medical_history || '',
-              investigation: existing.investigation || '',
+              investigation: '',
               de: existing.diagnosis || '',
               advice: existing.advice || '',
               followupDate: isCreatedToday ? (existing.followup_date || '') : '',
@@ -2437,6 +2451,8 @@ export function usePrescriptionForm() {
             if (existing.dr_notes) {
               setDrNotes(existing.dr_notes);
             }
+            setQuickNotes(existing.quick_notes || '');
+            loadClinicalEntries(existing);
             if (existing.medicines) {
               let parsedMeds = typeof existing.medicines === 'string' ? JSON.parse(existing.medicines) : existing.medicines;
               if (Array.isArray(parsedMeds)) {

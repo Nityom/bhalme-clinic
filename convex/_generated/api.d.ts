@@ -11,6 +11,9 @@
 import type * as appointments from "../appointments.js";
 import type * as auth from "../auth.js";
 import type * as bills from "../bills.js";
+import type * as clinicArchive from "../clinicArchive.js";
+import type * as clinicArchiveDb from "../clinicArchiveDb.js";
+import type * as clinicArchiveModel from "../clinicArchiveModel.js";
 import type * as clinical_templates from "../clinical_templates.js";
 import type * as consumables from "../consumables.js";
 import type * as doctors from "../doctors.js";
@@ -26,6 +29,7 @@ import type * as opd_queue from "../opd_queue.js";
 import type * as patients from "../patients.js";
 import type * as payment_transactions from "../payment_transactions.js";
 import type * as prescriptionAssets from "../prescriptionAssets.js";
+import type * as prescriptionFieldValidators from "../prescriptionFieldValidators.js";
 import type * as prescriptions from "../prescriptions.js";
 import type * as registers from "../registers.js";
 import type * as staff from "../staff.js";
@@ -42,6 +46,9 @@ declare const fullApi: ApiFromModules<{
   appointments: typeof appointments;
   auth: typeof auth;
   bills: typeof bills;
+  clinicArchive: typeof clinicArchive;
+  clinicArchiveDb: typeof clinicArchiveDb;
+  clinicArchiveModel: typeof clinicArchiveModel;
   clinical_templates: typeof clinical_templates;
   consumables: typeof consumables;
   doctors: typeof doctors;
@@ -57,6 +64,7 @@ declare const fullApi: ApiFromModules<{
   patients: typeof patients;
   payment_transactions: typeof payment_transactions;
   prescriptionAssets: typeof prescriptionAssets;
+  prescriptionFieldValidators: typeof prescriptionFieldValidators;
   prescriptions: typeof prescriptions;
   registers: typeof registers;
   staff: typeof staff;

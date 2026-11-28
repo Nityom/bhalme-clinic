@@ -36,6 +36,7 @@ interface PrescriptionLivePreviewProps {
   availableDoctors: DoctorOption[];
   includeSignature: boolean;
   medicines: MedicineEntry[];
+  treatmentItems?: { description?: string; quantity?: number; unitPrice?: number; total?: number; date?: string }[];
   handlePrintablePrescription: () => void;
   loading: boolean;
   saving: boolean;
@@ -50,6 +51,10 @@ interface PrescriptionLivePreviewProps {
   referralDocName?: string;
   referralSpeciality?: string;
   referralPhone?: string;
+  referralEmail?: string;
+  pastMedication?: string;
+  systemicExam?: string;
+  generalExam?: string;
   drawingDataUrl?: string;
   bpSystolic?: string;
   bpDiastolic?: string;
@@ -108,6 +113,7 @@ function formatFollowup(followupDate?: string, prescriptionDate?: string): strin
 
 const DEFAULT_PRINT_ORDER = [
   'vitals',
+  'history',
   'complaints',
   'diagnosis',
   'findings',
@@ -125,6 +131,7 @@ export default function PrescriptionLivePreview({
   availableDoctors,
   includeSignature,
   medicines,
+  treatmentItems = [],
   handlePrintablePrescription,
   loading,
   saving,
@@ -139,6 +146,10 @@ export default function PrescriptionLivePreview({
   referralDocName,
   referralSpeciality,
   referralPhone,
+  referralEmail,
+  pastMedication,
+  systemicExam,
+  generalExam,
   drawingDataUrl,
   bpSystolic,
   bpDiastolic,
@@ -183,7 +194,7 @@ export default function PrescriptionLivePreview({
   )?.trim();
 
   const referralText = referralDocName
-    ? `${referralDocName}${referralSpeciality ? ` (${referralSpeciality})` : ''}${referralPhone ? ` - ${referralPhone}` : ''}`
+    ? `${referralDocName}${referralSpeciality ? ` (${referralSpeciality})` : ''}${referralPhone ? ` - ${referralPhone}` : ''}${referralEmail ? ` · ${referralEmail}` : ''}`
     : '';
 
   const bpVal = (
@@ -204,7 +215,7 @@ export default function PrescriptionLivePreview({
   const hasVitals = !!(bpVal || spo2 || height || weight || pulse || temp || bmi || lmp || edd || ga);
 
   const effectiveOrder = rxSectionOrder && rxSectionOrder.length > 0
-    ? rxSectionOrder.filter((k) => k !== 'procedure')
+    ? rxSectionOrder
     : DEFAULT_PRINT_ORDER;
 
   // Individual Section Renderers for Dynamic Ordering
@@ -469,7 +480,7 @@ export default function PrescriptionLivePreview({
       ...(testsRequested || []).map((t) => `${t.name}${t.by_when && t.by_when !== 'Next Visit' ? ` (By: ${t.by_when})` : ''}`),
     ].filter(Boolean).join(', ');
 
-    const hasAnyNote = !!(formData.advice || procedureAdvice || drNotes || dietExercise || referralText || allInvestigations);
+    const hasAnyNote = !!(formData.advice || procedureAdvice || dietExercise || referralText || allInvestigations || pastMedication || systemicExam || generalExam);
     if (!hasAnyNote) return null;
 
     const investigationDisplay = allInvestigations?.replace(/\s*\(By:\s*Next Visit[^)]*\)/gi, '');
@@ -496,16 +507,6 @@ export default function PrescriptionLivePreview({
             </div>
           </div>
         )}
-        {drNotes && (
-          <div>
-            <div className="font-bold text-black uppercase tracking-wider text-[11px]">
-              Doctor Notes / विशेष सूचना:
-            </div>
-            <div className="text-slate-800 font-medium whitespace-pre-line mt-0.5">
-              {drNotes}
-            </div>
-          </div>
-        )}
         {allInvestigations && (
           <div className="text-slate-900 font-bold mt-1">
             <span className="font-extrabold mr-1.5">चाचणी / Investigations &amp; Tests:</span>
@@ -524,6 +525,24 @@ export default function PrescriptionLivePreview({
             <span className="font-normal text-slate-800">{referralText}</span>
           </div>
         )}
+        {pastMedication && (
+          <div className="text-slate-900 font-bold mt-1">
+            <span className="font-extrabold mr-1.5">Past Medication:</span>
+            <span className="font-normal text-slate-800 whitespace-pre-line">{pastMedication}</span>
+          </div>
+        )}
+        {systemicExam && (
+          <div className="text-slate-900 font-bold mt-1">
+            <span className="font-extrabold mr-1.5">Systemic Examination:</span>
+            <span className="font-normal text-slate-800 whitespace-pre-line">{systemicExam}</span>
+          </div>
+        )}
+        {generalExam && (
+          <div className="text-slate-900 font-bold mt-1">
+            <span className="font-extrabold mr-1.5">General Examination:</span>
+            <span className="font-normal text-slate-800 whitespace-pre-line">{generalExam}</span>
+          </div>
+        )}
       </div>
     );
   };
@@ -535,6 +554,17 @@ export default function PrescriptionLivePreview({
       <div key="next_visit" className="py-1.5 text-xs text-slate-900 font-bold">
         <span className="font-extrabold mr-1.5">फेरतपासणी (Next Visit):</span>
         <span>{formatFollowup(formData.followupDate, formData.date)}</span>
+      </div>
+    );
+  };
+
+  const renderProcedure = () => {
+    if (enabledSections && enabledSections.procedure === false) return null;
+    if (!treatmentItems.length) return null;
+    return (
+      <div key="procedure" className="py-1.5 text-xs text-slate-800 border-b border-dashed border-slate-300">
+        <span className="font-extrabold mr-1.5">Procedure Done:</span>
+        {treatmentItems.map((item) => `${item.description || 'Procedure'}${Number(item.quantity) > 1 ? ` × ${item.quantity}` : ''}`).join(', ')}
       </div>
     );
   };
@@ -690,6 +720,8 @@ export default function PrescriptionLivePreview({
                   return renderMedicines();
                 case 'clinical_notes':
                   return renderClinicalNotes();
+                case 'procedure':
+                  return renderProcedure();
                 case 'next_visit':
                   return renderNextVisit();
                 default:

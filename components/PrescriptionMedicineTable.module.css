@@ -1,0 +1,169 @@
+.container {
+  container: prescription-medicines / inline-size;
+  min-width: 0;
+}
+
+.table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 0.75rem;
+}
+
+.table th {
+  padding: 0.55rem 0.3rem;
+  background: #f1f5f9;
+  border-bottom: 1px solid #cbd5e1;
+  color: #334155;
+  overflow-wrap: anywhere;
+}
+
+.table td {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.table :is(input, select) {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.number,
+.medicine,
+.remove,
+.addCell {
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.number,
+.medicine {
+  border-right: 1px solid #e2e8f0;
+}
+
+.number {
+  padding: 0.5rem 0.2rem;
+  text-align: center;
+  color: #64748b;
+  vertical-align: top;
+}
+
+.medicine,
+.addCell {
+  padding: 0.4rem 0.5rem;
+  vertical-align: top;
+}
+
+.remove {
+  text-align: center;
+  vertical-align: middle;
+}
+
+.additionalRow {
+  background: #f8fafc;
+}
+
+@container prescription-medicines (max-width: 1050px) {
+  .table,
+  .table tbody {
+    display: block;
+  }
+
+  .table colgroup {
+    display: none;
+  }
+
+  .table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .table tr {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.45rem 0.65rem;
+    padding: 0.65rem;
+    border-bottom: 1px solid #e2e8f0;
+  }
+
+  .table td {
+    display: block;
+    padding: 0;
+    border: 0;
+  }
+
+  .table .number {
+    display: none;
+  }
+
+  .medicine,
+  .addCell {
+    grid-column: 1 / -1;
+  }
+
+  .table .medicine {
+    padding-inline-end: 1.75rem;
+  }
+
+  .table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: #475569;
+    font-weight: 600;
+    font-size: 0.6875rem;
+    margin-bottom: 0.15rem;
+  }
+
+  .table td[data-label] > div {
+    height: auto;
+  }
+
+  .table td[data-label] :is(input, select) {
+    display: block;
+    height: 2.125rem;
+    border: 1px solid #e2e8f0;
+    border-radius: 0.375rem;
+  }
+
+  .table td:is([data-label='Details'], [data-label='Notes']) {
+    grid-column: span 2;
+  }
+
+  .remove {
+    position: absolute;
+    top: 0.6rem;
+    right: 0.6rem;
+  }
+}
+
+@container prescription-medicines (max-width: 530px) {
+  .table tr {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .table td:is([data-label='Details'], [data-label='Notes']) {
+    grid-column: span 1;
+  }
+}
+
+.readonly th:nth-child(2) {
+  width: 17%;
+}
+
+.readonly th:last-child {
+  width: 14%;
+}
+
+@container prescription-medicines (max-width: 1050px) {
+  .table.readonly td[data-label] {
+    padding: 0.15rem 0;
+  }
+
+  .table.readonly td[data-label='Details / Notes'] {
+    grid-column: 1 / -1;
+  }
+}

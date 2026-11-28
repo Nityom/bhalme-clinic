@@ -15,6 +15,8 @@ import {
   History,
   Layers,
   FileCheck,
+  Edit2,
+  Undo2,
 } from 'lucide-react';
 import {
   PrescriptionHistorySection,
@@ -30,10 +32,14 @@ import {
 import HealthPlixMedicineTable from '@/components/HealthPlixMedicineTable';
 import HealthPlixDrawingBoard from '@/components/HealthPlixDrawingBoard';
 import SectionTemplatePicker from '@/components/SectionTemplatePicker';
+import AutoResizeTextarea from '@/components/prescription/AutoResizeTextarea';
+import PrescriptionFieldRow from './PrescriptionFieldRow';
 
 export type PrescriptionSectionKey =
   | 'vitals'
   | 'history'
+  | 'quick_notes'
+  | 'doctor_notes'
   | 'complaints'
   | 'findings'
   | 'diagnosis'
@@ -45,15 +51,17 @@ export type PrescriptionSectionKey =
   | 'signature';
 
 export const DEFAULT_RX_SECTION_ORDER: PrescriptionSectionKey[] = [
-  'vitals',
-  'complaints',
-  'diagnosis',
-  'findings',
-  'medicines',
-  'clinical_notes',
-  'next_visit',
-  'procedure',
   'history',
+  'complaints',
+  'findings',
+  'vitals',
+  'diagnosis',
+  'procedure',
+  'medicines',
+  'next_visit',
+  'doctor_notes',
+  'quick_notes',
+  'clinical_notes',
   'drawing_board',
   'signature',
 ];
@@ -68,6 +76,8 @@ export const RX_SECTION_TITLES: Record<PrescriptionSectionKey, string> = {
   clinical_notes: 'Advice, Diet & Investigations',
   next_visit: 'Follow-up / Next Visit Date',
   history: 'Medical & Surgical History',
+  quick_notes: 'Quick Notes',
+  doctor_notes: 'Dr Notes · Private',
   procedure: 'Procedure Done',
   signature: 'Doctor Signature & Print / Save',
 };
@@ -275,8 +285,35 @@ export default function PrescriptionSectionsContainer({ form }: PrescriptionSect
           />
         );
       case 'history':
-        // Medical history commented out / hidden as requested for both doctors
-        return null;
+        return (
+          <PrescriptionHistorySection
+            value={form.formData.mh || ''}
+            onChange={(value) => form.setFormData((prev: any) => ({ ...prev, mh: value }))}
+            onRestore={() => form.restorePreviousClinicalNote?.('medical_history')}
+          />
+        );
+      case 'quick_notes':
+      case 'doctor_notes': {
+        const isDoctorNotes = sectionKey === 'doctor_notes';
+        const value = isDoctorNotes ? form.drNotes : form.quickNotes;
+        const setValue = isDoctorNotes ? form.setDrNotes : form.setQuickNotes;
+        const fieldKey = isDoctorNotes ? 'dr_notes' : 'quick_notes';
+        const title = isDoctorNotes ? 'Dr Notes' : 'Quick Notes';
+        return (
+          <PrescriptionFieldRow title={title} htmlFor={`${fieldKey}-input`} actions={
+            <>
+              <button type="button" title={`Edit ${title}`} onClick={() => document.getElementById(`${fieldKey}-input`)?.focus()} className="rounded p-1 hover:text-slate-700"><Edit2 className="size-3.5" /></button>
+              <SectionTemplatePicker sectionKey={fieldKey} sectionTitle={title} currentValue={value} category={doctorCategory} align="left" onApplyPreset={(val) => setValue(typeof val === 'string' ? val : JSON.stringify(val))} />
+              <button type="button" title={`Restore previous ${title}`} onClick={() => form.restorePreviousClinicalNote?.(fieldKey)} className="rounded p-1 hover:text-emerald-700"><Undo2 className="size-3.5" /></button>
+              {isDoctorNotes && <span className="text-[10px] text-amber-700">Private</span>}
+            </>
+          }>
+            <AutoResizeTextarea id={`${fieldKey}-input`} value={value || ''} onTransliterate={setValue} onChange={(e) => setValue(e.target.value)} minRows={1}
+              placeholder={isDoctorNotes ? 'Add private remarks' : 'Add quick notes'}
+              className="w-full border-0 bg-transparent px-1 py-1 text-sm text-slate-800 outline-none" />
+          </PrescriptionFieldRow>
+        );
+      }
       case 'complaints':
         return (
           <PrescriptionComplaintsSection
@@ -358,10 +395,6 @@ export default function PrescriptionSectionsContainer({ form }: PrescriptionSect
       case 'clinical_notes':
         return (
           <PrescriptionClinicalNotesSection
-            drNotes={form.drNotes}
-            setDrNotes={form.setDrNotes}
-            quickNotes={form.quickNotes}
-            setQuickNotes={form.setQuickNotes}
             procedureAdvice={form.procedureAdvice}
             setProcedureAdvice={form.setProcedureAdvice}
             advice={form.formData.advice}
@@ -463,6 +496,10 @@ export default function PrescriptionSectionsContainer({ form }: PrescriptionSect
         return <Pill className="w-4 h-4 text-slate-700" />;
       case 'clinical_notes':
         return <BookOpen className="w-4 h-4 text-slate-700" />;
+      case 'quick_notes':
+        return <BookOpen className="w-4 h-4 text-slate-700" />;
+      case 'doctor_notes':
+        return <ClipboardList className="w-4 h-4 text-slate-700" />;
       case 'next_visit':
         return <Calendar className="w-4 h-4 text-slate-700" />;
       case 'history':
@@ -481,7 +518,6 @@ export default function PrescriptionSectionsContainer({ form }: PrescriptionSect
       {/* Main Clinical Stacked Layout */}
       <div className="space-y-3">
         {rxSectionOrder
-          .filter((sectionKey) => sectionKey !== 'history')
           .map((sectionKey, idx) => {
             const isBeingDragged = draggedSection === sectionKey;
             const isOver = dragOverSection === sectionKey && !isBeingDragged;
@@ -591,10 +627,10 @@ export default function PrescriptionSectionsContainer({ form }: PrescriptionSect
                     </div>
                   </div>
                 ) : (
-                  ['complaints', 'diagnosis', 'findings'].includes(sectionKey) ? (
+                  ['vitals', 'complaints', 'diagnosis', 'findings', 'procedure', 'next_visit', 'drawing_board'].includes(sectionKey) ? (
                     /* Single-line Horizontal Card: Title on Left, Input Box on Right */
-                    <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-visible px-4 py-2.5 flex flex-col md:flex-row md:items-center gap-2.5 md:gap-4">
-                      <div className="flex items-center gap-2.5 md:w-56 shrink-0">
+                    <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-visible px-3 py-2.5 sm:px-4 grid grid-cols-1 items-start gap-2 md:grid-cols-[10.625rem_minmax(0,1fr)] md:gap-4">
+                      <div className="flex min-w-0 flex-wrap items-center gap-1.5 md:pt-1.5">
                         <button
                           type="button"
                           onMouseDown={() => setActiveDragHandleKey(sectionKey)}
@@ -607,9 +643,15 @@ export default function PrescriptionSectionsContainer({ form }: PrescriptionSect
                         <div className="text-slate-700 shrink-0">
                           {getSectionIcon(sectionKey)}
                         </div>
-                        <span className="text-sm font-bold text-slate-900 tracking-tight truncate">
+                        <span className="text-sm font-semibold text-slate-900 tracking-tight">
                           {RX_SECTION_TITLES[sectionKey]}
                         </span>
+                        {sectionKey === 'drawing_board' && (
+                          <button type="button" onClick={() => setIsDrawingBoardOpen(false)}
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-slate-900">
+                            <ChevronUp className="size-3.5" /> Collapse
+                          </button>
+                        )}
                       </div>
 
                       <div className="flex-1 min-w-0">
@@ -619,7 +661,7 @@ export default function PrescriptionSectionsContainer({ form }: PrescriptionSect
                   ) : (
                     /* Full-Width Stacked Card (Medicines, Notes, Drawing Board, Signature) */
                     <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-visible">
-                      {sectionKey !== 'clinical_notes' && (
+                      {!['clinical_notes', 'history', 'quick_notes', 'doctor_notes'].includes(sectionKey) && (
                         <div className="px-5 py-3.5 flex items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/50 rounded-t-2xl">
                           <div className="flex items-center gap-3 min-w-0">
                             <button
@@ -657,7 +699,7 @@ export default function PrescriptionSectionsContainer({ form }: PrescriptionSect
                         </div>
                       )}
 
-                      <div className="p-3 sm:p-5">
+                      <div className={sectionKey === 'medicines' ? 'p-2 sm:p-3' : 'px-3 py-1 sm:px-4'}>
                         {renderSectionContent(sectionKey)}
                       </div>
                     </div>

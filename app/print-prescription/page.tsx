@@ -59,6 +59,13 @@ interface PrescriptionData {
   clinical_findings?: string;
   diet_exercise?: string;
   referral_doctor?: string;
+  referral_doc_name?: string;
+  referral_speciality?: string;
+  referral_phone?: string;
+  referral_email?: string;
+  past_medication?: string;
+  systemic_exam?: string;
+  general_exam?: string;
   drawing_data?: string;
   selected_teeth?: any[];
   medicines?: MedicineEntry[];
@@ -322,13 +329,20 @@ function PrintPrescriptionContent() {
           oral_exam_notes: data.oral_exam_notes || data.diagnosisNotes || '',
           selected_teeth: normalizedSelectedTeeth,
           medicines: normalizedMedicines,
-          treatment_done: [], // EXCLUDED: Treatment done is strictly excluded from prescription printout
+          treatment_done: Array.isArray(rawTreatmentDone) ? rawTreatmentDone : [],
           advice: data.advice || '',
           procedure_advice: data.procedure_advice || data.procedureAdvice || '',
           dr_notes: data.dr_notes || data.drNotes || data.notes || '',
           notes: data.notes || data.dr_notes || data.drNotes || '',
           diet_exercise: data.diet_exercise || data.dietExercise || '',
           referral_doctor: data.referral_doctor || data.referralDoctor || '',
+          referral_doc_name: data.referral_doc_name || '',
+          referral_speciality: data.referral_speciality || '',
+          referral_phone: data.referral_phone || '',
+          referral_email: data.referral_email || '',
+          past_medication: data.past_medication || '',
+          systemic_exam: data.systemic_exam || '',
+          general_exam: data.general_exam || '',
           drawing_data: data.drawing_data || data.drawingDataUrl || '',
           followup_date: data.followup_date || data.followupDate || '',
           doctor_name: data.doctor_name || data.doctorName || '',
@@ -508,12 +522,13 @@ function PrintPrescriptionContent() {
     'findings',
     'drawing_board',
     'medicines',
+    'procedure',
     'clinical_notes',
     'next_visit',
     'signature',
   ];
   const effectiveOrder = prescriptionData.section_order && prescriptionData.section_order.length > 0
-    ? prescriptionData.section_order.filter((k) => k !== 'procedure')
+    ? prescriptionData.section_order
     : DEFAULT_PRINT_ORDER;
 
   const renderVitals = () => {
@@ -802,16 +817,35 @@ function PrintPrescriptionContent() {
     );
   };
 
+  const renderProcedure = () => {
+    const items = prescriptionData.treatment_done || [];
+    if (enabledSections.procedure === false || items.length === 0) return null;
+    return (
+      <div key="procedure" className="clinical-strip-section">
+        <span className="clinical-strip-lbl">Procedure Done:</span>
+        <span className="clinical-strip-val">
+          {items.map((item: any) => {
+            const description = item.description || item.name || 'Procedure';
+            const quantity = Number(item.quantity) > 1 ? ` × ${item.quantity}` : '';
+            return `${description}${quantity}`;
+          }).join(', ')}
+        </span>
+      </div>
+    );
+  };
+
   const renderClinicalNotes = () => {
     if (enabledSections.clinical_notes === false) return null;
     const hasAny = !!(
       prescriptionData.advice ||
       prescriptionData.procedure_advice ||
-      prescriptionData.dr_notes ||
-      prescriptionData.notes ||
       prescriptionData.diet_exercise ||
       prescriptionData.referral_doctor ||
-      prescriptionData.investigation
+      prescriptionData.referral_doc_name ||
+      prescriptionData.investigation ||
+      prescriptionData.past_medication ||
+      prescriptionData.systemic_exam ||
+      prescriptionData.general_exam
     );
     if (!hasAny) return null;
     const investigationDisplay = prescriptionData.investigation?.replace(/\s*\(By:\s*Next Visit[^)]*\)/gi, '');
@@ -829,12 +863,6 @@ function PrintPrescriptionContent() {
             <div className="advice-content-body">{prescriptionData.procedure_advice}</div>
           </div>
         )}
-        {(prescriptionData.dr_notes || prescriptionData.notes) && (
-          <div style={{ marginBottom: '6px' }}>
-            <div className="advice-heading">Doctor Notes / विशेष सूचना:</div>
-            <div className="advice-content-body">{prescriptionData.dr_notes || prescriptionData.notes}</div>
-          </div>
-        )}
         {prescriptionData.investigation && (
           <div className="marathi-item" style={{ marginTop: '6px' }}>
             <span className="marathi-label">चाचणी / Investigations &amp; Tests:</span>
@@ -847,10 +875,33 @@ function PrintPrescriptionContent() {
             <span>{prescriptionData.diet_exercise}</span>
           </div>
         )}
-        {prescriptionData.referral_doctor && (
+        {prescriptionData.past_medication && (
+          <div className="marathi-item" style={{ marginTop: '5px' }}>
+            <span className="marathi-label">Past Medication:</span>
+            <span>{prescriptionData.past_medication}</span>
+          </div>
+        )}
+        {prescriptionData.systemic_exam && (
+          <div className="marathi-item" style={{ marginTop: '5px' }}>
+            <span className="marathi-label">Systemic Examination:</span>
+            <span>{prescriptionData.systemic_exam}</span>
+          </div>
+        )}
+        {prescriptionData.general_exam && (
+          <div className="marathi-item" style={{ marginTop: '5px' }}>
+            <span className="marathi-label">General Examination:</span>
+            <span>{prescriptionData.general_exam}</span>
+          </div>
+        )}
+        {(prescriptionData.referral_doc_name || prescriptionData.referral_doctor) && (
           <div className="marathi-item" style={{ marginTop: '5px' }}>
             <span className="marathi-label">Referred To:</span>
-            <span>{prescriptionData.referral_doctor}</span>
+            <span>{[
+              prescriptionData.referral_doc_name ? `Dr. ${prescriptionData.referral_doc_name}` : prescriptionData.referral_doctor,
+              prescriptionData.referral_speciality ? `(${prescriptionData.referral_speciality})` : '',
+              prescriptionData.referral_phone,
+              prescriptionData.referral_email,
+            ].filter(Boolean).join(' · ')}</span>
           </div>
         )}
       </div>
@@ -1734,7 +1785,7 @@ function PrintPrescriptionContent() {
                   case 'clinical_notes':
                     return renderClinicalNotes();
                   case 'procedure':
-                    return renderClinicalNotes();
+                    return renderProcedure();
                   case 'next_visit':
                     return renderNextVisit();
                   default:

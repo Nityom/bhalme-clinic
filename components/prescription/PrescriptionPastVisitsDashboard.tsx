@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import Link from 'next/link';
 import { formatFollowup } from '@/lib/prescriptionUtils';
+import medicineLayout from '@/components/PrescriptionMedicineTable.module.css';
 import {
   Calendar,
   Clock,
@@ -105,6 +106,27 @@ export default function PrescriptionPastVisitsDashboard({
   onOpenDraftModal,
   hasDraft = false,
 }: PrescriptionPastVisitsDashboardProps) {
+  const patientTagKey = `bhalme_patient_tags_${patientReference || patientPhone || patientName}`;
+  const [patientTags, setPatientTags] = useState<string[]>([]);
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(patientTagKey);
+      setPatientTags(saved ? JSON.parse(saved) : []);
+    } catch { setPatientTags([]); }
+  }, [patientTagKey]);
+  const addPatientTag = () => {
+    const rawTag = window.prompt('Add a patient tag (e.g. Antenatal, VIP, Follow-up):');
+    const tag = rawTag?.trim();
+    if (!tag || patientTags.some((existing) => existing.toLowerCase() === tag.toLowerCase())) return;
+    const nextTags = [...patientTags, tag];
+    setPatientTags(nextTags);
+    try { localStorage.setItem(patientTagKey, JSON.stringify(nextTags)); } catch {}
+  };
+  const removePatientTag = (tag: string) => {
+    const nextTags = patientTags.filter((existing) => existing !== tag);
+    setPatientTags(nextTags);
+    try { localStorage.setItem(patientTagKey, JSON.stringify(nextTags)); } catch {}
+  };
   // Sort past visits newest first and strictly ensure visits belong to this specific patient
   const sortedVisits = useMemo(() => {
     const targetRef = patientReference ? patientReference.trim().toUpperCase().replace(/^CH/i, 'GNH') : null;
@@ -279,14 +301,16 @@ export default function PrescriptionPastVisitsDashboard({
             {/* Tag Button */}
             <button
               type="button"
-              onClick={() => {
-                const tag = prompt('Add tag for patient (e.g. Antenatal, VIP, Follow-up):');
-                if (tag) alert('Tag noted: ' + tag);
-              }}
+              onClick={addPatientTag}
               className="text-xs px-2.5 py-1 border border-slate-300 rounded-lg text-slate-600 hover:bg-slate-50 transition cursor-pointer font-medium"
             >
               + tag
             </button>
+            {patientTags.map((tag) => (
+              <button key={tag} type="button" onClick={() => removePatientTag(tag)} title={`Remove ${tag} tag`} className="text-xs px-2.5 py-1 rounded-lg bg-violet-50 text-violet-700 border border-violet-200 hover:bg-violet-100">
+                {tag} <span aria-hidden="true">×</span>
+              </button>
+            ))}
 
             {/* Call Action */}
             {patientPhone && (
@@ -735,21 +759,21 @@ export default function PrescriptionPastVisitsDashboard({
                       No medications recorded for this visit.
                     </div>
                   ) : (
-                    <div className="border border-slate-200 rounded-xl overflow-x-auto shadow-2xs">
-                      <table className="w-full text-left text-xs border-collapse">
+                    <div className={`${medicineLayout.container} rounded-lg border border-slate-200`}>
+                      <table className={`${medicineLayout.table} ${medicineLayout.readonly}`} aria-label="Medicines from past visit">
                         <thead>
                           <tr className="bg-slate-100/80 text-slate-600 font-extrabold uppercase text-[10px] tracking-wider border-b border-slate-200">
                             <th className="py-2.5 px-3 w-8 text-center">#</th>
-                            <th className="py-2.5 px-3 min-w-[160px]">Medicine</th>
-                            <th className="py-2.5 px-2.5 min-w-[70px]">Dosage</th>
-                            <th className="py-2.5 px-2.5 min-w-[60px]">Unit</th>
-                            <th className="py-2.5 px-2.5 min-w-[80px]">Time</th>
-                            <th className="py-2.5 px-2.5 min-w-[90px]">When</th>
-                            <th className="py-2.5 px-2.5 min-w-[90px]">Where</th>
-                            <th className="py-2.5 px-2.5 min-w-[80px]">Frequency</th>
-                            <th className="py-2.5 px-2.5 min-w-[75px]">Duration</th>
-                            <th className="py-2.5 px-2.5 min-w-[85px]">Start From</th>
-                            <th className="py-2.5 px-3 min-w-[140px]">Details / Notes</th>
+                            <th className="py-2.5 px-3">Medicine</th>
+                            <th className="py-2.5 px-2.5">Dosage</th>
+                            <th className="py-2.5 px-2.5">Unit</th>
+                            <th className="py-2.5 px-2.5">Time</th>
+                            <th className="py-2.5 px-2.5">When</th>
+                            <th className="py-2.5 px-2.5">Where</th>
+                            <th className="py-2.5 px-2.5">Frequency</th>
+                            <th className="py-2.5 px-2.5">Duration</th>
+                            <th className="py-2.5 px-2.5">Start From</th>
+                            <th className="py-2.5 px-3">Details / Notes</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100 text-slate-700 font-medium">
@@ -762,7 +786,7 @@ export default function PrescriptionPastVisitsDashboard({
                             const where = med.where || med.route || '—';
                             const freq = med.frequency || (med.dosage ? 'Daily' : '—');
                             const duration = med.duration
-                              ? `${med.duration} ${med.duration_unit || 'days'}`
+                              ? [med.duration, med.duration_unit].filter(Boolean).join(' ')
                               : '—';
                             const startFrom = med.start_from
                               ? formatHealthPlixDate(med.start_from)
@@ -771,37 +795,37 @@ export default function PrescriptionPastVisitsDashboard({
 
                             return (
                               <tr key={mIdx} className="hover:bg-slate-50/80 transition-colors">
-                                <td className="py-2.5 px-3 text-center text-slate-400 font-bold">
+                                <td className={`${medicineLayout.number} py-2.5 px-3 text-center text-slate-400 font-bold`}>
                                   {mIdx + 1}
                                 </td>
-                                <td className="py-2.5 px-3 font-extrabold text-slate-900">
+                                <td className={`${medicineLayout.medicine} py-2.5 px-3 font-extrabold text-slate-900`}>
                                   {medName}
                                 </td>
-                                <td className="py-2.5 px-2.5 font-bold text-emerald-800">
+                                <td data-label="Dosage" className="py-2.5 px-2.5 font-bold text-emerald-800">
                                   {dosage}
                                 </td>
-                                <td className="py-2.5 px-2.5 text-slate-600">
+                                <td data-label="Unit" className="py-2.5 px-2.5 text-slate-600">
                                   {unit}
                                 </td>
-                                <td className="py-2.5 px-2.5 text-slate-600">
+                                <td data-label="Time" className="py-2.5 px-2.5 text-slate-600">
                                   {time}
                                 </td>
-                                <td className="py-2.5 px-2.5 text-slate-600">
+                                <td data-label="When" className="py-2.5 px-2.5 text-slate-600">
                                   {when}
                                 </td>
-                                <td className="py-2.5 px-2.5 text-slate-600">
+                                <td data-label="Where" className="py-2.5 px-2.5 text-slate-600">
                                   {where}
                                 </td>
-                                <td className="py-2.5 px-2.5 text-slate-600">
+                                <td data-label="Frequency" className="py-2.5 px-2.5 text-slate-600">
                                   {freq}
                                 </td>
-                                <td className="py-2.5 px-2.5 font-semibold text-slate-800">
+                                <td data-label="Duration" className="py-2.5 px-2.5 font-semibold text-slate-800">
                                   {duration}
                                 </td>
-                                <td className="py-2.5 px-2.5 text-slate-500 whitespace-nowrap">
+                                <td data-label="Start from" className="py-2.5 px-2.5 text-slate-500">
                                   {startFrom}
                                 </td>
-                                <td className="py-2.5 px-3 text-slate-600 italic">
+                                <td data-label="Details / Notes" className="py-2.5 px-3 text-slate-600 italic">
                                   {notes}
                                 </td>
                               </tr>

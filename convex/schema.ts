@@ -1,5 +1,6 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
+import { prescriptionEntryFields } from "./prescriptionFieldValidators";
 
 export default defineSchema({
   users: defineTable({
@@ -50,6 +51,13 @@ export default defineSchema({
     .index("by_expires", ["expires_at"])
     .index("by_user", ["user_id"]),
 
+  clinic_archive_restores: defineTable({
+    source_id: v.string(),
+    destination_id: v.string(),
+    source_table: v.string(),
+    source_created: v.number(),
+  }).index("by_source_id", ["source_id"]).index("by_destination_id", ["destination_id"]),
+
   patients: defineTable({
     reference_number: v.string(),
     name: v.string(),
@@ -90,6 +98,16 @@ export default defineSchema({
     treatment_done: v.optional(v.any()), // JSON array
     advice: v.optional(v.string()),
     dr_notes: v.optional(v.string()),
+    quick_notes: v.optional(v.string()),
+    ...prescriptionEntryFields,
+    referral_doc_name: v.optional(v.string()),
+    referral_speciality: v.optional(v.string()),
+    referral_phone: v.optional(v.string()),
+    referral_email: v.optional(v.string()),
+    diet_exercise: v.optional(v.string()),
+    past_medication: v.optional(v.string()),
+    systemic_exam: v.optional(v.string()),
+    general_exam: v.optional(v.string()),
     followup_date: v.optional(v.string()), // YYYY-MM-DD
     doctor_name: v.optional(v.string()),
     vitals: v.optional(v.any()),

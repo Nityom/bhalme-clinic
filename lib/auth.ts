@@ -104,6 +104,7 @@ export function isAuthenticated(): boolean {
 // ── Staff restrictions ─────────────────────────────────────────────────────────
 // Routes that staff CANNOT access
 export const ADMIN_ONLY_PATHS = [
+  "/admin/settings",
   "/admin/prescription",
   "/admin/medicines/sales",
   "/admin/templates",

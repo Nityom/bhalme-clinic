@@ -11,6 +11,7 @@ import {
 import { getAllTemplates, PrescriptionTemplate, cleanTemplateName } from '@/services/templates';
 import { CLINICAL_SECTION_PRESETS, getSectionCustomTemplates } from '@/services/clinicalSectionPresets';
 import AutoResizeTextarea from './AutoResizeTextarea';
+import PrescriptionEntryDetails from './PrescriptionEntryDetails';
 
 export interface DiagnosisRow {
   id: string;
@@ -527,6 +528,18 @@ export default function PrescriptionDiagnosisSection({
       .slice(0, 15);
   }, [gynaeQuery, dbSuggestions, isGynae, templateVersion]);
 
+  const rowsFromSummary = (summary: string, suggestion?: LinkedDiagnosis): DiagnosisRow[] =>
+    summary.split(/[,;\n]+/).map((name) => name.trim()).filter(Boolean).map((diagnosis, index) => {
+      const existing = diagnosesList.find((row) => row.diagnosis.toLowerCase() === diagnosis.toLowerCase());
+      if (existing) return existing;
+      const match = suggestion?.name.trim().toLowerCase() === diagnosis.toLowerCase() ? suggestion : undefined;
+      return {
+        id: `diag_${Date.now()}_${index}`, diagnosis, date: date || '',
+        snomed_code: /^\d+$/.test(match?.snomed_code ?? '') ? match!.snomed_code : '',
+        duration: match?.duration ?? '',
+      };
+    });
+
   const handleSelectGynaeSuggestion = (item: LinkedDiagnosis) => {
     if (item.type === 'template' && item.templateObj && onApplyMasterTemplate) {
       onApplyMasterTemplate(item.templateObj);
@@ -555,15 +568,9 @@ export default function PrescriptionDiagnosisSection({
     const updatedText = uniqueParts.join(', ');
 
     onUpdateDiagnosisSummary(updatedText);
-    const singleRow: DiagnosisRow = {
-      id: 'diag_1',
-      diagnosis: updatedText,
-      snomed_code: item.snomed_code || '',
-      duration: item.duration || '',
-      date: date || new Date().toISOString().slice(0, 10),
-    };
-    setDiagnosesList([singleRow]);
-    scheduleAutoSave([singleRow]);
+    const rows = rowsFromSummary(updatedText, item);
+    setDiagnosesList(rows);
+    scheduleAutoSave(rows);
     setShowGynaeSuggestions(false);
     setGynaeQuery('');
   };
@@ -664,15 +671,9 @@ export default function PrescriptionDiagnosisSection({
                     : JSON.stringify(val);
                 const updatedText = text.trim();
                 onUpdateDiagnosisSummary(updatedText);
-                const singleRow: DiagnosisRow = {
-                  id: 'diag_1',
-                  diagnosis: updatedText,
-                  snomed_code: '',
-                  duration: '',
-                  date: date || new Date().toISOString().slice(0, 10),
-                };
-                setDiagnosesList([singleRow]);
-                scheduleAutoSave([singleRow]);
+                const rows = rowsFromSummary(updatedText);
+                setDiagnosesList(rows);
+                scheduleAutoSave(rows);
                 setGynaeQuery('');
               }}
             />
@@ -702,15 +703,9 @@ export default function PrescriptionDiagnosisSection({
                 setGynaeQuery(currentTyping);
                 setShowGynaeSuggestions(true);
                 if (val.trim()) {
-                  const singleRow: DiagnosisRow = {
-                    id: 'diag_1',
-                    diagnosis: val,
-                    snomed_code: '',
-                    duration: '',
-                    date: date || new Date().toISOString().slice(0, 10),
-                  };
-                  setDiagnosesList([singleRow]);
-                  scheduleAutoSave([singleRow]);
+                  const rows = rowsFromSummary(val);
+                  setDiagnosesList(rows);
+                  scheduleAutoSave(rows);
                 } else {
                   setDiagnosesList([]);
                   scheduleAutoSave([]);
@@ -765,15 +760,9 @@ export default function PrescriptionDiagnosisSection({
                 if (deduped !== activeVal) {
                   onUpdateDiagnosisSummary(deduped);
                   if (deduped.trim()) {
-                    const singleRow: DiagnosisRow = {
-                      id: 'diag_1',
-                      diagnosis: deduped,
-                      snomed_code: '',
-                      duration: '',
-                      date: date || new Date().toISOString().slice(0, 10),
-                    };
-                    setDiagnosesList([singleRow]);
-                    scheduleAutoSave([singleRow]);
+                    const rows = rowsFromSummary(deduped);
+                    setDiagnosesList(rows);
+                    scheduleAutoSave(rows);
                   } else {
                     setDiagnosesList([]);
                     scheduleAutoSave([]);
@@ -786,7 +775,7 @@ export default function PrescriptionDiagnosisSection({
             {showGynaeSuggestions && gynaeSuggestions.length > 0 && (
               <div
                 ref={gynaeBoxRef}
-                className="absolute left-0 top-full mt-2 w-full min-w-[280px] sm:min-w-[340px] bg-white border border-slate-200 rounded-xl shadow-2xl max-h-60 overflow-y-auto z-[9999]"
+                className="absolute left-0 top-full mt-2 w-full sm:min-w-52 bg-white border border-slate-200 rounded-xl shadow-2xl max-h-60 overflow-y-auto z-[9999]"
               >
                 <div className="px-3 py-1.5 bg-slate-50 border-b border-slate-100 flex items-center justify-between text-[10px] font-semibold text-slate-500 uppercase tracking-wider sticky top-0 bg-slate-50/95 backdrop-blur-xs">
                   <span className="flex items-center gap-1.5">
@@ -857,6 +846,13 @@ export default function PrescriptionDiagnosisSection({
             </button>
           </div>
         </div>
+      <PrescriptionEntryDetails rows={diagnosesList} name="diagnosis"
+        columns={[
+          { key: 'snomed_code', label: 'SNOMED Code' }, { key: 'duration', label: 'Duration' },
+          { key: 'date', label: 'Date', type: 'date' },
+        ]}
+        onUpdate={handleUpdateRow}
+      />
     </div>
   );
 }

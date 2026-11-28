@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { Edit2, Undo2, Trash2, Check, Loader2, Sparkles, Stethoscope } from 'lucide-react';
 import SectionTemplatePicker from '@/components/SectionTemplatePicker';
 import AutoResizeTextarea from './AutoResizeTextarea';
+import PrescriptionEntryDetails from './PrescriptionEntryDetails';
 import {
   getComplaintSuggestions,
   saveMultipleComplaints,
@@ -346,6 +347,14 @@ export default function PrescriptionComplaintsSection({
     return list.slice(0, 15);
   }, [currentQuery, dbSuggestions, templateVersion, isGynae]);
 
+  const rowsFromSummary = (summary: string): ComplaintRow[] =>
+    summary.split(/[,;\n]+/).map((name) => name.trim()).filter(Boolean).map((complaint, index) => {
+      const existing = complaintsList.find((row) => row.complaint.toLowerCase() === complaint.toLowerCase());
+      return existing ?? {
+        id: `c_${Date.now()}_${index}`, complaint, frequency: '', severity: '', duration: '', date: date || '',
+      };
+    });
+
   const handleSelectSuggestion = (item: LinkedComplaint) => {
     if (item.type === 'template' && item.templateObj && onApplyMasterTemplate) {
       onApplyMasterTemplate(item.templateObj);
@@ -376,18 +385,7 @@ export default function PrescriptionComplaintsSection({
     const updatedText = uniqueParts.join(', ');
 
     if (onUpdateCcSummary) onUpdateCcSummary(updatedText);
-    const newRows = updatedText
-      .split(/[\n,;]+/)
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .map((txt, idx) => ({
-        id: `c_${Date.now()}_${idx}`,
-        complaint: txt,
-        frequency: '',
-        severity: '',
-        duration: '',
-        date: date || new Date().toISOString().slice(0, 10),
-      }));
+    const newRows = rowsFromSummary(updatedText);
 
     setComplaintsList(newRows);
     scheduleAutoSave(updatedText);
@@ -435,18 +433,7 @@ export default function PrescriptionComplaintsSection({
                     : String(val);
                 const updated = text.trim();
                 if (onUpdateCcSummary) onUpdateCcSummary(updated);
-                const newRows = updated
-                  .split(/[\n,;]+/)
-                  .map((s) => s.trim())
-                  .filter(Boolean)
-                  .map((txt, idx) => ({
-                    id: `c_${Date.now()}_${idx}`,
-                    complaint: txt,
-                    frequency: '',
-                    severity: '',
-                    duration: '',
-                    date: date || new Date().toISOString().slice(0, 10),
-                  }));
+                const newRows = rowsFromSummary(updated);
                 setComplaintsList(newRows);
                 scheduleAutoSave(updated);
                 setCurrentQuery('');
@@ -480,18 +467,7 @@ export default function PrescriptionComplaintsSection({
                 setShowSuggestions(true);
 
                 if (val.trim()) {
-                  const newRows = val
-                    .split(/[\n,;]+/)
-                    .map((s) => s.trim())
-                    .filter(Boolean)
-                    .map((txt, idx) => ({
-                      id: `c_${Date.now()}_${idx}`,
-                      complaint: txt,
-                      frequency: '',
-                      severity: '',
-                      duration: '',
-                      date: date || new Date().toISOString().slice(0, 10),
-                    }));
+                  const newRows = rowsFromSummary(val);
                   setComplaintsList(newRows);
                 } else {
                   setComplaintsList([]);
@@ -547,18 +523,7 @@ export default function PrescriptionComplaintsSection({
                 if (deduped !== activeValue) {
                   if (onUpdateCcSummary) onUpdateCcSummary(deduped);
                   if (deduped.trim()) {
-                    const newRows = deduped
-                      .split(/[\n,;]+/)
-                      .map((s) => s.trim())
-                      .filter(Boolean)
-                      .map((txt, idx) => ({
-                        id: `c_${Date.now()}_${idx}`,
-                        complaint: txt,
-                        frequency: '',
-                        severity: '',
-                        duration: '',
-                        date: date || new Date().toISOString().slice(0, 10),
-                      }));
+                    const newRows = rowsFromSummary(deduped);
                     setComplaintsList(newRows);
                   } else {
                     setComplaintsList([]);
@@ -572,7 +537,7 @@ export default function PrescriptionComplaintsSection({
             {showSuggestions && filteredSuggestions.length > 0 && (
               <div
                 ref={suggestionsBoxRef}
-                className="absolute left-0 top-full mt-2 w-full min-w-[280px] sm:min-w-[340px] bg-white border border-slate-200 rounded-xl shadow-2xl max-h-60 overflow-y-auto z-[9999]"
+                className="absolute left-0 top-full mt-2 w-full sm:min-w-52 bg-white border border-slate-200 rounded-xl shadow-2xl max-h-60 overflow-y-auto z-[9999]"
               >
                 <div className="px-3 py-1.5 bg-slate-50 border-b border-slate-100 flex items-center justify-between text-[10px] font-semibold text-slate-500 uppercase tracking-wider sticky top-0 bg-slate-50/95 backdrop-blur-xs">
                   <span className="flex items-center gap-1.5">
@@ -643,6 +608,13 @@ export default function PrescriptionComplaintsSection({
             </button>
           </div>
         </div>
+      <PrescriptionEntryDetails rows={complaintsList} name="complaint"
+        columns={[
+          { key: 'frequency', label: 'Frequency' }, { key: 'severity', label: 'Severity' },
+          { key: 'duration', label: 'Duration' }, { key: 'date', label: 'Date', type: 'date' },
+        ]}
+        onUpdate={(id, key, value) => setComplaintsList((rows) => rows.map((row) => row.id === id ? { ...row, [key]: value } : row))}
+      />
     </div>
   );
 }

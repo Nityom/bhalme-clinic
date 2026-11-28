@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
+import ClinicArchiveSettings from "@/components/settings/ClinicArchiveSettings";
 import { api } from "@/convex/_generated/api";
 import { hospitalConfig, resolveDoctorFeeConfig } from "@/config/hospital";
 import { getDoctorBadgeStyle } from "@/lib/doctorColors";
@@ -49,6 +50,9 @@ export default function AdminSettingsPage() {
   const createDoctor = useMutation(api.doctors.create);
   const removeDoctor = useMutation(api.doctors.remove);
 
+  const [section, setSection] = useState<"doctors" | "archive">("doctors");
+  const [doctorSearch, setDoctorSearch] = useState("");
+  const [keepAdding, setKeepAdding] = useState(false);
   const [drafts, setDrafts] = useState<DoctorDraft[]>([]);
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [savedKey, setSavedKey] = useState<string | null>(null);
@@ -239,8 +243,12 @@ export default function AdminSettingsPage() {
           Number(newDoctor.followupValidityDays) || 1
         ),
       });
-      setNewDoctor(EMPTY_NEW_DOCTOR);
-      setIsAddModalOpen(false);
+      if (keepAdding) {
+        setNewDoctor({ ...newDoctor, name: "", specialty: "", phone: "" });
+      } else {
+        setNewDoctor(EMPTY_NEW_DOCTOR);
+        setIsAddModalOpen(false);
+      }
       setSavedKey("__added__");
       setTimeout(() => {
         setSavedKey((current) => (current === "__added__" ? null : current));
@@ -283,7 +291,16 @@ export default function AdminSettingsPage() {
   return (
     <div className="min-h-screen bg-slate-50/60 pb-12">
       <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 space-y-6">
-        {/* Header */}
+        <nav aria-label="Settings sections" className="flex flex-wrap gap-2">
+          {(["doctors", "archive"] as const).map((item) => (
+            <button type="button" key={item} aria-pressed={section === item}
+              onClick={() => setSection(item)}
+              className={`rounded-lg px-4 py-2 text-sm font-semibold ${section === item ? "bg-emerald-700 text-white" : "border border-slate-200 bg-white text-slate-700"}`}>
+              {item === "doctors" ? "Doctors & fees" : "Data archive"}
+            </button>
+          ))}
+        </nav>
+        {section === "archive" ? <ClinicArchiveSettings /> : <>
         <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div className="flex items-start gap-3.5">
             <div className="w-11 h-11 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center shrink-0">
@@ -349,7 +366,11 @@ export default function AdminSettingsPage() {
           </div>
         )}
 
-        {/* Doctor Cards */}
+        <label className="block max-w-sm space-y-1 text-sm font-semibold text-slate-800">
+          <span>Find a doctor</span>
+          <input type="search" value={doctorSearch} onChange={(event) => setDoctorSearch(event.target.value)}
+            placeholder="Name or specialty" className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2" />
+        </label>
         {doctors === undefined ? (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             {[0, 1].map((idx) => (
@@ -366,7 +387,9 @@ export default function AdminSettingsPage() {
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {drafts.map((draft, index) => {
+            {drafts.map((draft, index) => ({ draft, index })).filter(({ draft }) =>
+              `${draft.name} ${draft.originalName} ${draft.specialty}`.toLowerCase().includes(doctorSearch.trim().toLowerCase())
+            ).map(({ draft, index }) => {
               const cardKey = draft.id || draft.originalName;
               const style = getDoctorBadgeStyle(draft.name);
               const isSaving = savingKey === cardKey;
@@ -634,6 +657,7 @@ export default function AdminSettingsPage() {
             })}
           </div>
         )}
+      </>}
       </div>
 
       {/* Add Doctor Modal */}
@@ -791,6 +815,11 @@ export default function AdminSettingsPage() {
                 </div>
               </div>
 
+              <label className="flex items-center gap-2 text-sm text-slate-700">
+                <input type="checkbox" checked={keepAdding} onChange={(event) => setKeepAdding(event.target.checked)} />
+                Keep this form open to add another doctor with the same fees
+              </label>
+              {keepAdding && savedKey === "__added__" && <p role="status" className="text-sm text-emerald-700">Doctor added.</p>}
               <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
                 <button
                   type="button"

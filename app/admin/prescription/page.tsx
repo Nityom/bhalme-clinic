@@ -16,6 +16,7 @@ import {
   PrescriptionDraftModal,
 } from '@/components/prescription';
 import { Mail, X } from 'lucide-react';
+import { PrescriptionTypingLanguagePicker, PrescriptionTypingLanguageProvider } from '@/components/prescription/PrescriptionTypingLanguage';
 
 export default function PrescriptionPage() {
   const form = usePrescriptionForm();
@@ -127,7 +128,7 @@ export default function PrescriptionPage() {
           hasDraft={!!form.currentDraft}
         />
       ) : (
-        <div className="max-w-7xl mx-auto space-y-5">
+        <div className="mx-auto w-full min-w-0 space-y-4">
           {form.isEditMode && (
             <div className="bg-amber-50 border border-amber-300 rounded-xl px-4 py-2.5 flex items-center justify-between text-amber-900 shadow-xs">
               <div className="flex items-center gap-2 text-xs font-semibold">
@@ -181,7 +182,12 @@ export default function PrescriptionPage() {
           />
 
           {/* 2. Reorderable Clinical Stack Container with Dedicated Drag Handle & Move Arrows */}
-          <PrescriptionSectionsContainer form={form} />
+          <PrescriptionTypingLanguageProvider>
+            <div className="flex justify-end">
+              <PrescriptionTypingLanguagePicker />
+            </div>
+            <PrescriptionSectionsContainer form={form} />
+          </PrescriptionTypingLanguageProvider>
         </form>
 
         {/* 3. Prescription Live Preview (Below Save & Print Prescription) */}
@@ -192,6 +198,7 @@ export default function PrescriptionPage() {
           availableDoctors={form.availableDoctors}
           includeSignature={form.includeSignature}
           medicines={form.medicines}
+          treatmentItems={form.treatmentItems}
           handlePrintablePrescription={form.handlePrintablePrescription}
           loading={form.loading}
           saving={form.saving}
@@ -206,6 +213,10 @@ export default function PrescriptionPage() {
           referralDocName={form.referralDocName}
           referralSpeciality={form.referralSpeciality}
           referralPhone={form.referralPhone}
+          referralEmail={form.referralEmail}
+          pastMedication={form.pastMedication}
+          systemicExam={form.systemicExam}
+          generalExam={form.generalExam}
           drawingDataUrl={form.drawingDataUrl}
           bpSystolic={form.bpSystolic}
           bpDiastolic={form.bpDiastolic}
