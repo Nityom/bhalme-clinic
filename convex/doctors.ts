@@ -152,6 +152,75 @@ export const updateFeeSettings = mutation({
   },
 });
 
+export const upsertDoctorProfile = mutation({
+  args: {
+    id: v.optional(v.string()),
+    originalName: v.optional(v.string()),
+    name: v.string(),
+    notes: v.optional(v.string()),
+    doctor_type: v.optional(v.union(v.literal("MAIN"), v.literal("ASSISTANT"))),
+    phone: v.optional(v.string()),
+    status: v.optional(v.union(v.literal("ACTIVE"), v.literal("INACTIVE"))),
+    first_visit_fee: v.number(),
+    followup_fee: v.number(),
+    followup_validity_days: v.number(),
+  },
+  handler: async (ctx, args) => {
+    const now = Date.now();
+    let existing = await ctx.db.query("doctors").collect();
+    if (existing.length === 0) {
+      for (const doc of DEFAULT_MAIN_DOCTORS) {
+        await ctx.db.insert("doctors", {
+          ...doc,
+          created_at: now,
+          updated_at: now,
+        });
+      }
+      existing = await ctx.db.query("doctors").collect();
+    }
+
+    let target: any = null;
+    if (args.id && !args.id.startsWith("default_")) {
+      try {
+        const normalized = ctx.db.normalizeId("doctors", args.id);
+        if (normalized) target = await ctx.db.get(normalized);
+      } catch {
+        // Fallback to name match
+      }
+    }
+    if (!target) {
+      const matchName = (args.originalName || args.name).trim().toLowerCase();
+      target = existing.find((d) => d.name.trim().toLowerCase() === matchName);
+    }
+
+    const cleanName = args.name.trim();
+    const cleanPhone = args.phone !== undefined ? args.phone.replace(/\D/g, "").slice(0, 10) : undefined;
+    const payload = {
+      name: cleanName,
+      notes: args.notes?.trim() || undefined,
+      doctor_type: args.doctor_type ?? "MAIN",
+      ...(cleanPhone !== undefined ? { phone: cleanPhone || undefined } : {}),
+      status: args.status ?? "ACTIVE",
+      first_visit_fee: Math.max(0, args.first_visit_fee),
+      followup_fee: Math.max(0, args.followup_fee),
+      followup_validity_days: Math.max(1, args.followup_validity_days),
+      updated_at: now,
+    };
+
+    if (target) {
+      await ctx.db.patch(target._id, payload);
+      return { success: true, id: target._id };
+    }
+
+    const insertedId = await ctx.db.insert("doctors", {
+      ...payload,
+      joining_date: new Date().toISOString().slice(0, 10),
+      created_at: now,
+    });
+    return { success: true, id: insertedId };
+  },
+});
+
 export const getById = query({
   args: { id: v.id("doctors") },
   handler: async (ctx, args) => {
@@ -189,6 +258,9 @@ export const create = mutation({
     joining_date: v.optional(v.string()),
     notes: v.optional(v.string()),
     signature_url: v.optional(v.string()),
+    first_visit_fee: v.optional(v.number()),
+    followup_fee: v.optional(v.number()),
+    followup_validity_days: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     // Check if defaults exist first, if not seed them
@@ -207,8 +279,20 @@ export const create = mutation({
     }
 
     const now = Date.now();
+    const defaults = getDefaultDoctorFees(args.name);
+    const cleanPhone = args.phone ? args.phone.replace(/\D/g, "").slice(0, 10) : undefined;
     return await ctx.db.insert("doctors", {
       ...args,
+      name: args.name.trim(),
+      phone: cleanPhone || undefined,
+      first_visit_fee:
+        args.first_visit_fee !== undefined ? Math.max(0, args.first_visit_fee) : defaults.first_visit_fee,
+      followup_fee:
+        args.followup_fee !== undefined ? Math.max(0, args.followup_fee) : defaults.followup_fee,
+      followup_validity_days:
+        args.followup_validity_days !== undefined
+          ? Math.max(1, args.followup_validity_days)
+          : defaults.followup_validity_days,
       created_at: now,
       updated_at: now,
     });
@@ -227,10 +311,29 @@ export const update = mutation({
     joining_date: v.optional(v.string()),
     notes: v.optional(v.string()),
     signature_url: v.optional(v.string()),
+    first_visit_fee: v.optional(v.number()),
+    followup_fee: v.optional(v.number()),
+    followup_validity_days: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     const { id, ...updates } = args;
-    await ctx.db.patch(id, { ...updates, updated_at: Date.now() });
+    const cleanUpdates: Record<string, any> = { ...updates, updated_at: Date.now() };
+    if (updates.name !== undefined) {
+      cleanUpdates.name = updates.name.trim();
+    }
+    if (updates.phone !== undefined) {
+      cleanUpdates.phone = updates.phone.replace(/\D/g, "").slice(0, 10);
+    }
+    if (updates.first_visit_fee !== undefined) {
+      cleanUpdates.first_visit_fee = Math.max(0, updates.first_visit_fee);
+    }
+    if (updates.followup_fee !== undefined) {
+      cleanUpdates.followup_fee = Math.max(0, updates.followup_fee);
+    }
+    if (updates.followup_validity_days !== undefined) {
+      cleanUpdates.followup_validity_days = Math.max(1, updates.followup_validity_days);
+    }
+    await ctx.db.patch(id, cleanUpdates);
     return await ctx.db.get(id);
   },
 });

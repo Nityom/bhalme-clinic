@@ -9,6 +9,8 @@ import Link from 'next/link';
 import { Alert } from "@/components/ui/alert";
 import PrescriptionHistory from "@/components/PrescriptionHistory";
 import { useIsAdmin } from '@/hooks/use-is-admin';
+import { getDoctorBadgeStyle } from '@/lib/doctorColors';
+import { useDoctors, extractDoctorSpecialty } from '@/hooks/useDoctors';
 import {
   Search,
   Plus,
@@ -60,7 +62,8 @@ interface PatientWithPrescriptions extends Patient {
 const ViewPatients = () => {
   const [patients, setPatients] = useState<PatientWithPrescriptions[]>([]);
   const [filteredPatients, setFilteredPatients] = useState<PatientWithPrescriptions[]>([]);
-  const [selectedDoctorFilter, setSelectedDoctorFilter] = useState<'All' | 'Dr. Nitin Bhalme' | 'Dr. Minal Bhalme'>('All');
+  const [selectedDoctorFilter, setSelectedDoctorFilter] = useState<'All' | string>('All');
+  const { doctors: activeDoctors } = useDoctors();
   const [selectedDateFilter, setSelectedDateFilter] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -123,11 +126,18 @@ const ViewPatients = () => {
     const docs = new Set<string>();
     if (patient.prescriptions && patient.prescriptions.length > 0) {
       patient.prescriptions.forEach((p) => {
-        const doc = (p.doctor_name || '').toLowerCase();
+        const raw = (p.doctor_name || '').trim();
+        if (!raw) {
+          docs.add('Dr. Nitin Bhalme');
+          return;
+        }
+        const doc = raw.toLowerCase();
         if (doc.includes('minal') || doc.includes('swati') || doc.includes('gynae')) {
           docs.add('Dr. Minal Bhalme');
-        } else {
+        } else if (doc.includes('nitin')) {
           docs.add('Dr. Nitin Bhalme');
+        } else {
+          docs.add(raw);
         }
       });
     } else {
@@ -139,21 +149,26 @@ const ViewPatients = () => {
   const getPatientLatestDoctor = useCallback((patient: PatientWithPrescriptions): string => {
     const latestRx = patient.prescriptions?.[0];
     if (latestRx?.doctor_name) {
-      const doc = latestRx.doctor_name.toLowerCase();
+      const raw = latestRx.doctor_name.trim();
+      const doc = raw.toLowerCase();
       if (doc.includes('minal') || doc.includes('swati') || doc.includes('gynae')) {
         return 'Dr. Minal Bhalme';
       }
+      if (doc.includes('nitin')) {
+        return 'Dr. Nitin Bhalme';
+      }
+      return raw;
     }
     return 'Dr. Nitin Bhalme';
   }, []);
 
-  const fetchPatients = useCallback(async () => {
+  const fetchPatients = useCallback(async (forceRefresh = false) => {
     setLoading(true);
     setError(null); // Clear any previous errors
     try {
       // Get prescriptions with bills included
       console.log('Fetching prescriptions...');
-      const prescriptions = await getAllPrescriptions();
+      const prescriptions = await getAllPrescriptions(undefined, forceRefresh);
       if (!prescriptions) {
         throw new Error('No prescriptions data received');
       }
@@ -163,7 +178,7 @@ const ViewPatients = () => {
       let billsByPrescriptionId = new Map<string, Bill[]>();
       let billsByReferenceNumber = new Map<string, Bill[]>();
       try {
-        const allBills = await getAllBills();
+        const allBills = await getAllBills(forceRefresh);
         allBills.forEach((bill: any) => {
           const billItem: Bill = {
             id: bill.id || bill._id,
@@ -239,7 +254,7 @@ const ViewPatients = () => {
 
       // First, get all patients from the database
       console.log('Fetching patients...');
-      const dbPatients = await getPatients();
+      const dbPatients = await getPatients(forceRefresh);
       if (!dbPatients) {
         throw new Error('No patients data received');
       }
@@ -474,23 +489,13 @@ const ViewPatients = () => {
     setCurrentPage(1); // Reset to first page on new search or filter change
   }, [searchTerm, selectedDoctorFilter, selectedDateFilter, patients, getPatientDoctors]);
 
-  const orthoCount = useMemo(() => {
-    return patients.filter((p) => getPatientDoctors(p).includes('Dr. Nitin Bhalme')).length;
-  }, [patients, getPatientDoctors]);
-
-  const gynaeCount = useMemo(() => {
-    return patients.filter((p) => getPatientDoctors(p).includes('Dr. Minal Bhalme')).length;
-  }, [patients, getPatientDoctors]);
-
   const filteredConsultationsCount = useMemo(() => {
     return filteredPatients.reduce((sum, patient) => {
       if (selectedDoctorFilter === 'All') return sum + patient.totalVisits;
+      const targetDoc = selectedDoctorFilter.toLowerCase().trim();
       const docRxCount = patient.prescriptions.filter((p) => {
-        const d = (p.doctor_name || '').toLowerCase();
-        if (selectedDoctorFilter === 'Dr. Minal Bhalme') {
-          return d.includes('minal') || d.includes('swati');
-        }
-        return !d.includes('minal') && !d.includes('swati');
+        const d = (p.doctor_name || '').toLowerCase().trim();
+        return d === targetDoc || d.includes(targetDoc) || targetDoc.includes(d);
       }).length;
       return sum + (docRxCount || 1);
     }, 0);
@@ -528,8 +533,15 @@ const ViewPatients = () => {
         // Add a small delay to ensure database operations are complete
         await new Promise(resolve => setTimeout(resolve, 500));
 
-        // Refresh the patient list
-        await fetchPatients();
+        // Refresh the patient list bypassing localStorage cache
+        await fetchPatients(true);
+
+        // Immediately ensure deleted patient row is removed from UI state
+        setPatients((prev) => prev.filter((p) => p.id !== patient.id));
+        setFilteredPatients((prev) => prev.filter((p) => p.id !== patient.id));
+        if (selectedPatient?.id === patient.id) {
+          setSelectedPatient(null);
+        }
 
         // Clear any existing error messages
         setError(null);
@@ -760,37 +772,37 @@ const ViewPatients = () => {
               </span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => setSelectedDoctorFilter('Dr. Nitin Bhalme')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${selectedDoctorFilter === 'Dr. Nitin Bhalme'
-                  ? 'bg-emerald-600 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-emerald-700 hover:bg-emerald-50'
-                }`}
-            >
-              <span>Dr. Nitin Bhalme</span>
-              <span className="text-[10px] opacity-80">(Skin & VD)</span>
-              <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${selectedDoctorFilter === 'Dr. Nitin Bhalme' ? 'bg-white/25 text-white' : 'bg-emerald-100 text-emerald-800'
-                }`}>
-                {orthoCount}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setSelectedDoctorFilter('Dr. Minal Bhalme')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${selectedDoctorFilter === 'Dr. Minal Bhalme'
-                  ? 'bg-pink-600 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-pink-700 hover:bg-pink-50'
-                }`}
-            >
-              <span>Dr. Minal Bhalme</span>
-              <span className="text-[10px] opacity-80">(Gynae)</span>
-              <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${selectedDoctorFilter === 'Dr. Minal Bhalme' ? 'bg-white/25 text-white' : 'bg-pink-100 text-pink-800'
-                }`}>
-                {gynaeCount}
-              </span>
-            </button>
+            {activeDoctors.map((doc) => {
+              const badge = getDoctorBadgeStyle(doc.name);
+              const isSelected = selectedDoctorFilter === doc.name;
+              const docCount = patients.filter((p) =>
+                getPatientDoctors(p).some(
+                  (d) => d.toLowerCase().trim() === doc.name.toLowerCase().trim()
+                )
+              ).length;
+              return (
+                <button
+                  key={doc.id || doc.name}
+                  type="button"
+                  onClick={() => setSelectedDoctorFilter(doc.name)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
+                    isSelected
+                      ? badge.buttonSelected
+                      : `text-slate-600 hover:${badge.text} hover:${badge.bg}`
+                  }`}
+                >
+                  <span>{doc.name}</span>
+                  <span className="text-[10px] opacity-80">({doc.specialty})</span>
+                  <span
+                    className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
+                      isSelected ? 'bg-white/25 text-white' : `${badge.bg} ${badge.text}`
+                    }`}
+                  >
+                    {docCount}
+                  </span>
+                </button>
+              );
+            })}
           </div>
 
           {/* Date Filter Picker */}
@@ -852,7 +864,7 @@ const ViewPatients = () => {
             </Link>
 
             <button
-              onClick={() => fetchPatients()}
+              onClick={() => fetchPatients(true)}
               className="px-3 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
               title="Refresh Records"
             >
@@ -906,7 +918,7 @@ const ViewPatients = () => {
             <div className="p-12 text-center text-rose-600">
               <p className="font-bold text-sm">{error}</p>
               <button
-                onClick={() => fetchPatients()}
+                onClick={() => fetchPatients(true)}
                 className="mt-3 px-4 py-2 bg-emerald-600 text-white text-xs font-bold rounded-lg hover:bg-emerald-700"
               >
                 Try Again
@@ -982,18 +994,19 @@ const ViewPatients = () => {
                         <td className="px-3.5 py-3 whitespace-nowrap">
                           <div className="flex flex-col gap-1 items-start">
                             {doctors.map((d) => {
-                              const isGynae = d.toLowerCase().includes('minal') || d.toLowerCase().includes('swati');
+                              const badge = getDoctorBadgeStyle(d);
+                              const matchedDoc = activeDoctors.find(
+                                (ad) => ad.name.toLowerCase().trim() === d.toLowerCase().trim()
+                              );
+                              const specialtyLabel = extractDoctorSpecialty(d, matchedDoc?.notes);
                               return (
                                 <span
                                   key={d}
-                                  className={`inline-flex items-center gap-1.5 text-[11px] font-bold px-2 py-0.5 rounded-md border ${isGynae
-                                      ? 'bg-pink-50 text-pink-700 border-pink-200'
-                                      : 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                    }`}
+                                  className={`inline-flex items-center gap-1.5 text-[11px] font-bold px-2 py-0.5 rounded-md border ${badge.badge}`}
                                 >
-                                  <span className={`w-1.5 h-1.5 rounded-full ${isGynae ? 'bg-pink-500' : 'bg-emerald-500'}`} />
+                                  <span className={`w-1.5 h-1.5 rounded-full ${badge.dot}`} />
                                   <span>{d}</span>
-                                  <span className="text-[9.5px] opacity-75">{isGynae ? '(Gynae)' : '(Ortho)'}</span>
+                                  <span className="text-[9.5px] opacity-75">({specialtyLabel})</span>
                                 </span>
                               );
                             })}

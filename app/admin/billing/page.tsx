@@ -41,10 +41,9 @@ import { getPatients, getPatientByPhoneNumber } from "@/services/patients";
 import { getPrescriptionsByPatient } from "@/services/prescription";
 import { Patient } from "@/types/patient";
 import { hospitalConfig, calculateDoctorConsultationFee, resolveDoctorFeeConfig } from "@/config/hospital";
-import { useQuery } from "convex/react";
-import { api } from "@/convex/_generated/api";
-import { formatDate } from "@/lib/utils";
+import { formatDate, sanitizePhone10, normalizeExistingPhone10, isValidPhone10 } from "@/lib/utils";
 import { isShillpaDoctor } from "@/lib/doctorColors";
+import { useDoctors } from "@/hooks/useDoctors";
 
 interface ChargeItem {
   id: string;
@@ -54,13 +53,6 @@ interface ChargeItem {
   quantity: number;
   total: number;
 }
-
-const DOCTORS = hospitalConfig.doctors.map((d) => ({
-  name: d.name,
-  specialty: d.designation,
-  firstFee: d.consultationFee.firstVisit,
-  followUpFee: d.consultationFee.followupVisit,
-}));
 
 const getDoctorConsultationFee = (docName: string, isFollowUpWithin10Days = false) => {
   return calculateDoctorConsultationFee(docName, isFollowUpWithin10Days);
@@ -88,7 +80,7 @@ const DEFAULT_OPD_PROCEDURES: { name: string; category: "Registration" | "Consul
 
 export default function HospitalBillingPage() {
   const router = useRouter();
-  const liveDoctors = useQuery(api.doctors.list, {});
+  const { doctors: activeClinicDoctors, rawDoctors: liveDoctors } = useDoctors();
 
   // Active Billing Tab: 'opd' | 'history' (IPD Billing is exclusively managed under /admin/ipd)
   const [activeTab, setActiveTab] = useState<"opd" | "history">("opd");
@@ -204,7 +196,7 @@ export default function HospitalBillingPage() {
         setOpdPatient({
           patientId: "",
           name: qName || "",
-          phone: qPhone || "",
+          phone: normalizeExistingPhone10(qPhone),
           uhid: qUhid || "",
           age: qAge || "",
           sex: qSex || "Male",
@@ -480,10 +472,11 @@ export default function HospitalBillingPage() {
 
   // Quick lookup patient for OPD
   const handleOpdPhoneLookup = async (phoneStr: string) => {
-    setOpdPatient((p) => ({ ...p, phone: phoneStr }));
-    if (phoneStr.trim().length >= 10) {
+    const cleanPhone = sanitizePhone10(phoneStr);
+    setOpdPatient((p) => ({ ...p, phone: cleanPhone }));
+    if (cleanPhone.length === 10) {
       try {
-        const found = await getPatientByPhoneNumber(phoneStr.trim(), opdPatient.name?.trim());
+        const found = await getPatientByPhoneNumber(cleanPhone, opdPatient.name?.trim());
         if (found) {
           const uhidClean = (found.reference_number || "GNH0001").replace(/^CH/i, "GNH");
           const feeConfig = resolveDoctorFeeConfig(activeDoctor, liveDoctors);
@@ -514,7 +507,7 @@ export default function HospitalBillingPage() {
             name: found.name,
             age: found.age ? String(found.age) : "",
             sex: found.sex || "Male",
-            phone: found.phone_number,
+            phone: normalizeExistingPhone10(found.phone_number),
             uhid: uhidClean,
             visitNumber: visitLabel,
           });
@@ -624,8 +617,13 @@ export default function HospitalBillingPage() {
   // Save OPD Bill
   const handleSaveOpdBill = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!opdPatient.name.trim() || !opdPatient.phone.trim()) {
+    const cleanPhone = sanitizePhone10(opdPatient.phone);
+    if (!opdPatient.name.trim() || !cleanPhone) {
       alert("Please enter patient name and mobile number.");
+      return;
+    }
+    if (!isValidPhone10(cleanPhone)) {
+      alert(`Mobile number must be strictly 10 digits. Currently entered: ${cleanPhone.length} digit(s).`);
       return;
     }
     if (opdCharges.length === 0) {
@@ -1063,9 +1061,13 @@ export default function HospitalBillingPage() {
                       <Phone className="w-4 h-4 absolute left-3.5 top-3.5 text-slate-400" />
                       <input
                         type="tel"
+                        inputMode="numeric"
+                        maxLength={10}
+                        pattern="[0-9]{10}"
+                        title="Mobile number must be strictly 10 digits"
                         value={opdPatient.phone}
                         onChange={(e) => handleOpdPhoneLookup(e.target.value)}
-                        placeholder="e.g. 9876543210"
+                        placeholder="10-digit mobile number"
                         className="w-full pl-10 pr-3.5 py-3 border border-slate-300 rounded-xl text-base font-semibold focus:ring-2 focus:ring-emerald-500 focus:outline-none"
                       />
                     </div>
@@ -1111,15 +1113,35 @@ export default function HospitalBillingPage() {
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between text-sm text-slate-600 pt-3 border-t border-slate-100">
+                <div className="flex flex-wrap items-center justify-between text-sm text-slate-600 pt-3 border-t border-slate-100 gap-2">
                   <span>Visit: <strong className="text-slate-900 font-bold">{opdPatient.visitNumber}</strong></span>
-                  <span className="flex items-center gap-1.5">
-                    Attending Doctor:{" "}
-                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-bold border ${isShillpaDoctor(activeDoctor) ? "bg-pink-50 text-pink-700 border-pink-200" : "bg-emerald-50 text-emerald-800 border-emerald-200"}`}>
-                      <span className={`w-1.5 h-1.5 rounded-full ${isShillpaDoctor(activeDoctor) ? "bg-pink-500" : "bg-emerald-500"}`} />
-                      {activeDoctor}
-                    </span>
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-semibold text-slate-600">Attending Doctor:</span>
+                    <select
+                      aria-label="Attending Doctor"
+                      value={activeDoctor}
+                      onChange={(e) => {
+                        setActiveDoctor(e.target.value);
+                        try {
+                          localStorage.setItem("bhalme_active_doctor", e.target.value);
+                        } catch {}
+                      }}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-bold border outline-none cursor-pointer ${
+                        isShillpaDoctor(activeDoctor)
+                          ? "bg-pink-50 text-pink-700 border-pink-200"
+                          : "bg-emerald-50 text-emerald-800 border-emerald-200"
+                      }`}
+                    >
+                      {(activeClinicDoctors.some((d) => d.name === activeDoctor)
+                        ? activeClinicDoctors
+                        : [{ id: activeDoctor, name: activeDoctor, specialty: "" }, ...activeClinicDoctors]
+                      ).map((d) => (
+                        <option key={d.id || d.name} value={d.name}>
+                          {d.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                   <span>Date: <strong className="text-slate-900 font-bold">{formatDate(new Date())}</strong></span>
                 </div>
               </div>

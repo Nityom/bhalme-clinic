@@ -614,14 +614,13 @@ async function generatePrescriptionPdf(
   for (let i = 0; i < meds.length; i++) {
     const med = meds[i];
     const medName = sanitizePdfText(med.name || "Not specified").toUpperCase();
-    const composition = sanitizePdfText(med.composition);
     const dosageClean = sanitizePdfText(med.dosage || "-").replace(/-/g, " - ");
     const timingEng = getTimingEnglish(med.dosage, med.timing);
     const duration = sanitizePdfText(med.duration || med.freq_duration);
     const timingFreqDuration = [timingEng, duration ? `(${duration})` : ""].filter(Boolean).join(" • ");
     const note = sanitizePdfText(med.notes || med.note);
 
-    const hasSubline = Boolean(composition || timingEng || note);
+    const hasSubline = Boolean(timingEng || note);
     const rowH = hasSubline ? 26 : 18;
 
     page.drawRectangle({
@@ -641,15 +640,7 @@ async function generatePrescriptionPdf(
       color: blackColor,
     });
 
-    if (composition) {
-      page.drawText(`Composition: ${composition.slice(0, 36)}`, {
-        x: colMed + 16,
-        y: y - 8,
-        size: 6.8,
-        font: regularFont,
-        color: rgb(0.4, 0.45, 0.5),
-      });
-    } else if (note) {
+    if (note) {
       page.drawText(`Note: ${note.slice(0, 36)}`, {
         x: colMed + 16,
         y: y - 8,

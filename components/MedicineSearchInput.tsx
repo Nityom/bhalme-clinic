@@ -3,6 +3,11 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { Search, X } from 'lucide-react';
 import { Medicine } from '@/services/medicine';
+import {
+  compareMedicineMatch,
+  matchesMedicineSearch,
+  parseMedicineCodeAndName,
+} from '@/lib/medicineSearch';
 
 interface MedicineSearchInputProps {
   value: string;
@@ -19,7 +24,7 @@ export default function MedicineSearchInput({
   onChangeName,
   onSelectMedicine,
   options,
-  placeholder = 'Type medicine name to search...',
+  placeholder = 'Search medicine, generic name, or code...',
   className = '',
 }: MedicineSearchInputProps) {
   const [searchTerm, setSearchTerm] = useState(value || '');
@@ -59,7 +64,7 @@ export default function MedicineSearchInput({
     }
   }, [isOpen, debouncedQuery]);
 
-  // Filter options based on debounced search query
+  // Filter options based on debounced search query (matches code word, name, generic composition, company)
   const filteredOptions = useMemo(() => {
     const query = debouncedQuery.trim().toLowerCase();
     if (!query) {
@@ -67,21 +72,8 @@ export default function MedicineSearchInput({
     }
 
     return options
-      .filter((med) => {
-        const nameMatch = med.name?.toLowerCase().includes(query);
-        const compMatch = med.composition?.toLowerCase().includes(query);
-        const compyMatch = med.company?.toLowerCase().includes(query);
-        return nameMatch || compMatch || compyMatch;
-      })
-      .sort((a, b) => {
-        const aName = a.name.toLowerCase();
-        const bName = b.name.toLowerCase();
-        const aStarts = aName.startsWith(query);
-        const bStarts = bName.startsWith(query);
-        if (aStarts && !bStarts) return -1;
-        if (!aStarts && bStarts) return 1;
-        return aName.localeCompare(bName);
-      })
+      .filter((med) => matchesMedicineSearch(med, query))
+      .sort((a, b) => compareMedicineMatch(a, b, query))
       .slice(0, 12);
   }, [debouncedQuery, options]);
 
@@ -111,9 +103,15 @@ export default function MedicineSearchInput({
   };
 
   const handleSelect = (medicine: Medicine) => {
-    setSearchTerm(medicine.name);
-    onChangeName(medicine.name);
-    onSelectMedicine(medicine);
+    const { searchCode, displayName } = parseMedicineCodeAndName(medicine.name, medicine.search_code);
+    const cleanName = displayName || medicine.name;
+    setSearchTerm(cleanName);
+    onChangeName(cleanName);
+    onSelectMedicine({
+      ...medicine,
+      name: cleanName,
+      search_code: searchCode || medicine.search_code,
+    });
     setIsOpen(false);
   };
 
@@ -198,9 +196,11 @@ export default function MedicineSearchInput({
           {filteredOptions.length > 0 ? (
             <div>
               {filteredOptions.map((med, optIdx) => {
+                const { searchCode, displayName } = parseMedicineCodeAndName(med.name, med.search_code);
+                const shownName = displayName || med.name;
                 const isSelected =
                   highlightedIndex === optIdx ||
-                  med.name.toLowerCase() === searchTerm.trim().toLowerCase();
+                  shownName.toLowerCase() === searchTerm.trim().toLowerCase();
                 return (
                   <div
                     key={med.id || `${med.name}-${optIdx}`}
@@ -216,19 +216,26 @@ export default function MedicineSearchInput({
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-base text-gray-900">
-                        {med.name}
-                      </span>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        {searchCode && (
+                          <span className="shrink-0 px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 font-mono text-[10px] font-bold">
+                            {searchCode}
+                          </span>
+                        )}
+                        <span className="font-semibold text-base text-gray-900 truncate">
+                          {shownName}
+                        </span>
+                      </div>
                       {med.company && (
-                        <span className="text-xs text-gray-400 font-normal">
+                        <span className="text-xs text-gray-400 font-normal shrink-0">
                           {med.company}
                         </span>
                       )}
                     </div>
 
                     {med.composition && (
-                      <div className="text-sm text-gray-600 truncate mt-0.5">
-                        {med.composition}
+                      <div className="text-xs text-emerald-800/90 font-medium truncate mt-0.5">
+                        Generic: {med.composition}
                       </div>
                     )}
                   </div>

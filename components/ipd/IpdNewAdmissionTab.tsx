@@ -10,8 +10,9 @@ import {
   RefreshCw,
   UserPlus,
 } from "lucide-react";
-import { IPDAdmission, WardBedConfigItem, DOCTORS, DEPARTMENTS } from "./types";
+import { IPDAdmission, WardBedConfigItem, DEPARTMENTS } from "./types";
 import { Patient } from "@/types/patient";
+import { useDoctors } from "@/hooks/useDoctors";
 
 interface IpdNewAdmissionTabProps {
   newAdmissionForm: {
@@ -83,6 +84,7 @@ export default function IpdNewAdmissionTab({
   submittingAdmission,
   onCancel,
 }: IpdNewAdmissionTabProps) {
+  const { doctors: DOCTORS } = useDoctors();
   return (
     <form onSubmit={handleCreateAdmission} className="space-y-6">
       <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-6">
@@ -145,11 +147,10 @@ export default function IpdNewAdmissionTab({
                 <button
                   type="button"
                   onClick={() => setSelectedOpdDate(new Date().toISOString().split("T")[0])}
-                  className={`px-2 py-1 text-[11px] font-semibold rounded-lg border transition cursor-pointer ${
-                    selectedOpdDate === new Date().toISOString().split("T")[0]
+                  className={`px-2 py-1 text-[11px] font-semibold rounded-lg border transition cursor-pointer ${selectedOpdDate === new Date().toISOString().split("T")[0]
                       ? "bg-emerald-600 text-white border-emerald-600"
                       : "bg-white text-slate-700 border-slate-300 hover:bg-slate-100"
-                  }`}
+                    }`}
                 >
                   Today
                 </button>
@@ -257,13 +258,12 @@ export default function IpdNewAdmissionTab({
                   Mobile Number <span className="text-red-500">*</span>
                 </label>
                 <span
-                  className={`text-[10px] font-mono font-medium ${
-                    newAdmissionForm.phone.replace(/\D/g, "").length === 10
+                  className={`text-[10px] font-mono font-medium ${newAdmissionForm.phone.replace(/\D/g, "").length === 10
                       ? "text-emerald-600"
                       : newAdmissionForm.phone.replace(/\D/g, "").length > 0
-                      ? "text-amber-600"
-                      : "text-slate-400"
-                  }`}
+                        ? "text-amber-600"
+                        : "text-slate-400"
+                    }`}
                 >
                   {newAdmissionForm.phone.replace(/\D/g, "").length}/10 digits
                 </span>
@@ -288,7 +288,7 @@ export default function IpdNewAdmissionTab({
               </div>
               {newAdmissionForm.phone.replace(/\D/g, "").length > 0 && newAdmissionForm.phone.replace(/\D/g, "").length < 10 && (
                 <span className="text-[10px] text-amber-600 font-medium mt-0.5 block">
-                  10 digits compulsory ({10 - newAdmissionForm.phone.replace(/\D/g, "").length} more needed)
+                  10 digits compulsory ({10 - newAdmissionForm.phone.replace(/\D/g, "").length})
                 </span>
               )}
               {newAdmissionForm.phone.replace(/\D/g, "").length === 10 && (

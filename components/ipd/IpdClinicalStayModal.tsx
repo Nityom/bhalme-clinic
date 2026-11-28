@@ -13,9 +13,10 @@ import {
   X,
   Trash2,
 } from "lucide-react";
-import { IPDAdmission, DOCTORS } from "./types";
+import { IPDAdmission } from "./types";
 import { formatDate } from "@/lib/utils";
 import { isShillpaDoctor } from "@/lib/doctorColors";
+import { useDoctors } from "@/hooks/useDoctors";
 
 interface IpdClinicalStayModalProps {
   admission: IPDAdmission;
@@ -110,6 +111,7 @@ export function IpdClinicalStayModal({
   onUpdateNursingNote,
   onDeleteNursingNote,
 }: IpdClinicalStayModalProps) {
+  const { doctors: DOCTORS } = useDoctors();
   return (
     <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-2 sm:p-4">
       <div className="bg-white rounded-2xl max-w-6xl w-full h-[94vh] flex flex-col shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150 overflow-hidden">

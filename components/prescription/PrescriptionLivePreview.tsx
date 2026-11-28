@@ -6,6 +6,8 @@ import { calculateMedicineQuantity } from '@/lib/medicineQuantity';
 import { getTimingFromDosage } from '@/lib/prescriptionUtils';
 import { DoctorOption } from './PrescriptionDoctorSignatureCard';
 import { hospitalConfig, getDoctorProfile } from '@/config/hospital';
+import { formatMedicineWhere } from '@/lib/medicineSearch';
+import { extractDoctorSpecialty } from '@/hooks/useDoctors';
 
 interface PrescriptionLivePreviewProps {
   formData: {
@@ -156,9 +158,14 @@ export default function PrescriptionLivePreview({
   isModalPreview = false,
 }: PrescriptionLivePreviewProps) {
   const activeDoc = getDoctorProfile(selectedDoctorName);
+  const matchedOptionDoc = availableDoctors.find(
+    (d) => d.name.toLowerCase().trim() === (selectedDoctorName || '').toLowerCase().trim()
+  );
+  const activeSpecialty = extractDoctorSpecialty(selectedDoctorName, matchedOptionDoc?.notes);
   const isGyno =
     activeDoc?.specialty === 'gynecology' ||
-    /gyne|minal|swati|shillpa|shilpa|obs|maternity/i.test(selectedDoctorName || '');
+    /gyne|minal|swati|shillpa|shilpa|obs|maternity/i.test(selectedDoctorName || '') ||
+    (matchedOptionDoc?.notes || '').toLowerCase().includes('gynaec');
 
   const includeHeaderFooter = enabledSections?.header_footer !== false;
   const chiefComplaintText =
@@ -367,6 +374,7 @@ export default function PrescriptionLivePreview({
                     dosage: med.dosage,
                     time: med.time,
                     when: med.when,
+                    where: med.where,
                     frequency: med.frequency,
                     duration: med.duration,
                     notes: med.note,
@@ -382,8 +390,10 @@ export default function PrescriptionLivePreview({
                         .replace(/जेवणापूर्वी/g, 'जेवणाआधी')
                         .replace(/नाश्त्यापूर्वी/g, 'नाश्त्याआधी');
                     }
+                    const whereText = formatMedicineWhere(schedule.where ?? med.where);
+                    const fullTiming = [timing, whereText].filter(Boolean).join(' • ');
                     const freqDur = [schedule.frequency, schedule.duration].filter(Boolean).join(' • ');
-                    return { timing, freqDur };
+                    return { timing: fullTiming, freqDur };
                   });
 
                   return (
@@ -693,7 +703,7 @@ export default function PrescriptionLivePreview({
             {renderSignature()}
           </div>
 
-          {/* Validity Notes + P.T.O. */}
+          {/* Validity Notes + Signing Doctor + P.T.O. */}
           <div className="mt-auto pt-4 flex justify-between items-end gap-4">
             <div className="flex-1">
               {!isGyno && (
@@ -703,6 +713,14 @@ export default function PrescriptionLivePreview({
               )}
               <div className="text-slate-800 font-bold text-[10.5px]">
                 * Medicine can be purchased from any medical store and in a generic form also
+              </div>
+            </div>
+            <div className="text-right shrink-0">
+              <div className="text-xs font-extrabold text-slate-900">
+                {selectedDoctorName}
+              </div>
+              <div className="text-[10px] font-semibold text-slate-500">
+                {activeSpecialty}
               </div>
             </div>
             {includeHeaderFooter ? (

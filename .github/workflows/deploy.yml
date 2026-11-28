@@ -1,9 +1,7 @@
-name: Deploy Bhalme-Nursing-Home to Hostinger
+name: Deploy Bhalme-Nursing-Home to Hostinger (Disabled)
 
+# Disabled: automatic and manual deployment turned off.
 on:
-  push:
-    branches:
-      - main
   workflow_dispatch:
 
 concurrency:
@@ -12,6 +10,7 @@ concurrency:
 
 jobs:
   build-and-deploy:
+    if: false
     name: Build & Deploy Static Site
     runs-on: ubuntu-latest
 
@@ -39,8 +38,8 @@ jobs:
 
       - name: 🏗️ Build Next.js Static Export
         env:
-          NEXT_PUBLIC_CONVEX_URL: ${{ secrets.NEXT_PUBLIC_CONVEX_URL || 'https://dashing-salamander-340.convex.cloud' }}
-          NEXT_PUBLIC_CONVEX_SITE_URL: ${{ secrets.NEXT_PUBLIC_CONVEX_SITE_URL || 'https://dashing-salamander-340.convex.site' }}
+          NEXT_PUBLIC_CONVEX_URL: ${{ secrets.NEXT_PUBLIC_CONVEX_URL || 'https://charming-jaguar-795.convex.cloud' }}
+          NEXT_PUBLIC_CONVEX_SITE_URL: ${{ secrets.NEXT_PUBLIC_CONVEX_SITE_URL || 'https://charming-jaguar-795.convex.site' }}
         run: npm run build
 
       - name: 🔧 Normalize FTP Settings

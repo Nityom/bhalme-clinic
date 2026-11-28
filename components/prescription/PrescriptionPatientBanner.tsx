@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import {
   FolderOpen,
   BookmarkPlus,
@@ -12,7 +13,10 @@ import {
   Edit2,
   X,
   Phone,
+  Stethoscope,
+  UserPlus,
 } from 'lucide-react';
+import { extractDoctorSpecialty } from '@/hooks/useDoctors';
 
 interface PrescriptionPatientBannerProps {
   formData: {
@@ -30,7 +34,7 @@ interface PrescriptionPatientBannerProps {
   handlePhoneNumberChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
   selectedDoctorName: string;
   handleDoctorSelect: (name: string) => void;
-  availableDoctors: { id?: string; _id?: string; name: string }[];
+  availableDoctors: { id?: string; _id?: string; name: string; notes?: string }[];
   activeTab: '1st Visit' | 'Repeat Patient' | 'View Past' | 'Record' | string;
   setActiveTab: React.Dispatch<React.SetStateAction<'1st Visit' | 'Repeat Patient' | 'View Past' | 'Record'>> | ((tab: any) => void);
   isNewPatient?: boolean;
@@ -71,11 +75,30 @@ export default function PrescriptionPatientBanner({
 }: PrescriptionPatientBannerProps) {
   const [isEditingDetails, setIsEditingDetails] = useState(false);
 
+  const matchedDoctor = availableDoctors.find(
+    (d) => d.name.toLowerCase().trim() === (selectedDoctorName || '').toLowerCase().trim()
+  );
+
   const isGynae =
     (selectedDoctorName || '').toLowerCase().includes('minal') ||
     (selectedDoctorName || '').toLowerCase().includes('swati') ||
-    (selectedDoctorName || '').toLowerCase().includes('gynae') ||
-    (selectedDoctorName || '').toLowerCase().includes('obs');
+    (selectedDoctorName || '').toLowerCase().includes('gyn') ||
+    (selectedDoctorName || '').toLowerCase().includes('obs') ||
+    (matchedDoctor?.notes || '').toLowerCase().includes('gynaec') ||
+    (matchedDoctor?.notes || '').toLowerCase().includes('gynec');
+
+  const activeSpecialtyLabel = extractDoctorSpecialty(selectedDoctorName, matchedDoctor?.notes);
+
+  const doctorOptions = React.useMemo(() => {
+    const list = [...availableDoctors];
+    if (
+      selectedDoctorName &&
+      !list.some((d) => d.name.toLowerCase().trim() === selectedDoctorName.toLowerCase().trim())
+    ) {
+      list.unshift({ id: selectedDoctorName, name: selectedDoctorName });
+    }
+    return list;
+  }, [availableDoctors, selectedDoctorName]);
 
   const formatDateDisplay = (dateStr?: string) => {
     if (!dateStr) return '';
@@ -137,7 +160,7 @@ export default function PrescriptionPatientBanner({
                     : 'bg-emerald-50 text-emerald-700 border-emerald-200'
                 }`}
               >
-                {isGynae ? 'Obstetrics & Gynaecology' : 'Orthopaedics & Joint Replacement'}
+                {activeSpecialtyLabel}
               </span>
               <button
                 type="button"
@@ -197,20 +220,31 @@ export default function PrescriptionPatientBanner({
             </div>
           </div>
 
-          {/* Doctor Switcher Dropdown */}
-          <div className="relative">
-            <select
-              value={selectedDoctorName}
-              onChange={(e) => handleDoctorSelect(e.target.value)}
-              className="appearance-none bg-white border border-slate-200 rounded-xl px-3.5 py-2 pr-8 text-xs font-bold text-slate-800 shadow-2xs hover:border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 cursor-pointer"
+          {/* Doctor Switcher Dropdown + Add Doctor link */}
+          <div className="flex items-center gap-1.5">
+            <div className="relative flex items-center">
+              <Stethoscope className={`w-3.5 h-3.5 absolute left-3 pointer-events-none ${isGynae ? 'text-pink-600' : 'text-emerald-700'}`} />
+              <select
+                aria-label="Switch consulting doctor"
+                value={selectedDoctorName}
+                onChange={(e) => handleDoctorSelect(e.target.value)}
+                className="appearance-none bg-white border border-slate-200 rounded-xl pl-8 pr-8 py-2 text-xs font-bold text-slate-800 shadow-2xs hover:border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 cursor-pointer"
+              >
+                {doctorOptions.map((doc) => (
+                  <option key={doc.id || doc._id || doc.name} value={doc.name}>
+                    {doc.name}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            </div>
+            <Link
+              href="/admin/settings"
+              title="Add or manage doctors in Settings"
+              className="p-2 rounded-xl border border-slate-200 bg-white hover:bg-emerald-50 hover:border-emerald-200 text-slate-500 hover:text-emerald-700 transition shadow-2xs"
             >
-              {availableDoctors.map((doc) => (
-                <option key={doc.id || doc._id || doc.name} value={doc.name}>
-                  {doc.name}
-                </option>
-              ))}
-            </select>
-            <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <UserPlus className="w-3.5 h-3.5" />
+            </Link>
           </div>
 
           {/* Past Visits Modal Button */}
@@ -325,11 +359,15 @@ export default function PrescriptionPatientBanner({
             <div>
               <label className="block text-xs font-semibold text-slate-600 uppercase">Phone Number</label>
               <input
-                type="text"
+                type="tel"
+                inputMode="numeric"
+                maxLength={10}
+                pattern="[0-9]{10}"
+                title="Phone number must be strictly 10 digits"
                 name="phoneNumber"
                 value={formData.phoneNumber}
                 onChange={handlePhoneNumberChange}
-                placeholder="Phone Number"
+                placeholder="10-digit mobile number"
                 className="w-full mt-1 p-2 border border-slate-200 rounded-lg font-semibold text-slate-800 text-sm focus:ring-1 focus:ring-emerald-500"
               />
             </div>

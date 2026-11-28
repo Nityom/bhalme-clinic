@@ -208,7 +208,6 @@ http.route({
     const medsRowsHtml = medicines.length > 0
       ? medicines.map((m: any) => {
           const name = (m.name || "Medicine").toUpperCase();
-          const comp = m.composition ? `<div class="med-sub-line"><span class="med-sub-lbl">COMPOSITION</span><span class="med-sub-sep">:</span><span class="med-sub-val">${m.composition}</span></div>` : "";
           const note = m.note ? `<div class="med-sub-line"><span class="med-sub-lbl">NOTE</span><span class="med-sub-sep">:</span><span class="med-note-val">${m.note}</span></div>` : "";
           const dosage = m.dosage || "-";
           const timing = getTimingFromDosage(m.dosage, m.when || m.frequency);
@@ -219,7 +218,6 @@ http.route({
           <tr class="med-row">
             <td class="col-med">
               <div class="med-name-heading">${name}</div>
-              ${comp}
               ${note}
             </td>
             <td class="dosage-val col-dosage">${dosage}</td>

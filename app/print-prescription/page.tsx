@@ -7,6 +7,7 @@ import { doctorService } from '@/services/doctors';
 import { calculateMedicineQuantity } from '@/lib/medicineQuantity';
 import { getTimingFromDosage } from '@/lib/prescriptionUtils';
 import { hospitalConfig, getDoctorProfile } from '@/config/hospital';
+import { formatMedicineWhere } from '@/lib/medicineSearch';
 
 interface DosageSchedule {
   dosage: string;
@@ -652,7 +653,7 @@ function PrintPrescriptionContent() {
     if (enabledSections.medicines === false) return null;
     return (
       <div key="medicines" className="rx-wrapper">
-        <div className="rx-symbol">℞</div>
+        <div className="rx-section-title"><span className="rx-section-mark">℞</span> Prescribed Medicines</div>
         <table className="med-table">
           <thead>
             <tr>
@@ -704,10 +705,12 @@ function PrintPrescriptionContent() {
                       .replace(/जेवणापूर्वी/g, 'जेवणाआधी')
                       .replace(/नाश्त्यापूर्वी/g, 'नाश्त्याआधी');
                   }
+                  const whereText = formatMedicineWhere(med.where ?? med.schedules?.[0]?.where);
+                  const fullTiming = [timing, whereText].filter(Boolean).join(' • ');
                   const scheduleText = parts.length > 0
                     ? parts.join(' • ')
                     : med.freq_duration ? String(med.freq_duration) : (med.duration ? String(med.duration) : (med.frequency ? String(med.frequency) : '—'));
-                  return { timing, scheduleText };
+                  return { timing: fullTiming, scheduleText };
                 };
 
                 const singleDetails = !(med.schedules && med.schedules.length > 1) ? resolveSingleTimingAndSchedule() : null;
@@ -737,14 +740,20 @@ function PrintPrescriptionContent() {
                     <td>
                       {med.schedules && med.schedules.length > 1 ? (
                         <div className="space-y-1.5">
-                          {med.schedules.map((s, si) => (
-                            <div key={si} className="timing-val text-[8.5pt]">
-                              {(s.notes || s.time || s.when) && <div>{s.notes || [s.time, s.when].filter(Boolean).join(' • ')}</div>}
-                              {isGyno && (
-                                <span className="font-medium">{[s.frequency, s.duration].filter(Boolean).join(' • ') || '—'}</span>
-                              )}
-                            </div>
-                          ))}
+                          {med.schedules.map((s, si) => {
+                            const sWhere = formatMedicineWhere(s.where ?? med.where);
+                            const sTimingLine = [s.notes || [s.time, s.when].filter(Boolean).join(' • '), sWhere]
+                              .filter(Boolean)
+                              .join(' • ');
+                            return (
+                              <div key={si} className="timing-val text-[8.5pt]">
+                                {sTimingLine && <div>{sTimingLine}</div>}
+                                {isGyno && (
+                                  <span className="font-medium">{[s.frequency, s.duration].filter(Boolean).join(' • ') || '—'}</span>
+                                )}
+                              </div>
+                            );
+                          })}
                         </div>
                       ) : (
                         <div className="timing-val">
@@ -1327,6 +1336,29 @@ function PrintPrescriptionContent() {
           margin-top: 2px;
         }
 
+        .rx-section-title {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          width: fit-content;
+          margin: 0 0 5px;
+          padding: 3px 9px;
+          border-left: 3px solid #0f766e;
+          border-radius: 2px;
+          background: #ecfdf5;
+          color: #134e4a;
+          font-size: 9pt;
+          font-weight: 700;
+          letter-spacing: 0.04em;
+          text-transform: uppercase;
+        }
+
+        .rx-section-mark {
+          font-family: Georgia, "Times New Roman", serif;
+          font-size: 12pt;
+          line-height: 1;
+        }
+
         .rx-symbol {
           font-family: Georgia, "Times New Roman", serif;
           font-size: 13pt;
@@ -1344,10 +1376,12 @@ function PrintPrescriptionContent() {
 
         .med-table th {
           font-size: 10pt;
-          font-weight: 600;
-          color: #1f2937;
+          font-weight: 700;
+          color: #134e4a;
           padding: 5px 6px;
-          border-bottom: 2px solid #6b7280;
+          border-top: 1px solid #a7f3d0;
+          border-bottom: 2px solid #0f766e;
+          background: #f0fdfa;
         }
 
         .med-table th.col-med {

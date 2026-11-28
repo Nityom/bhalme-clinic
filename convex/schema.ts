@@ -133,6 +133,7 @@ export default defineSchema({
     strips: v.optional(v.number()),
     quantity_per_strip: v.optional(v.number()),
     doctor_name: v.optional(v.string()),
+    search_code: v.optional(v.string()),
   }).index("by_name", ["name"]),
 
   inventory: defineTable({

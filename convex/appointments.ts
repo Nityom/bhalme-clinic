@@ -71,6 +71,11 @@ export const create = mutation({
     is_offline: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
+    const cleanPhone = args.phone.trim();
+    if (!/^\d{10}$/.test(cleanPhone)) {
+      throw new Error("Phone number must be strictly 10 digits.");
+    }
+
     // Check for double booking
     const existing = await ctx.db
       .query("appointments")
@@ -89,6 +94,7 @@ export const create = mutation({
     const now = Date.now();
     const appointmentId = await ctx.db.insert("appointments", {
       ...args,
+      phone: cleanPhone,
       status: args.status || "CONFIRMED",
       created_at: now,
       updated_at: now,
@@ -147,6 +153,13 @@ export const update = mutation({
   },
   handler: async (ctx, args) => {
     const { id, ...updates } = args;
+    if (updates.phone !== undefined) {
+      const cleanPhone = updates.phone.trim();
+      if (!/^\d{10}$/.test(cleanPhone)) {
+        throw new Error("Phone number must be strictly 10 digits.");
+      }
+      updates.phone = cleanPhone;
+    }
     
     // If we are changing date/time/doctor/status, we should check for double booking again
     if (updates.date || updates.time || updates.doctor_name || updates.status) {

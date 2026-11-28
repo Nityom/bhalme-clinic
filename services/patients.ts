@@ -29,6 +29,14 @@ export const getNextPatientReference = async (): Promise<string> => {
     }
 };
 
+export const clearPatientsCache = () => {
+    if (typeof window !== 'undefined') {
+        try {
+            localStorage.removeItem(PATIENTS_CACHE_KEY);
+        } catch {}
+    }
+};
+
 export const createPatient = async (patient: Omit<Patient, 'id' | 'created_at' | 'updated_at' | 'reference_number'>) => {
     const data = await convex.mutation(api.patients.create, {
         name: patient.name,
@@ -39,11 +47,7 @@ export const createPatient = async (patient: Omit<Patient, 'id' | 'created_at' |
         email: (patient as any).email,
         whatsapp_number: (patient as any).whatsapp_number,
     });
-    if (typeof window !== 'undefined') {
-        try {
-            localStorage.removeItem(PATIENTS_CACHE_KEY);
-        } catch {}
-    }
+    clearPatientsCache();
     return data;
 }
 
@@ -118,15 +122,18 @@ export const updatePatient = async (id: string, updates: Partial<Omit<Patient, '
         updateData.age = String(updates.age);
     }
     const data = await convex.mutation(api.patients.update, updateData);
+    clearPatientsCache();
     return formatPatient(data);
 };
 
 export const deletePatient = async (id: string) => {
     // Temporary UI-generated IDs should not be sent to the database
     if (!id || id === 'undefined' || id === 'null' || id.toString().startsWith('TMP-')) {
+        clearPatientsCache();
         return true;
     }
     await convex.mutation(api.patients.remove, { id: id as any });
+    clearPatientsCache();
     return true;
 };
 

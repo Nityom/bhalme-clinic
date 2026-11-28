@@ -59,10 +59,12 @@ import { PrescriptionEmailModalData } from '@/components/prescription/Prescripti
 import { updateBill } from '@/services/bills';
 import { paymentTransactionService } from '@/services/payment-transactions';
 import { calculateMedicineQuantity } from '@/lib/medicineQuantity';
-import { getDoctorProfile, resolveDoctorFeeConfig } from '@/config/hospital';
+import { getDoctorProfile, resolveDoctorFeeConfig, hospitalConfig } from '@/config/hospital';
+import { extractDoctorSpecialty } from '@/hooks/useDoctors';
 import { useQuery } from 'convex/react';
 import { opdQueueService } from '@/services/opdQueue';
 import { sendPrescriptionOnWhatsApp } from '@/services/whatsappNotification';
+import { sanitizePhone10, normalizeExistingPhone10, isValidPhone10 } from '@/lib/utils';
 
 const convexUrl = process.env.NEXT_PUBLIC_CONVEX_URL;
 if (!convexUrl) {
@@ -246,7 +248,7 @@ export function usePrescriptionForm() {
       try {
         const p = new URLSearchParams(window.location.search);
         initialName = p.get('patientName') || p.get('name') || '';
-        initialPhone = p.get('phoneNumber') || p.get('phone') || '';
+        initialPhone = normalizeExistingPhone10(p.get('phoneNumber') || p.get('phone') || '');
         initialAge = p.get('age') || '';
         initialSex = p.get('sex') || 'Male';
         initialRef = p.get('reference_number') || p.get('uhid') || '';
@@ -283,8 +285,32 @@ export function usePrescriptionForm() {
     }
     return 'Dr. Nitin Bhalme';
   });
-  const [availableDoctors, setAvailableDoctors] = useState<Doctor[]>([]);
+  const [availableDoctors, setAvailableDoctors] = useState<Doctor[]>(() =>
+    hospitalConfig.doctors.map((d) => ({
+      _id: d.id,
+      id: d.id,
+      name: d.name,
+      doctor_type: 'MAIN',
+      status: 'ACTIVE',
+      notes: `${d.designation} (${d.degrees} | Reg. No. ${d.registrationNumber})`,
+      signature_url: d.signatureUrl,
+    }))
+  );
   const [includeSignature, setIncludeSignature] = useState(false);
+
+  // Keep availableDoctors synced reactively with Convex doctors (e.g. newly added in Settings)
+  useEffect(() => {
+    if (!liveDoctors || liveDoctors.length === 0) return;
+    const active = liveDoctors
+      .filter((d: any) => d.status !== 'INACTIVE')
+      .map((d: any) => ({
+        ...d,
+        id: String(d._id || d.name),
+      })) as Doctor[];
+    if (active.length > 0) {
+      setAvailableDoctors(active);
+    }
+  }, [liveDoctors]);
   const [nextReadyPatient, setNextReadyPatient] = useState<any | null>(null);
   const [movingToNextPatient, setMovingToNextPatient] = useState(false);
 
@@ -1033,18 +1059,32 @@ export function usePrescriptionForm() {
   // Switch Doctor Handler
   const handleDoctorSelect = (docName: string) => {
     setSelectedDoctorName(docName);
+    const matchedDoc = (liveDoctors || availableDoctors).find(
+      (d: any) => d.name?.toLowerCase().trim() === docName.toLowerCase().trim()
+    );
     const feeConfig = resolveDoctorFeeConfig(docName, liveDoctors);
-    const isDocGyn = docName.toLowerCase().includes('minal') || docName.toLowerCase().includes('swati') || docName.toLowerCase().includes('gyn');
+    const isDocGyn =
+      docName.toLowerCase().includes('minal') ||
+      docName.toLowerCase().includes('swati') ||
+      docName.toLowerCase().includes('gyn') ||
+      (matchedDoc?.notes || '').toLowerCase().includes('gynaec') ||
+      (matchedDoc?.notes || '').toLowerCase().includes('gynec');
     if (isDocGyn) {
       setFormData((prev: any) => ({ ...prev, sex: 'Female' }));
     }
-    setTemplateCategoryInput(isDocGyn ? 'Gynaecology' : 'Dermatology');
-    setTemplateCategoryFilter(isDocGyn ? 'Gynaecology' : 'Dermatology');
+    const categoryLabel = matchedDoc
+      ? extractDoctorSpecialty(docName, matchedDoc.notes)
+      : isDocGyn
+      ? 'Gynaecology'
+      : 'Dermatology';
+    setTemplateCategoryInput(isDocGyn ? 'Gynaecology' : categoryLabel.includes('Derm') ? 'Dermatology' : categoryLabel);
+    setTemplateCategoryFilter(isDocGyn ? 'Gynaecology' : categoryLabel.includes('Derm') ? 'Dermatology' : categoryLabel);
     const fee = isNewPatient ? feeConfig.firstVisit : feeConfig.followupVisit;
     setConsultationCharge(fee);
     try {
       localStorage.setItem('bhalme_active_doctor', docName);
     } catch {}
+    showTemplateToast(`Switched doctor to ${docName}`);
   };
 
   // Medicine Filter & Auto-save
@@ -1061,7 +1101,7 @@ export function usePrescriptionForm() {
   }, [medicineOptions, selectedDoctorName]);
 
   const autoSaveMedicineIfNew = useCallback(
-    async (medName: string, composition?: string) => {
+    async (medName: string, composition?: string, searchCode?: string) => {
       const trimmed = (medName || '').trim();
       if (!trimmed) return;
       const exists = medicineOptions.some(
@@ -1074,6 +1114,7 @@ export function usePrescriptionForm() {
           const newMed: Medicine = {
             name: trimmed,
             composition: finalComposition,
+            search_code: searchCode?.trim().toUpperCase() || undefined,
             price: 0,
             quantity: 100,
             doctor_name: selectedDoctorName || master?.doctor_name || 'Both Doctors',
@@ -1663,7 +1704,7 @@ export function usePrescriptionForm() {
 
   // Phone Lookup & Patient Auto-fill
   const handlePhoneNumberChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const phoneNumber = e.target.value;
+    const phoneNumber = sanitizePhone10(e.target.value);
     setFormData((prev) => ({ ...prev, phoneNumber }));
 
     if (phoneNumber.length === 10) {
@@ -1759,12 +1800,19 @@ export function usePrescriptionForm() {
     try {
       setSaving(true);
 
+      const cleanPhone = sanitizePhone10(formData.phoneNumber);
+      if (formData.phoneNumber.trim() && !isValidPhone10(cleanPhone)) {
+        alert(`Phone number must be strictly 10 digits. Currently entered: ${cleanPhone.length} digit(s).`);
+        setSaving(false);
+        return null;
+      }
+
       const patientEmail = formData.email?.trim() || undefined;
       const patientData = {
         name: formData.patientName,
         age: parseInt(formData.age, 10) || 0,
         sex: formData.sex,
-        phone_number: formData.phoneNumber,
+        phone_number: cleanPhone,
         email: patientEmail,
       };
 

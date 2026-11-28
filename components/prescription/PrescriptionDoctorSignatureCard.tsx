@@ -2,11 +2,13 @@
 
 import React from 'react';
 import { Printer, Mail, ArrowRight, Loader2, BookmarkPlus } from 'lucide-react';
+import { extractDoctorSpecialty } from '@/hooks/useDoctors';
 
 export interface DoctorOption {
   id?: string;
   _id?: string;
   name: string;
+  notes?: string;
   signature_url?: string;
 }
 
@@ -79,9 +81,7 @@ export default function PrescriptionDoctorSignatureCard({
                   <div>
                     <p className="text-xs font-bold text-slate-900 leading-tight">{doc.name}</p>
                     <p className="text-[10px] text-emerald-700 font-semibold">
-                      {doc.name.toLowerCase().includes('minal') || doc.name.toLowerCase().includes('swati')
-                        ? 'Obstetrician & Gynaecologist'
-                        : 'Dermatologist & Venereologist'}
+                      {extractDoctorSpecialty(doc.name, doc.notes)}
                     </p>
                   </div>
                 </div>

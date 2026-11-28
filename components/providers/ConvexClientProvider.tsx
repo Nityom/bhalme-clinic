@@ -4,7 +4,7 @@ import { ReactNode } from "react";
 import { ConvexProvider, ConvexReactClient } from "convex/react";
 
 const convexUrl =
-    process.env.NEXT_PUBLIC_CONVEX_URL || "https://dashing-salamander-340.convex.cloud";
+    process.env.NEXT_PUBLIC_CONVEX_URL || "https://charming-jaguar-795.convex.cloud";
 
 const convex = new ConvexReactClient(convexUrl);
 

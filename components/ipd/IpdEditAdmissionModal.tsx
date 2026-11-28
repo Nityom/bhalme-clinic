@@ -2,7 +2,9 @@
 
 import React from "react";
 import { X, Users, Bed, IndianRupee, Stethoscope, ClipboardCheck, Save } from "lucide-react";
-import { WardBedConfigItem, IPDAdmission, DOCTORS, DEPARTMENTS } from "./types";
+import { WardBedConfigItem, IPDAdmission, DEPARTMENTS } from "./types";
+import { sanitizePhone10 } from "@/lib/utils";
+import { useDoctors } from "@/hooks/useDoctors";
 
 interface IpdEditAdmissionModalProps {
   isOpen: boolean;
@@ -54,6 +56,7 @@ export default function IpdEditAdmissionModal({
   occupiedBeds,
   onSave,
 }: IpdEditAdmissionModalProps) {
+  const { doctors: DOCTORS } = useDoctors();
   if (!isOpen) return null;
 
   return (
@@ -110,9 +113,13 @@ export default function IpdEditAdmissionModal({
               <div>
                 <label className="block text-[11px] font-semibold text-slate-600 mb-1">Phone Number</label>
                 <input
-                  type="text"
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={10}
+                  pattern="[0-9]{10}"
+                  title="Phone number must be strictly 10 digits"
                   value={editAdmissionForm.phone}
-                  onChange={(e) => setEditAdmissionForm({ ...editAdmissionForm, phone: e.target.value })}
+                  onChange={(e) => setEditAdmissionForm({ ...editAdmissionForm, phone: sanitizePhone10(e.target.value) })}
                   className="w-full px-3 py-1.5 border border-slate-300 rounded-lg bg-white font-mono text-xs"
                 />
               </div>

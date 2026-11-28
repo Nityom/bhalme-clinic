@@ -15,6 +15,7 @@ export const create = mutation({
         strips: v.optional(v.number()),
         quantity_per_strip: v.optional(v.number()),
         doctor_name: v.optional(v.string()),
+        search_code: v.optional(v.string()),
     },
     handler: async (ctx, args) => {
         return await ctx.db.insert("medicines", args);
@@ -50,6 +51,7 @@ export const update = mutation({
         strips: v.optional(v.number()),
         quantity_per_strip: v.optional(v.number()),
         doctor_name: v.optional(v.string()),
+        search_code: v.optional(v.string()),
     },
     handler: async (ctx, args) => {
         const { id, ...updates } = args;

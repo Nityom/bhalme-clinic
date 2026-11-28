@@ -9,8 +9,9 @@ import { useIsAdmin } from '@/hooks/use-is-admin';
 import { getPatientByPhoneNumber, getOrCreatePatient } from '@/services/patients';
 import { OPDQueueItem } from '@/services/opdQueue';
 import { hospitalConfig } from '@/config/hospital';
-import { formatDate } from '@/lib/utils';
-import { isShillpaDoctor } from '@/lib/doctorColors';
+import { formatDate, sanitizePhone10, normalizeExistingPhone10, isValidPhone10 } from '@/lib/utils';
+import { getDoctorBadgeStyle, isShillpaDoctor } from '@/lib/doctorColors';
+import { useDoctors } from '@/hooks/useDoctors';
 
 // Helpers
 const getTodayString = () => {
@@ -59,6 +60,7 @@ export default function AppointmentsPage() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<Id<"appointments"> | null>(null);
   const { isAdmin } = useIsAdmin();
+  const { doctors: activeDoctors } = useDoctors();
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [selectedDoctorFilter, setSelectedDoctorFilter] = useState<string>('ALL');
@@ -383,7 +385,7 @@ export default function AppointmentsPage() {
           : 'Cash';
       setFormData({
         name: appt.name,
-        phone: appt.phone,
+        phone: normalizeExistingPhone10(appt.phone),
         age: appt.age !== undefined && appt.age !== null ? String(appt.age) : '',
         sex: isGyn ? 'Female' : ((appt as any).sex || 'Male'),
         address: (appt as any).address || '',
@@ -397,7 +399,8 @@ export default function AppointmentsPage() {
       });
     } else {
       setEditingId(null);
-      const defaultDoctor = selectedDoctorFilter !== 'ALL' ? selectedDoctorFilter : 'Dr. Nitin Bhalme';
+      const fallbackDoctor = activeDoctors[0]?.name || 'Dr. Nitin Bhalme';
+      const defaultDoctor = selectedDoctorFilter !== 'ALL' ? selectedDoctorFilter : fallbackDoctor;
       const defaultTime = getNextAvailableTime(selectedDate, defaultDoctor);
       const isGyn = isShillpaDoctor(defaultDoctor);
       setFormData({
@@ -425,7 +428,7 @@ export default function AppointmentsPage() {
     setFormData(prev => ({
       ...prev,
       name: p.name,
-      phone: p.phone,
+      phone: normalizeExistingPhone10(p.phone),
       age: p.age || prev.age,
       address: p.address || prev.address,
       sex: isDocGyn ? 'Female' : ((p.sex as any) || prev.sex || 'Male'),
@@ -439,6 +442,12 @@ export default function AppointmentsPage() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanPhone = sanitizePhone10(formData.phone);
+    if (!isValidPhone10(cleanPhone)) {
+      alert(`Phone number must be strictly 10 digits. Currently entered: ${cleanPhone.length} digit(s).`);
+      phoneInputRef.current?.focus();
+      return;
+    }
     try {
       let finalTime = normalizeAppointmentTime(formData.time);
 
@@ -458,7 +467,7 @@ export default function AppointmentsPage() {
 
       const appointmentPayload = {
         name: formData.name,
-        phone: formData.phone,
+        phone: cleanPhone,
         age: formData.age.trim() ? (isNaN(Number(formData.age)) ? formData.age.trim() : Number(formData.age.trim())) : undefined,
         address: formData.address.trim() || undefined,
         date: selectedDate,
@@ -496,7 +505,7 @@ export default function AppointmentsPage() {
             const updatedItem: OPDQueueItem = {
               ...existingQueueItem,
               name: formData.name.trim(),
-              phone: formData.phone.trim(),
+              phone: cleanPhone,
               age: formData.age.trim() || existingQueueItem.age,
               address: formData.address.trim() || existingQueueItem.address,
               doctor: formData.doctor_name || existingQueueItem.doctor,
@@ -811,13 +820,15 @@ export default function AppointmentsPage() {
                 <div className="flex items-center gap-1.5 mt-2.5 overflow-x-auto pb-0.5">
                   {[
                     { id: 'ALL', label: 'All' },
-                    { id: 'Dr. Nitin Bhalme', label: 'Dr. Nitin' },
-                    { id: 'Dr. Minal Bhalme', label: 'Dr. Minal' },
+                    ...activeDoctors.map((doc) => ({
+                      id: doc.name,
+                      label: doc.name.replace(/^Dr\.\s*/i, 'Dr. ').split(/\s+/).slice(0, 2).join(' '),
+                    })),
                   ].map(d => (
                     <button
                       key={d.id}
                       onClick={() => setSelectedDoctorFilter(d.id)}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap transition ${
                         selectedDoctorFilter === d.id
                           ? 'bg-emerald-600 text-white shadow-xs'
                           : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
@@ -1105,17 +1116,35 @@ export default function AppointmentsPage() {
                     )}
                   </div>
                   <div className="sm:col-span-3">
-                    <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1.5">
-                      Phone Number <span className="text-red-500">*</span>
-                    </label>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider">
+                        Phone Number <span className="text-red-500">*</span>
+                      </label>
+                      <span
+                        className={`text-[10px] font-mono font-semibold ${
+                          isValidPhone10(formData.phone)
+                            ? 'text-emerald-600'
+                            : formData.phone.length > 0
+                            ? 'text-amber-600'
+                            : 'text-slate-400'
+                        }`}
+                      >
+      
+                      </span>
+                    </div>
                     <input
                       ref={phoneInputRef}
                       required
                       type="tel"
+                      inputMode="numeric"
+                      maxLength={10}
+                      minLength={10}
+                      pattern="[0-9]{10}"
+                      title="Phone number must be strictly 10 digits"
                       placeholder="10-digit mobile"
                       value={formData.phone}
                       onChange={e => {
-                        const val = e.target.value;
+                        const val = sanitizePhone10(e.target.value);
                         setFormData({ ...formData, phone: val });
                         setPatientSearchQuery(val);
                         setShowPatientDropdown(true);
@@ -1129,6 +1158,7 @@ export default function AppointmentsPage() {
                       onKeyDown={e => handleEnterNext(e, addressInputRef)}
                       className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:bg-white text-sm font-semibold font-mono transition"
                     />
+                 
                   </div>
                 </div>
 
@@ -1252,28 +1282,28 @@ export default function AppointmentsPage() {
                   Consulting Doctor <span className="text-red-500">*</span>
                 </label>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {[
-                    { name: "Dr. Nitin Bhalme", title: "Dr. Nitin Bhalme", specialty: "Consulting Dermatologist & Venereologist", color: "emerald" },
-                    { name: "Dr. Minal Bhalme", title: "Dr. Minal Bhalme", specialty: "Obstetrics & Gynaecology Specialist", color: "pink" },
-                  ].map((doc) => {
+                  {activeDoctors.map((doc) => {
                     const isSelected = formData.doctor_name === doc.name;
+                    const docStyle = getDoctorBadgeStyle(doc.name);
+                    const color = docStyle.isGyn ? 'pink' : 'emerald';
                     return (
                       <button
-                        key={doc.name}
+                        key={doc.id || doc.name}
                         type="button"
                         onClick={() => {
                           const nextTime = getNextAvailableTime(selectedDate, doc.name, formData.time);
-                          const isGyn = isShillpaDoctor(doc.name);
+                          const isGyn = isShillpaDoctor(doc.name) || (doc.specialty || '').toLowerCase().includes('gynaec');
                           setFormData(prev => ({
                             ...prev,
                             doctor_name: doc.name,
                             time: nextTime,
+                            consultation_fee: String(doc.first_visit_fee ?? prev.consultation_fee ?? '300'),
                             ...(isGyn ? { sex: 'Female' } : {}),
                           }));
                         }}
                         className={`p-3 rounded-xl border text-left transition flex items-center justify-between cursor-pointer ${
                           isSelected
-                            ? doc.color === 'pink'
+                            ? color === 'pink'
                               ? 'bg-pink-50/80 border-pink-400 text-pink-950 shadow-xs ring-1 ring-pink-400'
                               : 'bg-emerald-50/80 border-emerald-400 text-emerald-950 shadow-xs ring-1 ring-emerald-400'
                             : 'bg-gray-50/60 border-gray-200 hover:bg-gray-100 text-gray-700'
@@ -1281,13 +1311,13 @@ export default function AppointmentsPage() {
                       >
                         <div>
                           <div className="font-bold text-sm flex items-center gap-1.5">
-                            <span className={`w-2 h-2 rounded-full ${isSelected ? (doc.color === 'pink' ? 'bg-pink-600' : 'bg-emerald-600') : 'bg-gray-400'}`} />
-                            {doc.title}
+                            <span className={`w-2 h-2 rounded-full ${isSelected ? (color === 'pink' ? 'bg-pink-600' : 'bg-emerald-600') : 'bg-gray-400'}`} />
+                            {doc.name}
                           </div>
                           <p className="text-[11px] opacity-80 mt-0.5">{doc.specialty}</p>
                         </div>
                         {isSelected && (
-                          <span className={`text-xs font-bold ${doc.color === 'pink' ? 'text-pink-700' : 'text-emerald-700'}`}>
+                          <span className={`text-xs font-bold ${color === 'pink' ? 'text-pink-700' : 'text-emerald-700'}`}>
                             ✓
                           </span>
                         )}

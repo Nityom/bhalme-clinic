@@ -117,3 +117,25 @@ export function to12Hour(time24?: string): string {
   return `${String(hours).padStart(2, "0")}:${minutes} ${ampm}`;
 }
 
+/**
+ * Strips non-digits and clamps interactive phone input to at most 10 digits.
+ */
+export function sanitizePhone10(value: string | undefined | null): string {
+  return (value || "").replace(/\D/g, "").slice(0, 10);
+}
+
+/**
+ * Normalizes existing phone values (e.g. with +91 prefix) down to trailing 10 digits.
+ */
+export function normalizeExistingPhone10(value: string | undefined | null): string {
+  const digits = (value || "").replace(/\D/g, "");
+  return digits.length > 10 ? digits.slice(-10) : digits;
+}
+
+/**
+ * Returns true strictly for a 10-digit numeric string (0-9).
+ */
+export function isValidPhone10(value: string | undefined | null): boolean {
+  return /^\d{10}$/.test((value || "").trim());
+}
+

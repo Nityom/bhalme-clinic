@@ -22,6 +22,7 @@ import {
 import MedicineSearchInput from './MedicineSearchInput';
 import SectionTemplatePicker from './SectionTemplatePicker';
 import { Medicine } from '@/services/medicine';
+import { parseMedicineCodeAndName } from '@/lib/medicineSearch';
 import { findMasterMedicine } from '@/services/defaultMedicinesCatalog';
 import { MedicineEntry, DosageSchedule } from '@/services/prescription';
 import { calculateMedicineQuantity } from '@/lib/medicineQuantity';
@@ -41,7 +42,7 @@ interface HealthPlixMedicineTableProps {
   prescriptionDate?: string;
   onOpenLoadTemplate?: () => void;
   onOpenSaveTemplate?: () => void;
-  onAutoSaveMedicine?: (name: string, composition?: string) => void;
+  onAutoSaveMedicine?: (name: string, composition?: string, searchCode?: string) => void;
   category?: string;
   onRestorePreviousMedicines?: () => void;
 }
@@ -78,7 +79,28 @@ const TIME_OPTIONS = [
   'Stat',
 ];
 const WHEN_OPTIONS = ['After Food', 'Before Food', 'With Food', 'Empty Stomach', 'At Bedtime', 'As Directed'];
-const WHERE_OPTIONS = ['', 'oral', 'face', 'scalp', 'affected area', 'skin', 'left eye', 'right eye', 'throat', 'joints', 'chest', 'back'];
+const WHERE_OPTIONS = [
+  '',
+  'affected area',
+  'face',
+  'scalp',
+  'skin',
+  'neck',
+  'arms',
+  'legs',
+  'hands',
+  'feet',
+  'nails',
+  'back',
+  'chest',
+  'body',
+  'all over body',
+  'underarms',
+  'groin',
+  'lips',
+  'eyelids',
+  'oral',
+];
 const FREQUENCY_OPTIONS = ['daily', 'alternate day', 'twice a week', 'thrice a week', 'weekly', 'once a month', 'SOS', 'STAT'];
 const DURATION_OPTIONS = ['3 days', '5 days', '7 days', '10 days', '15 days', '21 days', '25 days', '1 month', '2 months', '3 months'];
 
@@ -211,17 +233,20 @@ const getLinkedMedicineDefaults = (name: string): LinkedMedicineProfile => {
     if (cleanName.includes(k) || k.includes(cleanName)) return v;
   }
 
-  const isLotion = cleanName.includes('LOTION') || cleanName.includes('GEL') || cleanName.includes('OINTMENT');
+  const isShampoo = cleanName.includes('SHAMPOO');
+  const isTopical =
+    isShampoo ||
+    /\b(LOTION|GEL|OINTMENT|CREAM|CRM|OIN|WASH|FACEWASH|SOAP|SERUM|SUNSCREEN|SPRAY|POWDER|OIL|SOL|SOLUTION)\b/.test(cleanName);
   const isCap = cleanName.includes('CAP');
   const isDrops = cleanName.includes('DROP');
   const isSyp = cleanName.includes('SYP') || cleanName.includes('SYRUP');
 
   return {
-    dosage: '0-0-1',
-    unit: isLotion ? 'ointment' : isCap ? 'cap' : isDrops ? 'drops' : isSyp ? 'ml' : 'tab',
+    dosage: isTopical ? '1-0-1' : '0-0-1',
+    unit: isTopical ? (cleanName.includes('LOTION') ? 'lotion' : 'ointment') : isCap ? 'cap' : isDrops ? 'drops' : isSyp ? 'ml' : 'tab',
     time: '',
-    when: 'After Food',
-    where: isLotion ? 'affected area' : 'oral',
+    when: isTopical ? 'As Directed' : 'After Food',
+    where: isShampoo ? 'scalp' : isTopical ? 'affected area' : 'oral',
     frequency: 'daily',
     duration: '15 days',
     details: '',
@@ -739,13 +764,15 @@ export default function HealthPlixMedicineTable({
 
   // Add new medicine from bottom row
   const handleSelectNewMedicine = (med: Medicine) => {
-    const linked = getLinkedMedicineDefaults(med.name);
-    const master = findMasterMedicine(med.name);
+    const parsed = parseMedicineCodeAndName(med.name, med.search_code);
+    const cleanMedName = (parsed.displayName || med.name).trim();
+    const linked = getLinkedMedicineDefaults(cleanMedName);
+    const master = findMasterMedicine(cleanMedName);
     const defaultDuration = linked.duration || master?.duration || '15 days';
     const comp = med.composition || master?.composition || linked.details || '';
 
     const newEntry: MedicineEntry = {
-      name: med.name.toUpperCase(),
+      name: cleanMedName.toUpperCase(),
       dosage: linked.dosage || master?.dosage || '0-0-1',
       unit: linked.unit || master?.unit || 'tab',
       frequency: linked.frequency || master?.frequency || 'daily',
@@ -779,7 +806,7 @@ export default function HealthPlixMedicineTable({
     setNewMedSearch('');
 
     // Auto-save all related fields linked to this medicine
-    saveCustomMedicineLink(med.name, {
+    saveCustomMedicineLink(cleanMedName, {
       dosage: newEntry.dosage,
       unit: newEntry.unit,
       time: linked.time,
@@ -792,20 +819,22 @@ export default function HealthPlixMedicineTable({
     });
 
     if (onAutoSaveMedicine) {
-      onAutoSaveMedicine(med.name.toUpperCase(), comp);
+      onAutoSaveMedicine(cleanMedName.toUpperCase(), comp, parsed.searchCode || undefined);
     }
     triggerMedAutoSaved();
   };
 
   const handleAddNewCustomMedicine = (name: string) => {
     if (!name.trim()) return;
-    const linked = getLinkedMedicineDefaults(name);
-    const master = findMasterMedicine(name);
+    const parsed = parseMedicineCodeAndName(name);
+    const cleanMedName = (parsed.displayName || name).trim();
+    const linked = getLinkedMedicineDefaults(cleanMedName);
+    const master = findMasterMedicine(cleanMedName);
     const defaultDuration = linked.duration || master?.duration || '15 days';
     const comp = master?.composition || linked.details || '';
 
     const newEntry: MedicineEntry = {
-      name: name.trim().toUpperCase(),
+      name: cleanMedName.toUpperCase(),
       dosage: linked.dosage || master?.dosage || '0-0-1',
       unit: linked.unit || master?.unit || 'tab',
       frequency: linked.frequency || master?.frequency || 'daily',
@@ -839,7 +868,7 @@ export default function HealthPlixMedicineTable({
     setNewMedSearch('');
 
     // Auto-save all related fields linked to this medicine
-    saveCustomMedicineLink(name, {
+    saveCustomMedicineLink(cleanMedName, {
       dosage: newEntry.dosage,
       unit: newEntry.unit,
       time: linked.time,
@@ -852,7 +881,7 @@ export default function HealthPlixMedicineTable({
     });
 
     if (onAutoSaveMedicine) {
-      onAutoSaveMedicine(name.trim().toUpperCase(), comp);
+      onAutoSaveMedicine(cleanMedName.toUpperCase(), comp, parsed.searchCode || undefined);
     }
     triggerMedAutoSaved();
   };
@@ -959,23 +988,24 @@ export default function HealthPlixMedicineTable({
                   </div>
                 </div>
               </th>
-              <th rowSpan={2} style={{ width: '9%' }} className="py-2.5 px-2 border-r border-slate-300/70 align-middle">
+              <th rowSpan={2} style={{ width: '8%' }} className="py-2.5 px-2 border-r border-slate-300/70 align-middle">
                 <div className="flex items-center justify-between cursor-pointer">
                   <span>Dosage</span>
                   <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
                 </div>
               </th>
-              <th colSpan={4} className="py-2 px-3 border-r border-slate-300/70 text-left font-bold text-sm">Timing / Frequency / Duration</th>
-              <th rowSpan={2} style={{ width: '10%' }} className="py-2.5 px-2 border-r border-slate-300/70 align-middle text-center">
+              <th colSpan={5} className="py-2 px-3 border-r border-slate-300/70 text-left font-bold text-sm">Timing / Where / Frequency / Duration</th>
+              <th rowSpan={2} style={{ width: '7%' }} className="py-2.5 px-2 border-r border-slate-300/70 align-middle text-center">
                 <span>Qty</span>
               </th>
               <th rowSpan={2} style={{ width: '3%' }} className="py-2.5 px-1 align-middle"></th>
             </tr>
             <tr className="bg-[#eef2f7] text-slate-700 font-bold border-b border-slate-300 text-xs">
-              <th style={{ width: '18%' }} className="px-2.5 py-1.5 border-r border-slate-300/70 text-left">Timing</th>
-              <th style={{ width: '14%' }} className="px-2.5 py-1.5 border-r border-slate-300/70 text-left">When</th>
-              <th style={{ width: '12%' }} className="px-2.5 py-1.5 border-r border-slate-300/70 text-left">Frequency</th>
-              <th style={{ width: '10%' }} className="px-2.5 py-1.5 border-r border-slate-300/70 text-left relative">
+              <th style={{ width: '14%' }} className="px-2.5 py-1.5 border-r border-slate-300/70 text-left">Timing</th>
+              <th style={{ width: '12%' }} className="px-2.5 py-1.5 border-r border-slate-300/70 text-left">When</th>
+              <th style={{ width: '13%' }} className="px-2.5 py-1.5 border-r border-slate-300/70 text-left">Where (Area)</th>
+              <th style={{ width: '11%' }} className="px-2.5 py-1.5 border-r border-slate-300/70 text-left">Frequency</th>
+              <th style={{ width: '9%' }} className="px-2.5 py-1.5 border-r border-slate-300/70 text-left relative">
                 <div className="flex items-center justify-between gap-1">
                   <span>Duration</span>
                   <button
@@ -1236,16 +1266,16 @@ export default function HealthPlixMedicineTable({
                         </td>
 
                         {/* 6. Where */}
-                        <td className="hidden border-r border-b border-slate-200 p-0 align-top">
+                        <td style={{ width: '13%' }} className="border-r border-b border-slate-200 p-0 align-top">
                           <input
                             type="text"
                             value={sch.where || ''}
                             onChange={(e) =>
                               handleUpdateSchedule(medIndex, schIndex, 'where', e.target.value)
                             }
-                            placeholder=""
+                            placeholder="Area (e.g. face)"
                             list={`where-list-${medIndex}-${schIndex}`}
-                            className="w-full h-full min-h-[34px] px-2 py-1.5 bg-transparent text-slate-800 text-sm font-medium focus:bg-emerald-50/50 focus:outline-none transition"
+                            className="w-full h-full min-h-[34px] px-2 py-1.5 bg-transparent text-slate-800 text-sm font-medium focus:bg-emerald-50/50 focus:outline-none transition placeholder:text-slate-300 placeholder:text-xs"
                           />
                           <datalist id={`where-list-${medIndex}-${schIndex}`}>
                             {WHERE_OPTIONS.map((opt) => (
@@ -1434,17 +1464,17 @@ export default function HealthPlixMedicineTable({
                   )}
                 </div>
               </td>
+              <td style={{ width: '8%' }} className="border-r border-b border-slate-200 min-h-[34px] p-0"></td>
+              <td className="hidden border-r border-b border-slate-200 min-h-[34px] p-0"></td>
+              <td style={{ width: '14%' }} className="border-r border-b border-slate-200 min-h-[34px] p-0"></td>
+              <td style={{ width: '12%' }} className="border-r border-b border-slate-200 min-h-[34px] p-0"></td>
+              <td style={{ width: '13%' }} className="border-r border-b border-slate-200 min-h-[34px] p-0"></td>
+              <td style={{ width: '11%' }} className="border-r border-b border-slate-200 min-h-[34px] p-0"></td>
               <td style={{ width: '9%' }} className="border-r border-b border-slate-200 min-h-[34px] p-0"></td>
               <td className="hidden border-r border-b border-slate-200 min-h-[34px] p-0"></td>
-              <td style={{ width: '18%' }} className="border-r border-b border-slate-200 min-h-[34px] p-0"></td>
-              <td style={{ width: '14%' }} className="border-r border-b border-slate-200 min-h-[34px] p-0"></td>
-              <td className="hidden border-r border-b border-slate-200 min-h-[34px] p-0"></td>
-              <td style={{ width: '12%' }} className="border-r border-b border-slate-200 min-h-[34px] p-0"></td>
-              <td style={{ width: '10%' }} className="border-r border-b border-slate-200 min-h-[34px] p-0"></td>
               <td className="hidden border-r border-b border-slate-200 min-h-[34px] p-0"></td>
               <td className="hidden border-r border-b border-slate-200 min-h-[34px] p-0"></td>
-              <td className="hidden border-r border-b border-slate-200 min-h-[34px] p-0"></td>
-              <td style={{ width: '10%' }} className="border-r border-b border-slate-200 min-h-[34px] p-0"></td>
+              <td style={{ width: '7%' }} className="border-r border-b border-slate-200 min-h-[34px] p-0"></td>
               <td style={{ width: '3%' }} className="border-b border-slate-200 min-h-[34px] p-0"></td>
             </tr>
 
@@ -1456,7 +1486,7 @@ export default function HealthPlixMedicineTable({
                 <td className="hidden border-r border-slate-200"></td>
                 <td className="border-r border-slate-200"></td>
                 <td className="border-r border-slate-200"></td>
-                <td className="hidden border-r border-slate-200"></td>
+                <td className="border-r border-slate-200"></td>
                 <td className="border-r border-slate-200"></td>
                 <td className="border-r border-slate-200"></td>
                 <td className="hidden border-r border-slate-200"></td>

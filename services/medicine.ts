@@ -28,6 +28,7 @@ export type Medicine = {
   strips?: number;
   quantity_per_strip?: number;
   doctor_name?: string;
+  search_code?: string;
 };
 
 const MEDICINES_CACHE_KEY = 'bhalme_medicines_catalog_cache_v1';
@@ -59,6 +60,7 @@ export const addMedicine = async (medicine: Medicine) => {
     strips: medicine.strips ? Number(medicine.strips) : undefined,
     quantity_per_strip: medicine.quantity_per_strip ? Number(medicine.quantity_per_strip) : undefined,
     doctor_name: medicine.doctor_name || master?.doctor_name || undefined,
+    search_code: medicine.search_code?.trim().toUpperCase() || undefined,
   });
   return data;
 };
@@ -124,6 +126,7 @@ export const getAllMedicines = async (forceRefresh = false): Promise<Medicine[]>
           low_stock_threshold: item.low_stock_threshold !== undefined ? Number(item.low_stock_threshold) : 10,
           strips: item.strips !== undefined ? Number(item.strips) : undefined,
           quantity_per_strip: item.quantity_per_strip !== undefined ? Number(item.quantity_per_strip) : undefined,
+          search_code: item.search_code || '',
         });
       });
     }
@@ -153,6 +156,7 @@ export const updateMedicine = async (id: string, updates: Partial<Medicine>) => 
       selling_price: updates.selling_price,
       cost_price: updates.cost_price,
       doctor_name: updates.doctor_name,
+      search_code: updates.search_code,
     });
   }
 
@@ -170,6 +174,7 @@ export const updateMedicine = async (id: string, updates: Partial<Medicine>) => 
   if (updates.strips !== undefined) validUpdate.strips = Number(updates.strips);
   if (updates.quantity_per_strip !== undefined) validUpdate.quantity_per_strip = Number(updates.quantity_per_strip);
   if (updates.doctor_name !== undefined) validUpdate.doctor_name = updates.doctor_name;
+  if (updates.search_code !== undefined) validUpdate.search_code = updates.search_code.trim().toUpperCase();
 
   const data = await convex.mutation(api.medicines.update, validUpdate as any);
   return data;

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
+import Link from 'next/link';
 import { formatFollowup } from '@/lib/prescriptionUtils';
 import {
   Calendar,
@@ -26,6 +27,7 @@ import {
   Sparkles,
   Edit3,
   FileEdit,
+  UserPlus,
 } from 'lucide-react';
 
 interface PrescriptionPastVisitsDashboardProps {
@@ -337,13 +339,44 @@ export default function PrescriptionPastVisitsDashboard({
 
         {/* Doctor Switcher & Quick Navigation */}
         <div className="pt-3 flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
               Attending Doctor:
             </span>
-            <span className="font-extrabold text-slate-800 bg-slate-100 px-2.5 py-1 rounded-md border border-slate-200">
-              {selectedDoctorName}
-            </span>
+            {handleDoctorSelect ? (
+              <div className="flex items-center gap-1.5">
+                <div className="relative flex items-center">
+                  <Stethoscope className="w-3.5 h-3.5 text-emerald-700 absolute left-2.5 pointer-events-none" />
+                  <select
+                    aria-label="Switch attending doctor"
+                    value={selectedDoctorName}
+                    onChange={(e) => handleDoctorSelect(e.target.value)}
+                    className="appearance-none font-extrabold text-slate-800 bg-white pl-8 pr-7 py-1.5 rounded-lg border border-slate-200 hover:border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 cursor-pointer"
+                  >
+                    {(availableDoctors.some((d) => d.name.toLowerCase() === selectedDoctorName.toLowerCase())
+                      ? availableDoctors
+                      : [{ id: selectedDoctorName, name: selectedDoctorName }, ...availableDoctors]
+                    ).map((doc) => (
+                      <option key={doc.id || doc._id || doc.name} value={doc.name}>
+                        {doc.name}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                </div>
+                <Link
+                  href="/admin/settings"
+                  title="Add or manage doctors in Settings"
+                  className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-emerald-50 hover:border-emerald-200 text-slate-500 hover:text-emerald-700 transition"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                </Link>
+              </div>
+            ) : (
+              <span className="font-extrabold text-slate-800 bg-slate-100 px-2.5 py-1 rounded-md border border-slate-200">
+                {selectedDoctorName}
+              </span>
+            )}
           </div>
 
           <div className="flex items-center gap-2">

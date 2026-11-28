@@ -18,6 +18,7 @@ import {
 } from '@/types/registers';
 import { Patient } from '@/types/patient';
 import { useIsAdmin } from '@/hooks/use-is-admin';
+import { sanitizePhone10 } from '@/lib/utils';
 import {
   ClipboardList,
   Calendar,
@@ -1033,7 +1034,7 @@ function RegistersContent() {
                     </div>
                     <div>
                       <label className="block font-semibold text-gray-700 mb-1">Phone Number *</label>
-                      <input type="text" value={reviewForm.phone_number} onChange={(e) => setReviewForm({ ...reviewForm, phone_number: e.target.value })} required className="w-full px-3 py-1.5 border rounded-lg" />
+                      <input type="tel" inputMode="numeric" maxLength={10} minLength={10} pattern="[0-9]{10}" title="Phone number must be strictly 10 digits" value={reviewForm.phone_number} onChange={(e) => setReviewForm({ ...reviewForm, phone_number: sanitizePhone10(e.target.value) })} required placeholder="10-digit mobile" className="w-full px-3 py-1.5 border rounded-lg" />
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-3">
@@ -1073,7 +1074,7 @@ function RegistersContent() {
                     </div>
                     <div>
                       <label className="block font-semibold text-gray-700 mb-1">Phone Number *</label>
-                      <input type="text" value={recallForm.phone_number} onChange={(e) => setRecallForm({ ...recallForm, phone_number: e.target.value })} required className="w-full px-3 py-1.5 border rounded-lg" />
+                      <input type="tel" inputMode="numeric" maxLength={10} minLength={10} pattern="[0-9]{10}" title="Phone number must be strictly 10 digits" value={recallForm.phone_number} onChange={(e) => setRecallForm({ ...recallForm, phone_number: sanitizePhone10(e.target.value) })} required placeholder="10-digit mobile" className="w-full px-3 py-1.5 border rounded-lg" />
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-3">
@@ -1115,7 +1116,7 @@ function RegistersContent() {
                     </div>
                     <div>
                       <label className="block font-semibold text-gray-700 mb-1">Phone Number *</label>
-                      <input type="text" value={followupForm.phone_number} onChange={(e) => setFollowupForm({ ...followupForm, phone_number: e.target.value })} required className="w-full px-3 py-1.5 border rounded-lg" />
+                      <input type="tel" inputMode="numeric" maxLength={10} minLength={10} pattern="[0-9]{10}" title="Phone number must be strictly 10 digits" value={followupForm.phone_number} onChange={(e) => setFollowupForm({ ...followupForm, phone_number: sanitizePhone10(e.target.value) })} required placeholder="10-digit mobile" className="w-full px-3 py-1.5 border rounded-lg" />
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-3">
@@ -1434,9 +1435,13 @@ function RegistersContent() {
                 <div>
                   <label className="block font-semibold text-gray-700 mb-1">Phone Number</label>
                   <input
-                    type="text"
+                    type="tel"
+                    inputMode="numeric"
+                    maxLength={10}
+                    pattern="[0-9]{10}"
+                    title="Phone number must be strictly 10 digits"
                     value={staffForm.phone}
-                    onChange={(e) => setStaffForm({ ...staffForm, phone: e.target.value })}
+                    onChange={(e) => setStaffForm({ ...staffForm, phone: sanitizePhone10(e.target.value) })}
                     placeholder="10-digit mobile"
                     className="w-full px-3 py-2 border rounded-lg"
                   />

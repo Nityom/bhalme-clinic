@@ -2,8 +2,11 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { addMedicine, getAllMedicines, deleteMedicine, updateMedicine, Medicine } from '@/services/medicine';
+import { extractFirstWordCodeAndName, matchesMedicineSearch, parseMedicineCodeAndName } from '@/lib/medicineSearch';
 import { PlusCircle, X, Trash2, Search, ArrowUp, ArrowDown, Package, Pill, RefreshCw, Edit, ReceiptText, UserCheck, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react';
 import { useIsAdmin } from '@/hooks/use-is-admin';
+import { useDoctors } from '@/hooks/useDoctors';
+import { getDoctorBadgeStyle } from '@/lib/doctorColors';
 
 export default function AddMedicinePage() {
   const [formData, setFormData] = useState<Medicine>({
@@ -12,11 +15,14 @@ export default function AddMedicinePage() {
     company: '',
     description: '',
     doctor_name: 'Both Doctors',
+    search_code: '',
   });
+  const [treatFirstWordAsCode, setTreatFirstWordAsCode] = useState<boolean>(false);
 
   const [medicines, setMedicines] = useState<Medicine[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const { isAdmin } = useIsAdmin();
+  const { doctors: activeDoctors } = useDoctors();
   const [isDeleting, setIsDeleting] = useState<boolean>(false);
   const [error, setError] = useState<string>('');
   const [success, setSuccess] = useState<boolean>(false);
@@ -69,8 +75,15 @@ export default function AddMedicinePage() {
     setError('');
 
     try {
+      const parsed = treatFirstWordAsCode
+        ? extractFirstWordCodeAndName(formData.name)
+        : parseMedicineCodeAndName(formData.name, formData.search_code);
+      const finalName = parsed.displayName || formData.name.trim();
+      const finalCode = (formData.search_code || parsed.searchCode || '').trim().toUpperCase();
+
       const submissionData = {
-        name: formData.name.trim(),
+        name: finalName,
+        search_code: finalCode || undefined,
         composition: (formData.composition || '').trim(),
         company: (formData.company || '').trim(),
         description: (formData.description || '').trim(),
@@ -110,13 +123,16 @@ export default function AddMedicinePage() {
   };
 
   const handleEdit = (medicine: Medicine) => {
+    const parsed = parseMedicineCodeAndName(medicine.name, medicine.search_code);
     setFormData({
-      name: medicine.name,
+      name: parsed.displayName || medicine.name,
+      search_code: parsed.searchCode || medicine.search_code || '',
       composition: medicine.composition || '',
       company: medicine.company || '',
       description: medicine.description || '',
       doctor_name: medicine.doctor_name || 'Both Doctors',
     });
+    setTreatFirstWordAsCode(false);
     setEditMode(true);
     setEditingMedicine(medicine);
     setError('');
@@ -126,11 +142,13 @@ export default function AddMedicinePage() {
   const resetForm = () => {
     setFormData({
       name: '',
+      search_code: '',
       composition: '',
       company: '',
       description: '',
       doctor_name: 'Both Doctors',
     });
+    setTreatFirstWordAsCode(false);
     setError('');
     setEditMode(false);
     setEditingMedicine(null);
@@ -146,12 +164,7 @@ export default function AddMedicinePage() {
   };
 
   const filteredMedicines = medicines.filter((medicine) => {
-    const matchesSearch =
-      medicine.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (medicine.composition &&
-        medicine.composition.toLowerCase().includes(searchTerm.toLowerCase())) ||
-      (medicine.company &&
-        medicine.company.toLowerCase().includes(searchTerm.toLowerCase()));
+    const matchesSearch = matchesMedicineSearch(medicine, searchTerm);
 
     if (!matchesSearch) return false;
 
@@ -179,8 +192,12 @@ export default function AddMedicinePage() {
     return sortDirection === 'asc' ? <ArrowUp size={16} /> : <ArrowDown size={16} />;
   };
 
-  const countVipeen = medicines.filter(m => (m.doctor_name || 'Both Doctors') === 'Dr. Nitin Bhalme' || (m.doctor_name || 'Both Doctors') === 'Both Doctors').length;
-  const countShillpa = medicines.filter(m => (m.doctor_name || 'Both Doctors') === 'Dr. Minal Bhalme' || (m.doctor_name || 'Both Doctors') === 'Both Doctors').length;
+  const getDoctorMedicineCount = (doctorName: string) =>
+    medicines.filter(
+      (m) =>
+        (m.doctor_name || 'Both Doctors') === doctorName ||
+        (m.doctor_name || 'Both Doctors') === 'Both Doctors'
+    ).length;
 
   return (
     <div className="min-h-screen bg-white w-full overflow-auto scrollbar-none">
@@ -257,9 +274,12 @@ export default function AddMedicinePage() {
                     onChange={handleChange}
                     className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:bg-white transition text-sm font-medium"
                   >
-                    <option value="Both Doctors">Both Doctors (All)</option>
-                    <option value="Dr. Nitin Bhalme">Dr. Nitin Bhalme (Dermatology)</option>
-                    <option value="Dr. Minal Bhalme">Dr. Minal Bhalme (Gynecology)</option>
+                    <option value="Both Doctors">All Doctors</option>
+                    {activeDoctors.map((doc) => (
+                      <option key={doc.id || doc.name} value={doc.name}>
+                        {doc.name} ({doc.specialty})
+                      </option>
+                    ))}
                   </select>
                   <p className="text-xs text-gray-500 mt-1">
                     Shows in prescription dropdown when this doctor is selected
@@ -278,9 +298,35 @@ export default function AddMedicinePage() {
                     onChange={handleChange}
                     required
                     className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:bg-white transition"
-                    placeholder="e.g. ACENAC P TABLET"
+                    placeholder="e.g. ACENAC P TABLET or ABC KETOCONAZOLE"
                   />
-                  <p className="text-xs text-gray-500 mt-1">Name displayed prominently on prescription</p>
+                  <label className="mt-2 flex items-start gap-2 text-xs text-gray-600 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={treatFirstWordAsCode}
+                      onChange={(e) => setTreatFirstWordAsCode(e.target.checked)}
+                      className="mt-0.5 rounded border-gray-300 text-emerald-600 focus:ring-emerald-500"
+                    />
+                    <span>
+                      Use first word as hidden search code (e.g. <code className="font-mono bg-gray-100 px-1 rounded">ABC Medicine</code> → search <strong>ABC</strong>, select <strong>Medicine</strong>)
+                    </span>
+                  </label>
+                </div>
+
+                <div>
+                  <label htmlFor="search_code" className="block text-sm font-semibold text-gray-700 mb-1.5">
+                    Search Code / Shortcut Word (Hidden on Rx)
+                  </label>
+                  <input
+                    type="text"
+                    id="search_code"
+                    name="search_code"
+                    value={formData.search_code || ''}
+                    onChange={handleChange}
+                    className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:bg-white transition uppercase font-mono text-sm"
+                    placeholder="e.g. ABC (optional — hidden after selecting)"
+                  />
+                  <p className="text-xs text-gray-500 mt-1">Type this code in Prescription to select the medicine without showing the code</p>
                 </div>
 
                 <div>
@@ -373,7 +419,7 @@ export default function AddMedicinePage() {
                 <div className="relative w-full sm:w-64">
                   <input
                     type="text"
-                    placeholder="Search name, composition..."
+                    placeholder="Search name, generic, code..."
                     value={searchTerm}
                     onChange={(e) => setSearchTerm(e.target.value)}
                     className="w-full pl-10 pr-4 py-2 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:bg-white transition text-sm"
@@ -398,30 +444,25 @@ export default function AddMedicinePage() {
                 >
                   All Doctors ({medicines.length})
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectedDoctorFilter('Dr. Nitin Bhalme')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 ${
-                    selectedDoctorFilter === 'Dr. Nitin Bhalme'
-                      ? 'bg-emerald-700 text-white shadow-xs'
-                      : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                  }`}
-                >
-                  <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
-                  Dr. Nitin Bhalme ({countVipeen})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectedDoctorFilter('Dr. Minal Bhalme')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 ${
-                    selectedDoctorFilter === 'Dr. Minal Bhalme'
-                      ? 'bg-purple-700 text-white shadow-xs'
-                      : 'bg-purple-50 text-purple-700 hover:bg-purple-100'
-                  }`}
-                >
-                  <span className="w-2 h-2 rounded-full bg-purple-400"></span>
-                  Dr. Minal Bhalme ({countShillpa})
-                </button>
+                {activeDoctors.map((doc) => {
+                  const style = getDoctorBadgeStyle(doc.name);
+                  const isSelected = selectedDoctorFilter === doc.name;
+                  return (
+                    <button
+                      key={doc.id || doc.name}
+                      type="button"
+                      onClick={() => setSelectedDoctorFilter(doc.name)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 ${
+                        isSelected
+                          ? style.buttonSelected
+                          : `${style.bg} ${style.text} hover:opacity-90`
+                      }`}
+                    >
+                      <span className={`w-2 h-2 rounded-full ${isSelected ? 'bg-white' : style.dot}`}></span>
+                      {doc.name} ({getDoctorMedicineCount(doc.name)})
+                    </button>
+                  );
+                })}
               </div>
 
               {isLoadingMedicines ? (
@@ -490,8 +531,22 @@ export default function AddMedicinePage() {
                           return (
                             <tr key={medicine.id || idx} className="hover:bg-emerald-50/40 transition">
                               <td className="px-5 py-3.5">
-                                <div className="font-semibold text-gray-900">
-                                  {medicine.name}
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  {(() => {
+                                    const parsed = parseMedicineCodeAndName(medicine.name, medicine.search_code);
+                                    return (
+                                      <>
+                                        {parsed.searchCode && (
+                                          <span className="inline-flex items-center px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800 font-mono text-[11px] font-bold">
+                                            {parsed.searchCode}
+                                          </span>
+                                        )}
+                                        <span className="font-semibold text-gray-900">
+                                          {parsed.displayName || medicine.name}
+                                        </span>
+                                      </>
+                                    );
+                                  })()}
                                 </div>
                                 {medicine.description && (
                                   <span className="inline-block text-[11px] font-medium bg-gray-100 text-gray-600 px-2 py-0.5 rounded mt-1">
@@ -500,19 +555,19 @@ export default function AddMedicinePage() {
                                 )}
                               </td>
                               <td className="px-5 py-3.5 whitespace-nowrap">
-                                {docName === 'Dr. Nitin Bhalme' ? (
-                                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold bg-emerald-100 text-emerald-800 px-2.5 py-0.5 rounded-full border border-emerald-200">
-                                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>
-                                    Dr. Nitin Bhalme
-                                  </span>
-                                ) : docName === 'Dr. Minal Bhalme' ? (
-                                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold bg-purple-100 text-purple-800 px-2.5 py-0.5 rounded-full border border-purple-200">
-                                    <span className="w-1.5 h-1.5 rounded-full bg-purple-600"></span>
-                                    Dr. Minal Bhalme
-                                  </span>
+                                {docName && docName !== 'Both Doctors' ? (
+                                  (() => {
+                                    const badgeStyle = getDoctorBadgeStyle(docName);
+                                    return (
+                                      <span className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${badgeStyle.badge}`}>
+                                        <span className={`w-1.5 h-1.5 rounded-full ${badgeStyle.dot}`}></span>
+                                        {docName}
+                                      </span>
+                                    );
+                                  })()
                                 ) : (
                                   <span className="inline-flex items-center gap-1 text-[11px] font-medium bg-gray-100 text-gray-700 px-2.5 py-0.5 rounded-full">
-                                    Both Doctors
+                                    All Doctors
                                   </span>
                                 )}
                               </td>
