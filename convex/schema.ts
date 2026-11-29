@@ -239,6 +239,12 @@ export default defineSchema({
     .index("by_phone", ["phone"])
     .index("by_doctor_date_time", ["doctor_name", "date", "time"]),
 
+  appointment_daily_counts: defineTable({
+    date: v.string(), // YYYY-MM-DD
+    count: v.number(),
+    updated_at: v.optional(v.number()),
+  }).index("by_date", ["date"]),
+
   reference_counter: defineTable({
     counter_id: v.number(), // Use 1 for the singleton
     current_number: v.number(),

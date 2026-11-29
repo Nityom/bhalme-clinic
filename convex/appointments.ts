@@ -1,5 +1,31 @@
 import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { mutation, query, MutationCtx } from "./_generated/server";
+
+async function adjustDailyAppointmentCount(
+  ctx: MutationCtx,
+  dateStr: string | undefined,
+  delta: number,
+) {
+  if (!dateStr || delta === 0) return;
+  const existing = await ctx.db
+    .query("appointment_daily_counts")
+    .withIndex("by_date", (q) => q.eq("date", dateStr))
+    .first();
+
+  const now = Date.now();
+  if (existing) {
+    await ctx.db.patch(existing._id, {
+      count: Math.max(0, existing.count + delta),
+      updated_at: now,
+    });
+  } else if (delta > 0) {
+    await ctx.db.insert("appointment_daily_counts", {
+      date: dateStr,
+      count: delta,
+      updated_at: now,
+    });
+  }
+}
 
 /** One-time migration – run via: npx convex run appointments:migrateFields */
 export const migrateFields = mutation({
@@ -99,14 +125,76 @@ export const create = mutation({
       created_at: now,
       updated_at: now,
     });
+    await adjustDailyAppointmentCount(ctx, args.date, 1);
     return appointmentId;
+  },
+});
+
+export const getDailyCounts = query({
+  args: {
+    startDate: v.optional(v.string()),
+    endDate: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const rows =
+      args.startDate && args.endDate
+        ? await ctx.db
+            .query("appointment_daily_counts")
+            .withIndex("by_date", (q) =>
+              q.gte("date", args.startDate!).lte("date", args.endDate!)
+            )
+            .collect()
+        : await ctx.db.query("appointment_daily_counts").collect();
+
+    const counts: Record<string, number> = {};
+    for (const row of rows) {
+      if (row.count > 0) {
+        counts[row.date] = row.count;
+      }
+    }
+    return counts;
+  },
+});
+
+export const rebuildDailyCounts = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const allAppointments = await ctx.db.query("appointments").collect();
+    const totals: Record<string, number> = {};
+    for (const appt of allAppointments) {
+      if (
+        typeof appt.name === "string" &&
+        typeof appt.phone === "string" &&
+        typeof appt.date === "string" &&
+        typeof appt.time === "string"
+      ) {
+        totals[appt.date] = (totals[appt.date] || 0) + 1;
+      }
+    }
+
+    const existingRows = await ctx.db.query("appointment_daily_counts").collect();
+    for (const row of existingRows) {
+      await ctx.db.delete(row._id);
+    }
+
+    const now = Date.now();
+    let inserted = 0;
+    for (const [date, count] of Object.entries(totals)) {
+      await ctx.db.insert("appointment_daily_counts", {
+        date,
+        count,
+        updated_at: now,
+      });
+      inserted++;
+    }
+    return { dates: inserted, totalAppointments: allAppointments.length };
   },
 });
 
 export const list = query({
   args: {},
   handler: async (ctx) => {
-    return (await ctx.db.query("appointments").order("desc").collect()).filter(
+    return (await ctx.db.query("appointments").order("desc").take(100)).filter(
       (appointment) =>
         typeof appointment.name === "string" &&
         typeof appointment.phone === "string" &&
@@ -161,11 +249,11 @@ export const update = mutation({
       updates.phone = cleanPhone;
     }
     
+    const current = await ctx.db.get(id);
+    if (!current) throw new Error("Appointment not found");
+
     // If we are changing date/time/doctor/status, we should check for double booking again
     if (updates.date || updates.time || updates.doctor_name || updates.status) {
-      const current = await ctx.db.get(id);
-      if (!current) throw new Error("Appointment not found");
-
       if (
         typeof current.date !== "string" ||
         typeof current.time !== "string"
@@ -196,6 +284,10 @@ export const update = mutation({
       ...updates,
       updated_at: Date.now(),
     });
+    if (updates.date && updates.date !== current.date) {
+      await adjustDailyAppointmentCount(ctx, current.date, -1);
+      await adjustDailyAppointmentCount(ctx, updates.date, 1);
+    }
     return id;
   },
 });
@@ -203,6 +295,10 @@ export const update = mutation({
 export const remove = mutation({
   args: { id: v.id("appointments") },
   handler: async (ctx, args) => {
+    const existing = await ctx.db.get(args.id);
     await ctx.db.delete(args.id);
+    if (existing?.date) {
+      await adjustDailyAppointmentCount(ctx, existing.date, -1);
+    }
   },
 });

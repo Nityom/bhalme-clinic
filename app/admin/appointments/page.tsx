@@ -98,6 +98,23 @@ export default function AppointmentsPage() {
   const [showPatientDropdown, setShowPatientDropdown] = useState(false);
   const patientDropdownRef = React.useRef<HTMLDivElement>(null);
 
+  const monthStartStr = useMemo(() => {
+    const y = currentMonthDate.getFullYear();
+    const m = String(currentMonthDate.getMonth() + 1).padStart(2, '0');
+    return `${y}-${m}-01`;
+  }, [currentMonthDate]);
+  const monthEndStr = useMemo(() => {
+    const y = currentMonthDate.getFullYear();
+    const m = String(currentMonthDate.getMonth() + 1).padStart(2, '0');
+    const lastDay = new Date(y, currentMonthDate.getMonth() + 1, 0).getDate();
+    return `${y}-${m}-${String(lastDay).padStart(2, '0')}`;
+  }, [currentMonthDate]);
+
+  const dailyCounts = useQuery(api.appointments.getDailyCounts, {
+    startDate: monthStartStr,
+    endDate: monthEndStr,
+  });
+  const selectedDateAppointments = useQuery(api.appointments.getByDate, { date: selectedDate });
   const allAppointments = useQuery(api.appointments.list);
   const allPatients = useQuery(
     api.patients.search,
@@ -172,8 +189,8 @@ export default function AppointmentsPage() {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
   const appointmentsForDate = useMemo(() => {
-    if (!allAppointments) return undefined;
-    const rawList = allAppointments
+    if (!selectedDateAppointments) return undefined;
+    const rawList = selectedDateAppointments
       .filter(
         (a): a is (typeof a & { date: string; time: string }) =>
           typeof a.date === 'string' && typeof a.time === 'string',
@@ -223,17 +240,11 @@ export default function AppointmentsPage() {
     return Array.from(dedupedMap.values()).sort(
       (a, b) => (b.time || '').localeCompare(a.time || '') || (b._creationTime || 0) - (a._creationTime || 0)
     );
-  }, [allAppointments, selectedDate, selectedDoctorFilter]);
+  }, [selectedDateAppointments, selectedDate, selectedDoctorFilter]);
 
   const appointmentsByDate = useMemo(() => {
-    if (!allAppointments) return {};
-    const acc: Record<string, number> = {};
-    for (const a of allAppointments) {
-      if (typeof a.date !== 'string') continue;
-      acc[a.date] = (acc[a.date] || 0) + 1;
-    }
-    return acc;
-  }, [allAppointments]);
+    return dailyCounts ?? {};
+  }, [dailyCounts]);
 
   const searchResults = useMemo(() => {
     if (!searchQuery.trim() || !allAppointments) return [];
