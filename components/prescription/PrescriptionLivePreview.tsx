@@ -5,6 +5,7 @@ import { DosageSchedule, MedicineEntry } from '@/services/prescription';
 import { calculateMedicineQuantity } from '@/lib/medicineQuantity';
 import { getTimingFromDosage } from '@/lib/prescriptionUtils';
 import { DoctorOption } from './PrescriptionDoctorSignatureCard';
+import { resolveDoctorSignature } from '@/lib/doctorSignature';
 import { hospitalConfig, getDoctorProfile } from '@/config/hospital';
 import { formatMedicineWhere } from '@/lib/medicineSearch';
 import { extractDoctorSpecialty } from '@/hooks/useDoctors';
@@ -172,6 +173,7 @@ export default function PrescriptionLivePreview({
   const matchedOptionDoc = availableDoctors.find(
     (d) => d.name.toLowerCase().trim() === (selectedDoctorName || '').toLowerCase().trim()
   );
+  const signatureSrc = resolveDoctorSignature(selectedDoctorName, matchedOptionDoc?.signature_url);
   const activeSpecialty = extractDoctorSpecialty(selectedDoctorName, matchedOptionDoc?.notes);
   const isGyno =
     activeDoc?.specialty === 'gynecology' ||
@@ -428,7 +430,7 @@ export default function PrescriptionLivePreview({
                         <div className="space-y-1">
                           {scheduleItems.map((item, scheduleIndex) => (
                             <div key={scheduleIndex}>
-                              {item.timing ? <span>{item.timing}</span> : (!isGyno && <span>—</span>)}
+                              {item.timing ? <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">{item.timing}</span> : (!isGyno && <span>—</span>)}
                               {isGyno && item.freqDur && (
                                 <span className={item.timing ? 'block text-slate-700' : ''}>{item.freqDur}</span>
                               )}
@@ -574,27 +576,10 @@ export default function PrescriptionLivePreview({
     return (
       <div key="signature" className="pt-5 flex justify-end">
         <div className="text-center min-w-[210px] shrink-0 pb-1">
-          {includeSignature && (
+          {includeSignature && signatureSrc && (
             <div className="mb-1">
               <img
-                src={(() => {
-                  const docObj = availableDoctors.find(
-                    (d) =>
-                      d.name.toLowerCase() === (selectedDoctorName || '').toLowerCase()
-                  );
-                  const sig = docObj?.signature_url;
-                  if (!sig)
-                    return /(minal|swati|shillpa|shilpa|anjali)/i.test(selectedDoctorName || '')
-                      ? '/sign1.png'
-                      : '/sign.png';
-                  if (
-                    sig.startsWith('data:') ||
-                    sig.startsWith('http://') ||
-                    sig.startsWith('https://')
-                  )
-                    return sig;
-                  return `/${sig.replace(/^\//, '')}`;
-                })()}
+                src={signatureSrc}
                 alt="Doctor's Signature"
                 className={`inline-block ${isGyno ? 'h-12 max-w-[140px]' : 'h-14 max-w-[170px]'} object-contain`}
               />

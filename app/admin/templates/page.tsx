@@ -19,6 +19,13 @@ import {
   CLINICAL_SECTION_PRESETS,
   ClinicalSectionPreset,
 } from '@/services/templates';
+import HealthPlixDrawingBoard from '@/components/HealthPlixDrawingBoard';
+import HealthPlixMedicineTable from '@/components/HealthPlixMedicineTable';
+import TemplateTypingField from '@/components/prescription/TemplateTypingField';
+import PrescriptionEntryDetails from '@/components/prescription/PrescriptionEntryDetails';
+import { PrescriptionTypingLanguagePicker, PrescriptionTypingLanguageProvider } from '@/components/prescription/PrescriptionTypingLanguage';
+import { parseTestsFromTemplate } from '@/components/prescription/PrescriptionClinicalNotesSection';
+import { readClinicalEntryTemplate } from '@/lib/clinicalEntryTemplate';
 import { MedicineEntry } from '@/services/prescription';
 import { getAllMedicines, Medicine } from '@/services/medicine';
 import {
@@ -59,6 +66,30 @@ const SPECIALTIES = [
   'ENT',
   'Other',
 ];
+
+const sectionGrids = {
+  complaints: {
+    label: 'Complaints', name: 'complaint',
+    columns: [{ key: 'frequency', label: 'Frequency' }, { key: 'severity', label: 'Severity' },
+      { key: 'duration', label: 'Duration' }, { key: 'date', label: 'Date', type: 'date' }],
+  },
+  diagnosis: {
+    label: 'Diagnosis', name: 'diagnosis',
+    columns: [{ key: 'snomed_code', label: 'SNOMED Code' }, { key: 'duration', label: 'Duration' },
+      { key: 'date', label: 'Date', type: 'date' }],
+  },
+  tests_requested: {
+    label: 'Tests Requested', name: 'name',
+    columns: [{ key: 'by_when', label: 'By When' }],
+  },
+} as const;
+
+type SectionGridKey = keyof typeof sectionGrids;
+type SectionGridRow = { id: string } & Record<string, string>;
+
+function getSectionGrid(key: string) {
+  return Object.hasOwn(sectionGrids, key) ? sectionGrids[key as SectionGridKey] : undefined;
+}
 
 interface UnifiedSectionTemplateItem {
   id: string;
@@ -159,9 +190,11 @@ export default function TemplatesManagementPage() {
   const [sectionFormCategory, setSectionFormCategory] = useState<string>('Orthopaedics');
   const [sectionFormContent, setSectionFormContent] = useState<string>('');
   const [sectionFormMedicines, setSectionFormMedicines] = useState<MedicineEntry[]>([]);
-  const [sectionFormTests, setSectionFormTests] = useState<Array<{ name: string; by_when: string }>>([
-    { name: '', by_when: '' },
-  ]);
+  const [sectionGridRows, setSectionGridRows] = useState<SectionGridRow[]>([]);
+  const sectionGrid = getSectionGrid(sectionFormKey);
+  const wideSectionEditor = Boolean(sectionGrid) || ['medicines', 'drawing_board'].includes(sectionFormKey);
+  const sectionEditorTitle = sectionFormKey === 'procedure_done' ? 'Procedure Advice' : SECTION_METADATA[sectionFormKey]?.title;
+
 
   // Real-time bidirectional sync with Convex DB
   useEffect(() => {
@@ -346,59 +379,6 @@ export default function TemplatesManagementPage() {
     showToast(`Prescription template "${saved.name}" saved!`);
   };
 
-  // Section Medicines Row Handlers (When section is 'medicines')
-  const handleAddSectionMedicineRow = () => {
-    setSectionFormMedicines((prev) => [
-      ...prev,
-      {
-        name: '',
-        dosage: '1-0-1',
-        duration: '5 Days',
-        timing: 'After food',
-      },
-    ]);
-  };
-
-  const handleSectionMedicineChange = (
-    index: number,
-    field: keyof MedicineEntry,
-    value: any
-  ) => {
-    setSectionFormMedicines((prev) => {
-      const updated = [...prev];
-      updated[index] = { ...updated[index], [field]: value };
-      return updated;
-    });
-  };
-
-  const handleRemoveSectionMedicineRow = (index: number) => {
-    setSectionFormMedicines((prev) => prev.filter((_, i) => i !== index));
-  };
-
-  // Section Tests Requested Row Handlers (When section is 'tests_requested')
-  const handleAddSectionTestRow = () => {
-    setSectionFormTests((prev) => [...prev, { name: '', by_when: '' }]);
-  };
-
-  const handleSectionTestChange = (
-    index: number,
-    field: 'name' | 'by_when',
-    value: string
-  ) => {
-    setSectionFormTests((prev) => {
-      const updated = [...prev];
-      updated[index] = { ...updated[index], [field]: value };
-      return updated;
-    });
-  };
-
-  const handleRemoveSectionTestRow = (index: number) => {
-    setSectionFormTests((prev) => {
-      const filtered = prev.filter((_, i) => i !== index);
-      return filtered.length > 0 ? filtered : [{ name: '', by_when: '' }];
-    });
-  };
-
   // Open Section Template Modal
   const handleOpenCreateSectionModal = (targetKey?: string) => {
     const key =
@@ -413,12 +393,8 @@ export default function TemplatesManagementPage() {
     setSectionFormName('');
     setSectionFormCategory(selectedSpecialty !== 'All' ? selectedSpecialty : 'Orthopaedics');
     setSectionFormContent('');
-    setSectionFormMedicines([
-      { name: '', dosage: '1-0-1', duration: '5 Days', timing: 'After food' },
-    ]);
-    setSectionFormTests([
-      { name: '', by_when: '' },
-    ]);
+    setSectionFormMedicines([]);
+    setSectionGridRows([]);
     setIsSectionModalOpen(true);
   };
 
@@ -428,49 +404,22 @@ export default function TemplatesManagementPage() {
     setSectionFormName(item.name);
     setSectionFormCategory(item.category || 'Orthopaedics');
 
-    if (item.sectionKey === 'medicines' || (Array.isArray(item.data) && item.sectionKey !== 'tests_requested')) {
-      if (Array.isArray(item.data)) {
-        setSectionFormMedicines(item.data);
-      } else if (typeof item.data === 'string') {
-        try {
-          const parsed = JSON.parse(item.data);
-          setSectionFormMedicines(Array.isArray(parsed) ? parsed : []);
-        } catch {
-          setSectionFormMedicines([]);
-        }
-      }
-    } else {
-      setSectionFormMedicines([
-        { name: '', dosage: '1-0-1', duration: '5 Days', timing: 'After food' },
-      ]);
-    }
-
+    const grid = getSectionGrid(item.sectionKey);
     if (item.sectionKey === 'tests_requested') {
-      let testsList: Array<{ name: string; by_when: string }> = [];
-      if (Array.isArray(item.data)) {
-        testsList = item.data.map((t: any) => ({
-          name: typeof t === 'string' ? t : t.name || '',
-          by_when: typeof t === 'object' && t.by_when && t.by_when !== 'Next Visit' ? t.by_when : '',
-        }));
-      } else if (typeof item.data === 'string') {
-        try {
-          const parsed = JSON.parse(item.data);
-          if (Array.isArray(parsed)) {
-            testsList = parsed.map((t: any) => ({
-              name: typeof t === 'string' ? t : t.name || '',
-              by_when: typeof t === 'object' && t.by_when && t.by_when !== 'Next Visit' ? t.by_when : '',
-            }));
-          }
-        } catch {
-          const lines = item.data.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean);
-          testsList = lines.map((l) => ({ name: l, by_when: '' }));
-        }
-      }
-      setSectionFormTests(testsList.length > 0 ? testsList : [{ name: '', by_when: '' }]);
+      setSectionGridRows(parseTestsFromTemplate(item.data));
+    } else if (grid) {
+      let index = 0;
+      setSectionGridRows(readClinicalEntryTemplate(item.data, grid.name,
+        grid.columns.map(({ key }) => key), () => `entry_${index++}`));
     } else {
-      setSectionFormTests([{ name: '', by_when: '' }]);
+      setSectionGridRows([]);
     }
 
+    let medicines = item.data;
+    if (item.sectionKey === 'medicines' && typeof medicines === 'string') {
+      try { medicines = JSON.parse(medicines); } catch { medicines = []; }
+    }
+    setSectionFormMedicines(item.sectionKey === 'medicines' && Array.isArray(medicines) ? medicines : []);
     const contentString =
       typeof item.data === 'string'
         ? item.data
@@ -497,16 +446,13 @@ export default function TemplatesManagementPage() {
         return;
       }
       parsedData = validMedicines;
-    } else if (sectionFormKey === 'tests_requested') {
-      const validTests = sectionFormTests.filter((t) => t.name.trim().length > 0);
-      if (validTests.length === 0) {
-        alert('Please add at least one test with a name to this template.');
+    } else if (sectionGrid) {
+      const rows = sectionGridRows.filter((row) => row[sectionGrid.name]?.trim());
+      if (!rows.length) {
+        alert(`Please add at least one row to ${sectionGrid.label}.`);
         return;
       }
-      parsedData = validTests.map((t) => ({
-        name: t.name.trim(),
-        by_when: (t.by_when && t.by_when !== 'Next Visit' ? t.by_when : '').trim(),
-      }));
+      parsedData = rows.map(({ id, ...row }) => row);
     } else {
       if (!sectionFormContent.trim()) {
         alert('Please enter template content or instructions');
@@ -530,7 +476,8 @@ export default function TemplatesManagementPage() {
       sectionFormKey,
       sectionFormName.trim(),
       parsedData,
-      sectionFormCategory
+      sectionFormCategory,
+      editingSectionTemplate?.id
     );
 
     loadAllTemplates();
@@ -1000,10 +947,13 @@ export default function TemplatesManagementPage() {
 
       {/* MODAL 1: Create / Edit Section Template */}
       {isSectionModalOpen && (
+        <PrescriptionTypingLanguageProvider>
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div
             className={`bg-white rounded-2xl border border-slate-200 shadow-2xl ${
-              sectionFormKey === 'medicines' || sectionFormKey === 'tests_requested'
+              sectionFormKey === 'medicines'
+                ? 'max-w-[100rem] max-h-[95dvh] flex flex-col'
+                : wideSectionEditor
                 ? 'max-w-4xl max-h-[92vh] flex flex-col'
                 : 'max-w-lg'
             } w-full overflow-hidden animate-in fade-in zoom-in-95`}
@@ -1041,14 +991,14 @@ export default function TemplatesManagementPage() {
             <form
               onSubmit={handleSaveSectionModal}
               className={`p-5 space-y-4 text-xs ${
-                sectionFormKey === 'medicines' || sectionFormKey === 'tests_requested'
+                wideSectionEditor
                   ? 'overflow-y-auto'
                   : ''
               }`}
             >
               <div
                 className={
-                  sectionFormKey === 'medicines' || sectionFormKey === 'tests_requested'
+                  wideSectionEditor
                     ? 'grid grid-cols-1 md:grid-cols-3 gap-3'
                     : 'space-y-4'
                 }
@@ -1058,18 +1008,8 @@ export default function TemplatesManagementPage() {
                   <select
                     value={sectionFormKey}
                     onChange={(e) => {
-                      const newKey = e.target.value;
-                      setSectionFormKey(newKey);
-                      if (newKey === 'medicines' && sectionFormMedicines.length === 0) {
-                        setSectionFormMedicines([
-                          { name: '', dosage: '1-0-1', duration: '5 Days', timing: 'After food' },
-                        ]);
-                      }
-                      if (newKey === 'tests_requested' && sectionFormTests.length === 0) {
-                        setSectionFormTests([
-                          { name: '', by_when: 'Next Visit' },
-                        ]);
-                      }
+                      setSectionFormKey(e.target.value);
+                      setSectionGridRows([]);
                     }}
                     disabled={!!editingSectionTemplate}
                     className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-emerald-500"
@@ -1084,16 +1024,15 @@ export default function TemplatesManagementPage() {
 
                 <div
                   className={
-                    sectionFormKey === 'medicines' || sectionFormKey === 'tests_requested'
+                    wideSectionEditor
                       ? 'md:col-span-1'
                       : ''
                   }
                 >
                   <label className="block font-bold text-slate-700 mb-1">Template Name *</label>
-                  <input
-                    type="text"
+                  <TemplateTypingField
                     value={sectionFormName}
-                    onChange={(e) => setSectionFormName(e.target.value)}
+                    onValueChange={setSectionFormName}
                     placeholder={
                       sectionFormKey === 'medicines'
                         ? 'e.g. Post-op Knee Protocol, Fever Kit...'
@@ -1122,226 +1061,33 @@ export default function TemplatesManagementPage() {
                 </div>
               </div>
 
+              <div className="flex justify-end"><PrescriptionTypingLanguagePicker /></div>
               {sectionFormKey === 'medicines' ? (
-                <div className="space-y-2 border border-slate-200 rounded-xl p-3.5 bg-slate-50/70">
-                  <div className="flex items-center justify-between pb-1 border-b border-slate-200/80">
-                    <div className="flex items-center gap-2">
-                      <Pill className="w-4 h-4 text-emerald-600" />
-                      <label className="font-bold text-slate-800 text-sm">
-                        Medicines Table ({sectionFormMedicines.length})
-                      </label>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handleAddSectionMedicineRow}
-                      className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold text-xs shadow-2xs transition flex items-center gap-1 cursor-pointer"
-                    >
-                      <Plus className="w-3.5 h-3.5" /> Add Medicine
-                    </button>
-                  </div>
-
-                  {sectionFormMedicines.length === 0 ? (
-                    <div className="text-center py-4 text-slate-400 italic">
-                      No medicines in this template. Click &quot;+ Add Medicine&quot; to include prescription drugs.
-                    </div>
-                  ) : (
-                    <div className="space-y-2.5 max-h-80 overflow-y-auto pr-1">
-                      {sectionFormMedicines.map((med, idx) => (
-                        <div
-                          key={idx}
-                          className="bg-white border border-slate-200 rounded-xl p-3 shadow-2xs space-y-2 hover:border-emerald-300 transition"
-                        >
-                          <div className="grid grid-cols-12 gap-2 items-center">
-                            {/* Medicine Name with Autocomplete */}
-                            <div className="col-span-12 sm:col-span-5">
-                              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-0.5">
-                                Medicine Name *
-                              </label>
-                              <input
-                                type="text"
-                                list={`section-med-datalist-${idx}`}
-                                value={med.name}
-                                onChange={(e) => handleSectionMedicineChange(idx, 'name', e.target.value)}
-                                placeholder="e.g. TAB ACECLOFENAC 100 MG..."
-                                className="w-full p-2 bg-white border border-slate-200 rounded-lg text-slate-800 text-xs font-semibold focus:ring-2 focus:ring-emerald-500 outline-none"
-                                required
-                              />
-                              <datalist id={`section-med-datalist-${idx}`}>
-                                {availableMedicines.slice(0, 50).map((m) => (
-                                  <option key={m.id || m.name} value={m.name}>
-                                    {m.composition || m.company || ''}
-                                  </option>
-                                ))}
-                              </datalist>
-                            </div>
-
-                            {/* Dosage Dropdown */}
-                            <div className="col-span-6 sm:col-span-3">
-                              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-0.5">
-                                Dosage
-                              </label>
-                              <select
-                                value={med.dosage || '1-0-1'}
-                                onChange={(e) => handleSectionMedicineChange(idx, 'dosage', e.target.value)}
-                                className="w-full p-2 bg-white border border-slate-200 rounded-lg text-slate-800 text-xs font-semibold focus:ring-2 focus:ring-emerald-500 outline-none"
-                              >
-                                <option value="1-0-1">1-0-1 (Morning & Night)</option>
-                                <option value="1-1-1">1-1-1 (Thrice daily)</option>
-                                <option value="1-0-0">1-0-0 (Morning only)</option>
-                                <option value="0-0-1">0-0-1 (Night only)</option>
-                                <option value="0-1-0">0-1-0 (Afternoon only)</option>
-                                <option value="1-1-0">1-1-0 (Morning & Afternoon)</option>
-                                <option value="0-1-1">0-1-1 (Afternoon & Night)</option>
-                                <option value="1-1-1-1">1-1-1-1 (Four times daily)</option>
-                                <option value="1-0-0-1">1-0-0-1 (Morning & Bedtime)</option>
-                                <option value="SOS">SOS (When required)</option>
-                                <option value="Stat">Stat (Immediately)</option>
-                              </select>
-                            </div>
-
-                            {/* Duration */}
-                            <div className="col-span-4 sm:col-span-2">
-                              <label className="text-[10px] font-bold text-slate-500 uppercase block mb-0.5">
-                                Duration
-                              </label>
-                              <input
-                                type="text"
-                                value={med.duration || ''}
-                                onChange={(e) => handleSectionMedicineChange(idx, 'duration', e.target.value)}
-                                placeholder="5 Days"
-                                className="w-full p-2 bg-white border border-slate-200 rounded-lg text-slate-800 text-xs focus:ring-2 focus:ring-emerald-500 outline-none"
-                              />
-                            </div>
-
-                            {/* Remove Row Button */}
-                            <div className="col-span-2 sm:col-span-2 flex items-end justify-end">
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveSectionMedicineRow(idx)}
-                                className="p-2 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition cursor-pointer"
-                                title="Remove Medicine"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
-                            </div>
-                          </div>
-
-                          {/* Timing (Marathi with आणि) and Special Instructions */}
-                          <div className="grid grid-cols-12 gap-2 pt-1 border-t border-slate-100">
-                            <div className="col-span-12 sm:col-span-7">
-                              <input
-                                type="text"
-                                value={med.timing || ''}
-                                onChange={(e) => handleSectionMedicineChange(idx, 'timing', e.target.value)}
-                                placeholder="Timing (e.g. सकाळी नाश्त्यानंतर आणि रात्री जेवणानंतर / After Food)"
-                                className="w-full p-1.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-700 text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
-                              />
-                            </div>
-                            <div className="col-span-12 sm:col-span-5">
-                              <input
-                                type="text"
-                                value={med.note || ''}
-                                onChange={(e) => handleSectionMedicineChange(idx, 'note', e.target.value)}
-                                placeholder="Special note (e.g. With warm water/milk)"
-                                className="w-full p-1.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-700 text-xs focus:ring-1 focus:ring-emerald-500 outline-none"
-                              />
-                            </div>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ) : sectionFormKey === 'tests_requested' ? (
-                <div className="space-y-3 border border-slate-200 rounded-xl p-4 bg-slate-50/70">
-                  <div className="flex items-center justify-between pb-2 border-b border-slate-200/80">
-                    <div className="flex items-center gap-2">
-                      <Sparkles className="w-4 h-4 text-emerald-600" />
-                      <label className="font-bold text-slate-800 text-sm">
-                        Tests Requested ({sectionFormTests.length})
-                      </label>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handleAddSectionTestRow}
-                      className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold text-xs shadow-2xs transition flex items-center gap-1 cursor-pointer"
-                    >
-                      <Plus className="w-3.5 h-3.5" /> Add Test
-                    </button>
-                  </div>
-
-                  <div className="border border-slate-200 rounded-lg overflow-hidden text-xs bg-white shadow-2xs">
-                    <div className="grid grid-cols-12 bg-slate-50 text-slate-600 font-semibold py-2.5 px-3 border-b border-slate-200 text-xs">
-                      <div className="col-span-1">#</div>
-                      <div className="col-span-6">Tests Requested</div>
-                      <div className="col-span-4">By When</div>
-                      <div className="col-span-1 text-right">Action</div>
-                    </div>
-
-                    <div className="max-h-72 overflow-y-auto divide-y divide-slate-100">
-                      {sectionFormTests.map((t, idx) => (
-                        <div
-                          key={idx}
-                          className="grid grid-cols-12 items-center py-2 px-3 gap-2 hover:bg-slate-50/50"
-                        >
-                          <div className="col-span-1 text-slate-400 font-mono font-semibold text-xs">
-                            {idx + 1}
-                          </div>
-                          <div className="col-span-6">
-                            <input
-                              type="text"
-                              value={t.name}
-                              onChange={(e) => handleSectionTestChange(idx, 'name', e.target.value)}
-                              placeholder="Add Tests (e.g. CBC, Blood Sugar, X-Ray Knee)..."
-                              className="w-full p-2 border border-slate-200 rounded-lg text-slate-800 bg-white outline-none focus:ring-2 focus:ring-emerald-500 font-medium text-xs"
-                            />
-                          </div>
-                          <div className="col-span-4">
-                            <input
-                              type="text"
-                              value={t.by_when}
-                              onChange={(e) => handleSectionTestChange(idx, 'by_when', e.target.value)}
-                              placeholder="e.g. Next Visit or Before Monday"
-                              className="w-full p-2 border border-slate-200 rounded-lg text-slate-800 bg-white outline-none focus:ring-2 focus:ring-emerald-500 font-medium text-xs"
-                            />
-                          </div>
-                          <div className="col-span-1 text-right flex items-center justify-end gap-1">
-                            {idx === sectionFormTests.length - 1 && (
-                              <button
-                                type="button"
-                                onClick={handleAddSectionTestRow}
-                                className="w-7 h-7 bg-emerald-600 hover:bg-emerald-700 text-white rounded-md flex items-center justify-center transition shadow-2xs cursor-pointer"
-                                title="Add another test"
-                              >
-                                <Plus className="w-4 h-4" />
-                              </button>
-                            )}
-                            {sectionFormTests.length > 1 && (
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveSectionTestRow(idx)}
-                                className="w-7 h-7 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-md flex items-center justify-center font-bold transition cursor-pointer text-sm"
-                                title="Remove test"
-                              >
-                                ✕
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
+                  <HealthPlixMedicineTable templateEditor medicines={sectionFormMedicines}
+                    onChange={setSectionFormMedicines} medicineOptions={availableMedicines}
+                    category={sectionFormCategory} />
+              ) : sectionFormKey === 'drawing_board' ? (
+                <HealthPlixDrawingBoard storageKey={null} value={sectionFormContent} onChange={setSectionFormContent} />
+              ) : sectionGrid ? (
+                <PrescriptionEntryDetails rows={sectionGridRows} name={sectionGrid.name} label={sectionGrid.label}
+                  editableName templateTyping columns={sectionGrid.columns.map((column) => ({ ...column }))}
+                  onUpdate={(id, field, value) => setSectionGridRows((rows) =>
+                    rows.map((row) => row.id === id ? { ...row, [field]: value } : row))}
+                  onRemove={(id) => setSectionGridRows((rows) => rows.filter((row) => row.id !== id))}
+                  addEntry={<button type="button" className="w-full px-2 py-2 text-left text-slate-600 hover:bg-emerald-50"
+                    onClick={() => setSectionGridRows((rows) => [...rows, { id: crypto.randomUUID(), [sectionGrid.name]: '' }])}>
+                    {sectionFormKey === 'tests_requested' ? 'Add test' : sectionFormKey === 'diagnosis' ? 'Add diagnosis' : 'Add complaint'}
+                  </button>} />
               ) : (
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
-                    Template Content / Clinical Text *
+                    {sectionEditorTitle || 'Template content'} *
                   </label>
-                  <textarea
+                  <TemplateTypingField
                     value={sectionFormContent}
-                    onChange={(e) => setSectionFormContent(e.target.value)}
+                    onValueChange={setSectionFormContent}
                     rows={6}
-                    placeholder="Enter standard clinical text, advice, findings, or notes for this template..."
+                    placeholder={`Add ${(sectionEditorTitle || 'template content').toLowerCase()}`}
                     className="w-full p-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 outline-none focus:ring-2 focus:ring-emerald-500 font-sans leading-relaxed text-xs"
                     required
                   />
@@ -1366,6 +1112,7 @@ export default function TemplatesManagementPage() {
             </form>
           </div>
         </div>
+        </PrescriptionTypingLanguageProvider>
       )}
 
       {/* MODAL 2: Create / Edit Master Prescription Template */}

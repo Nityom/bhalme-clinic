@@ -81,6 +81,8 @@ export const createBill = async (bill: Bill) => {
       paid_amount: Number(bill.paid_amount),
       items: bill.items,
       notes: bill.notes,
+      discount_percent: bill.discount_percent,
+      discount_amount: bill.discount_amount,
     };
 
     const result = await convex.mutation(api.bills.create, billData);

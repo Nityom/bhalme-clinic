@@ -25,24 +25,14 @@ const CREDENTIALS: { email: string; password: string; role: UserRole; name: stri
     role: "admin",
     name: "Administrator",
   },
-  {
-    email: "admin@bhalmenursinghome.com",
-    password: "Admin@1234",
-    role: "admin",
-    name: "Administrator",
-  },
+
   {
     email: "staff@bhalmeclinic.com",
     password: "Staff@1234",
     role: "staff",
     name: "Staff",
   },
-  {
-    email: "staff@bhalmenursinghome.com",
-    password: "Staff@1234",
-    role: "staff",
-    name: "Staff",
-  },
+
 ];
 
 // ── Public API ─────────────────────────────────────────────────────────────────

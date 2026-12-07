@@ -6,6 +6,7 @@ import ClinicArchiveSettings from "@/components/settings/ClinicArchiveSettings";
 import { api } from "@/convex/_generated/api";
 import { hospitalConfig, resolveDoctorFeeConfig } from "@/config/hospital";
 import { getDoctorBadgeStyle } from "@/lib/doctorColors";
+import { compressSignatureImage } from "@/lib/doctorSignatureImage";
 import { sanitizePhone10 } from "@/lib/utils";
 import {
   CheckCircle2,
@@ -15,7 +16,7 @@ import {
   Plus,
   RefreshCw,
   Save,
-  Settings,
+  Search,
   Stethoscope,
   Trash2,
   X,
@@ -26,6 +27,7 @@ interface DoctorDraft {
   originalName: string;
   name: string;
   specialty: string;
+  signature: string;
   doctorType: "MAIN" | "ASSISTANT";
   phone: string;
   status: "ACTIVE" | "INACTIVE";
@@ -37,6 +39,7 @@ interface DoctorDraft {
 const EMPTY_NEW_DOCTOR = {
   name: "",
   specialty: "",
+  signature: "",
   doctorType: "MAIN" as "MAIN" | "ASSISTANT",
   phone: "",
   firstVisitFee: "300",
@@ -52,6 +55,7 @@ export default function AdminSettingsPage() {
 
   const [section, setSection] = useState<"doctors" | "archive">("doctors");
   const [doctorSearch, setDoctorSearch] = useState("");
+  const [selectedDoctor, setSelectedDoctor] = useState<string | null>(null);
   const [keepAdding, setKeepAdding] = useState(false);
   const [drafts, setDrafts] = useState<DoctorDraft[]>([]);
   const [savingKey, setSavingKey] = useState<string | null>(null);
@@ -61,6 +65,7 @@ export default function AdminSettingsPage() {
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [newDoctor, setNewDoctor] = useState(EMPTY_NEW_DOCTOR);
   const [addingDoctor, setAddingDoctor] = useState(false);
+  const [loadingSignature, setLoadingSignature] = useState(false);
 
   useEffect(() => {
     if (doctors === undefined) return;
@@ -73,6 +78,7 @@ export default function AdminSettingsPage() {
             specialty: (doc as any).specialty || doc.notes || "",
             doctorType: (doc.doctor_type || "MAIN") as "MAIN" | "ASSISTANT",
             phone: doc.phone || "",
+            signature: doc.signature_url ?? "",
             status: (doc.status || "ACTIVE") as "ACTIVE" | "INACTIVE",
             first_visit_fee: doc.first_visit_fee,
             followup_fee: doc.followup_fee,
@@ -84,6 +90,7 @@ export default function AdminSettingsPage() {
             specialty: `${doc.designation} (${doc.degrees} | Reg. No. ${doc.registrationNumber})`,
             doctorType: "MAIN" as const,
             phone: hospitalConfig.contacts.mobile,
+            signature: doc.signatureUrl,
             status: "ACTIVE" as const,
             first_visit_fee: doc.consultationFee.firstVisit,
             followup_fee: doc.consultationFee.followupVisit,
@@ -100,6 +107,7 @@ export default function AdminSettingsPage() {
           specialty: doc.specialty,
           doctorType: doc.doctorType,
           phone: sanitizePhone10(doc.phone),
+          signature: doc.signature,
           status: doc.status,
           firstVisitFee: String(doc.first_visit_fee ?? resolved.firstVisit),
           followupFee: String(doc.followup_fee ?? resolved.followupVisit),
@@ -136,6 +144,22 @@ export default function AdminSettingsPage() {
     setErrorMsg(null);
   };
 
+  const handleSignatureFile = async (file: File, apply: (signature: string) => void) => {
+    setErrorMsg(null);
+    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type) || file.size > 10 * 1024 * 1024) {
+      setErrorMsg("Choose a PNG, JPEG, or WebP signature image under 10 MB.");
+      return;
+    }
+    setLoadingSignature(true);
+    try {
+      apply(await compressSignatureImage(file));
+    } catch {
+      setErrorMsg("The signature image could not be read. Try a different image.");
+    } finally {
+      setLoadingSignature(false);
+    }
+  };
+
   const handleSaveDoctor = async (draft: DoctorDraft) => {
     const cleanName = draft.name.trim();
     if (!cleanName) {
@@ -156,6 +180,7 @@ export default function AdminSettingsPage() {
         originalName: draft.originalName,
         name: cleanName,
         notes: draft.specialty.trim() || undefined,
+        signature_url: draft.signature,
         doctor_type: draft.doctorType,
         phone: sanitizePhone10(draft.phone) || undefined,
         status: draft.status,
@@ -190,6 +215,7 @@ export default function AdminSettingsPage() {
           originalName: draft.originalName,
           name: draft.name.trim(),
           notes: draft.specialty.trim() || undefined,
+          signature_url: draft.signature,
           doctor_type: draft.doctorType,
           phone: sanitizePhone10(draft.phone) || undefined,
           status: draft.status,
@@ -236,6 +262,7 @@ export default function AdminSettingsPage() {
         status: "ACTIVE",
         joining_date: new Date().toISOString().slice(0, 10),
         notes: newDoctor.specialty.trim() || undefined,
+        signature_url: newDoctor.signature || undefined,
         first_visit_fee: Math.max(0, Number(newDoctor.firstVisitFee) || 0),
         followup_fee: Math.max(0, Number(newDoctor.followupFee) || 0),
         followup_validity_days: Math.max(
@@ -244,7 +271,7 @@ export default function AdminSettingsPage() {
         ),
       });
       if (keepAdding) {
-        setNewDoctor({ ...newDoctor, name: "", specialty: "", phone: "" });
+        setNewDoctor({ ...newDoctor, name: "", specialty: "", phone: "", signature: "" });
       } else {
         setNewDoctor(EMPTY_NEW_DOCTOR);
         setIsAddModalOpen(false);
@@ -288,9 +315,19 @@ export default function AdminSettingsPage() {
     }
   };
 
+  const searchTerm = doctorSearch.trim().toLowerCase();
+  const directory = drafts.map((draft, index) => ({
+    draft,
+    index,
+    key: draft.id || draft.originalName,
+  })).filter(({ draft }) =>
+    `${draft.name} ${draft.originalName} ${draft.specialty}`.toLowerCase().includes(searchTerm)
+  );
+  const currentDoctor = directory.find(({ key }) => key === selectedDoctor) ?? directory[0];
+
   return (
     <div className="min-h-screen bg-slate-50/60 pb-12">
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 space-y-6">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 space-y-6">
         <nav aria-label="Settings sections" className="flex flex-wrap gap-2">
           {(["doctors", "archive"] as const).map((item) => (
             <button type="button" key={item} aria-pressed={section === item}
@@ -301,19 +338,14 @@ export default function AdminSettingsPage() {
           ))}
         </nav>
         {section === "archive" ? <ClinicArchiveSettings /> : <>
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div className="flex items-start gap-3.5">
-            <div className="w-11 h-11 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center shrink-0">
-              <Settings className="w-5 h-5 text-emerald-700" />
-            </div>
-            <div>
-              <h1 className="text-xl sm:text-2xl font-bold text-slate-900">
-                Clinic Doctors &amp; Fee Settings
-              </h1>
-              <p className="text-sm text-slate-500 mt-0.5">
-                Add doctors, edit specializations, and configure visit fees &amp; validity days. Changes sync live across Prescriptions, Appointments, OPD Queue, Billing, Patients, IPD, Templates, and Pharmacy.
-              </p>
-            </div>
+        <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+              Clinic Doctors &amp; Fee Settings
+            </h1>
+            <p className="mt-1 text-sm text-slate-600">
+              Manage doctor profiles and set consultation fees for first visits and follow-ups.
+            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
@@ -332,7 +364,7 @@ export default function AdminSettingsPage() {
             <button
               type="button"
               onClick={handleSaveAll}
-              disabled={savingKey !== null || drafts.length === 0}
+              disabled={loadingSignature || savingKey !== null || drafts.length === 0}
               className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-sm font-semibold shadow-xs transition cursor-pointer"
             >
               {savingKey === "__all__" ? (
@@ -343,7 +375,7 @@ export default function AdminSettingsPage() {
               <span>Save All Changes</span>
             </button>
           </div>
-        </div>
+        </header>
 
         {errorMsg && (
           <div className="bg-red-50 border border-red-200 text-red-700 text-sm font-medium rounded-xl px-4 py-3">
@@ -366,31 +398,43 @@ export default function AdminSettingsPage() {
           </div>
         )}
 
-        <label className="block max-w-sm space-y-1 text-sm font-semibold text-slate-800">
-          <span>Find a doctor</span>
-          <input type="search" value={doctorSearch} onChange={(event) => setDoctorSearch(event.target.value)}
-            placeholder="Name or specialty" className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2" />
-        </label>
-        {doctors === undefined ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {[0, 1].map((idx) => (
-              <div
-                key={idx}
-                className="bg-white border border-slate-200 rounded-2xl p-6 animate-pulse space-y-4"
-              >
-                <div className="h-6 bg-slate-200 rounded w-1/2" />
-                <div className="h-10 bg-slate-100 rounded" />
-                <div className="h-10 bg-slate-100 rounded" />
-                <div className="h-10 bg-slate-100 rounded" />
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {drafts.map((draft, index) => ({ draft, index })).filter(({ draft }) =>
-              `${draft.name} ${draft.originalName} ${draft.specialty}`.toLowerCase().includes(doctorSearch.trim().toLowerCase())
-            ).map(({ draft, index }) => {
-              const cardKey = draft.id || draft.originalName;
+        <div className="grid gap-4 lg:grid-cols-[minmax(240px,300px)_minmax(0,1fr)] lg:items-start">
+          <section aria-labelledby="doctor-directory" className="min-w-0 rounded-xl border border-slate-200 bg-white">
+            <div className="border-b border-slate-200 p-4">
+              <h2 id="doctor-directory" className="font-semibold text-slate-900">Doctor directory</h2>
+              <label className="relative mt-3 block">
+                <span className="sr-only">Find a doctor</span>
+                <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-500" />
+                <input type="search" value={doctorSearch} onChange={(event) => setDoctorSearch(event.target.value)}
+                  placeholder="Name or specialty" className="w-full rounded-lg border border-slate-300 py-2 pl-9 pr-3 text-sm focus:border-emerald-700 focus:outline-none focus:ring-1 focus:ring-emerald-700" />
+              </label>
+            </div>
+            {doctors === undefined ? (
+              <p role="status" className="p-4 text-sm text-slate-600">Loading doctors…</p>
+            ) : directory.length === 0 ? (
+              <p className="p-4 text-sm text-slate-600">No doctors match your search.</p>
+            ) : (
+              <ul className="max-h-64 overflow-y-auto p-2 lg:max-h-[32rem]">
+                {directory.map(({ key, draft }) => {
+                  const selected = currentDoctor?.key === key;
+                  return (
+                    <li key={key}>
+                      <button type="button" aria-pressed={selected} disabled={loadingSignature} onClick={() => setSelectedDoctor(key)}
+                        className={`flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-3 text-left transition-colors ${selected ? "border-emerald-200 bg-emerald-50 text-emerald-950" : "border-transparent text-slate-800 hover:bg-slate-50"}`}>
+                        <span className="min-w-0">
+                          <span className="block truncate text-sm font-semibold">{draft.name || "Unnamed doctor"}</span>
+                          <span className="block truncate text-xs text-slate-600">{draft.specialty || (draft.doctorType === "MAIN" ? "Main doctor" : "Assistant doctor")}</span>
+                        </span>
+                        {draft.status === "INACTIVE" && <span className="shrink-0 text-xs text-slate-600">Inactive</span>}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+          {doctors !== undefined && currentDoctor && (() => {
+              const { draft, index, key: cardKey } = currentDoctor;
               const style = getDoctorBadgeStyle(draft.name);
               const isSaving = savingKey === cardKey;
               const isSaved = savedKey === cardKey;
@@ -404,12 +448,9 @@ export default function AdminSettingsPage() {
               return (
                 <div
                   key={cardKey}
-                  className={`bg-white border-2 ${style.border} rounded-2xl p-5 sm:p-6 shadow-xs flex flex-col justify-between gap-5 ${
-                    draft.status === "INACTIVE" ? "opacity-75" : ""
-                  }`}
+                  className="min-w-0 rounded-xl border border-slate-200 bg-white"
                 >
-                  <div className="space-y-4">
-                    {/* Doctor Header */}
+                  <div className="space-y-5 p-4 sm:p-6">
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
                         <div
@@ -457,13 +498,13 @@ export default function AdminSettingsPage() {
                       </div>
                     </div>
 
-                    {/* Profile Fields */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <fieldset className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <legend className="mb-3 text-sm font-semibold text-slate-900">Profile details</legend>
                       <div className="sm:col-span-2">
-                        <label className="block text-xs font-bold text-slate-600 uppercase tracking-wide mb-1">
+                        <label htmlFor="doctor-settings-doctor-name" className="block text-xs font-bold text-slate-600 uppercase tracking-wide mb-1">
                           Doctor Name
                         </label>
-                        <input
+                        <input id="doctor-settings-doctor-name"
                           type="text"
                           value={draft.name}
                           onChange={(e) =>
@@ -475,10 +516,10 @@ export default function AdminSettingsPage() {
                       </div>
 
                       <div className="sm:col-span-2">
-                        <label className="block text-xs font-bold text-slate-600 uppercase tracking-wide mb-1">
+                        <label htmlFor="doctor-settings-specialization-qualification" className="block text-xs font-bold text-slate-600 uppercase tracking-wide mb-1">
                           Specialization / Qualification
                         </label>
-                        <input
+                        <input id="doctor-settings-specialization-qualification"
                           type="text"
                           value={draft.specialty}
                           onChange={(e) =>
@@ -490,12 +531,12 @@ export default function AdminSettingsPage() {
                       </div>
 
                       <div>
-                        <label className="block text-xs font-bold text-slate-600 uppercase tracking-wide mb-1">
+                        <label htmlFor="doctor-settings-phone-10-digits" className="block text-xs font-bold text-slate-600 uppercase tracking-wide mb-1">
                           Phone (10 digits)
                         </label>
                         <div className="relative">
                           <Phone className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                          <input
+                          <input id="doctor-settings-phone-10-digits"
                             type="tel"
                             inputMode="numeric"
                             maxLength={10}
@@ -512,10 +553,10 @@ export default function AdminSettingsPage() {
 
                       <div className="grid grid-cols-2 gap-2">
                         <div>
-                          <label className="block text-xs font-bold text-slate-600 uppercase tracking-wide mb-1">
+                          <label htmlFor="doctor-settings-type" className="block text-xs font-bold text-slate-600 uppercase tracking-wide mb-1">
                             Type
                           </label>
-                          <select
+                          <select id="doctor-settings-type"
                             value={draft.doctorType}
                             onChange={(e) =>
                               handleDraftChange(
@@ -532,10 +573,10 @@ export default function AdminSettingsPage() {
                         </div>
 
                         <div>
-                          <label className="block text-xs font-bold text-slate-600 uppercase tracking-wide mb-1">
+                          <label htmlFor="doctor-settings-status" className="block text-xs font-bold text-slate-600 uppercase tracking-wide mb-1">
                             Status
                           </label>
-                          <select
+                          <select id="doctor-settings-status"
                             value={draft.status}
                             onChange={(e) =>
                               handleDraftChange(
@@ -551,17 +592,26 @@ export default function AdminSettingsPage() {
                           </select>
                         </div>
                       </div>
-                    </div>
+                    </fieldset>
 
-                    {/* Fee Inputs */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <DoctorSignatureField value={draft.signature} disabled={loadingSignature || savingKey !== null}
+                      onRemove={() => handleDraftChange(index, "signature", "")}
+                      onUpload={(file) => void handleSignatureFile(file, (signature) => {
+                        setDrafts((previous) => previous.map((doctor) =>
+                          (doctor.id || doctor.originalName) === cardKey ? { ...doctor, signature } : doctor
+                        ));
+                        setSavedKey(null);
+                      })} />
+
+                    <fieldset className="grid grid-cols-1 gap-3.5 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:grid-cols-2 xl:grid-cols-3">
+                      <legend className="px-1 text-sm font-semibold text-slate-900">Consultation fees</legend>
                       <div>
-                        <label className="block text-xs font-bold text-slate-600 uppercase tracking-wide mb-1.5">
-                          1st Time Visit Fee (₹)
+                        <label htmlFor="doctor-settings-first-visit-fee" className="block text-xs font-bold text-slate-600 uppercase tracking-wide mb-1.5">
+                          First visit fee
                         </label>
                         <div className="relative">
                           <IndianRupee className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                          <input
+                          <input id="doctor-settings-first-visit-fee"
                             type="text"
                             inputMode="numeric"
                             value={draft.firstVisitFee}
@@ -579,12 +629,12 @@ export default function AdminSettingsPage() {
                       </div>
 
                       <div>
-                        <label className="block text-xs font-bold text-slate-600 uppercase tracking-wide mb-1.5">
-                          Repeat / Follow-up Fee (₹)
+                        <label htmlFor="doctor-settings-follow-up-fee" className="block text-xs font-bold text-slate-600 uppercase tracking-wide mb-1.5">
+                          Follow-up fee
                         </label>
                         <div className="relative">
                           <IndianRupee className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                          <input
+                          <input id="doctor-settings-follow-up-fee"
                             type="text"
                             inputMode="numeric"
                             value={draft.followupFee}
@@ -600,15 +650,14 @@ export default function AdminSettingsPage() {
                           />
                         </div>
                       </div>
-                    </div>
 
                     <div>
-                      <label className="block text-xs font-bold text-slate-600 uppercase tracking-wide mb-1.5">
-                        Repeat Validity Window (Days)
+                      <label htmlFor="doctor-settings-follow-up-window" className="block text-xs font-bold text-slate-600 uppercase tracking-wide mb-1.5">
+                        Follow-up window
                       </label>
                       <div className="relative">
                         <Clock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                        <input
+                        <input id="doctor-settings-follow-up-window"
                           type="text"
                           inputMode="numeric"
                           value={draft.followupValidityDays}
@@ -628,42 +677,39 @@ export default function AdminSettingsPage() {
                       </div>
                     </div>
 
-                    {/* Live Rule Summary */}
-                    <div
-                      className={`rounded-xl px-3.5 py-2.5 ${style.bg} border ${style.border} text-xs font-medium text-slate-700`}
-                    >
-                      New patient: <strong className="text-slate-900">₹{firstNum}</strong>{" "}
-                      • Revisit within{" "}
-                      <strong className="text-slate-900">{daysNum} days</strong>:{" "}
-                      <strong className="text-slate-900">₹{followNum}</strong>
-                    </div>
+                      <p className="text-sm text-slate-600 sm:col-span-2 xl:col-span-3">
+                        First visit <strong className="text-slate-900">₹{firstNum}</strong>
+                        {" · "}Follow-up within {daysNum} days <strong className="text-slate-900">₹{followNum}</strong>
+                      </p>
+                    </fieldset>
                   </div>
 
+                  <div className="flex justify-end border-t border-slate-200 px-4 py-4 sm:px-6">
                   <button
                     type="button"
                     onClick={() => handleSaveDoctor(draft)}
-                    disabled={savingKey !== null}
-                    className={`w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition disabled:opacity-50 cursor-pointer ${style.buttonSelected}`}
+                    disabled={loadingSignature || savingKey !== null}
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-800 disabled:opacity-50 sm:w-auto"
                   >
                     {isSaving ? (
                       <RefreshCw className="w-4 h-4 animate-spin" />
                     ) : (
                       <Save className="w-4 h-4" />
                     )}
-                    <span>Save {draft.name || "Doctor"}</span>
+                    <span>Save doctor</span>
                   </button>
+                  </div>
                 </div>
               );
-            })}
+            })()}
           </div>
-        )}
       </>}
       </div>
 
       {/* Add Doctor Modal */}
       {isAddModalOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full p-6 space-y-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto p-6 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center">
@@ -680,6 +726,7 @@ export default function AdminSettingsPage() {
               </div>
               <button
                 type="button"
+                disabled={loadingSignature || addingDoctor}
                 onClick={() => setIsAddModalOpen(false)}
                 className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
               >
@@ -815,6 +862,12 @@ export default function AdminSettingsPage() {
                 </div>
               </div>
 
+              <DoctorSignatureField value={newDoctor.signature} disabled={loadingSignature || addingDoctor}
+                onRemove={() => setNewDoctor((previous) => ({ ...previous, signature: "" }))}
+                onUpload={(file) => void handleSignatureFile(file, (signature) =>
+                  setNewDoctor((previous) => ({ ...previous, signature }))
+                )} />
+              {errorMsg && <p role="alert" className="text-sm text-red-700">{errorMsg}</p>}
               <label className="flex items-center gap-2 text-sm text-slate-700">
                 <input type="checkbox" checked={keepAdding} onChange={(event) => setKeepAdding(event.target.checked)} />
                 Keep this form open to add another doctor with the same fees
@@ -823,14 +876,15 @@ export default function AdminSettingsPage() {
               <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
                 <button
                   type="button"
-                  onClick={() => setIsAddModalOpen(false)}
+                  disabled={loadingSignature || addingDoctor}
+                onClick={() => setIsAddModalOpen(false)}
                   className="px-4 py-2 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={addingDoctor}
+                  disabled={loadingSignature || addingDoctor}
                   className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold shadow-xs disabled:opacity-50 cursor-pointer"
                 >
                   {addingDoctor ? (
@@ -846,5 +900,34 @@ export default function AdminSettingsPage() {
         </div>
       )}
     </div>
+  );
+}
+
+function DoctorSignatureField({ value, disabled, onUpload, onRemove }: {
+  value: string;
+  disabled: boolean;
+  onUpload: (file: File) => void;
+  onRemove: () => void;
+}) {
+  return (
+    <fieldset className="space-y-2" disabled={disabled}>
+      <legend className="mb-2 text-sm font-semibold text-slate-900">Doctor signature</legend>
+      {value && (
+        <div className="flex items-center gap-3">
+          <img src={/^(data:|https?:\/\/)/i.test(value) ? value : `/${value.replace(/^\/+/, '')}`}
+            alt="Doctor signature preview" className="max-h-16 max-w-48 object-contain" />
+          <button type="button" className="text-sm text-red-700 hover:underline" onClick={onRemove}>Remove uploaded signature</button>
+        </div>
+      )}
+      <label className="block space-y-1 text-sm text-slate-700">
+        <span>{value ? "Replace signature image" : "Upload signature image"}</span>
+        <input type="file" accept="image/png,image/jpeg,image/webp" className="block w-full text-sm file:mr-2 file:rounded-md file:border file:border-slate-200 file:bg-white file:px-3 file:py-1.5"
+          onChange={(event) => {
+            const file = event.currentTarget.files?.[0];
+            event.currentTarget.value = "";
+            if (file) onUpload(file);
+          }} />
+      </label>
+    </fieldset>
   );
 }

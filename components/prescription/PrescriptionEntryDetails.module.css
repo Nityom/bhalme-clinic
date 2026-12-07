@@ -1,0 +1,34 @@
+.grid {
+  --entry-grid-line: #dce1e7;
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  border: 1px solid var(--entry-grid-line);
+  background: #fff;
+}
+
+.grid th,
+.grid td {
+  border: 0;
+  border-right: 1px solid var(--entry-grid-line);
+  border-bottom: 1px solid var(--entry-grid-line);
+}
+
+.grid thead th {
+  background: #f1f7f3;
+  color: #365345;
+  border-color: var(--entry-grid-line);
+}
+
+.grid tr > :last-child {
+  border-right: 0;
+}
+
+.grid tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+.grid .addRow {
+  background: #f8fbf9;
+}

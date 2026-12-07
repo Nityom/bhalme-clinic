@@ -46,6 +46,53 @@ interface HealthPlixMedicineTableProps {
   onAutoSaveMedicine?: (name: string, composition?: string, searchCode?: string) => void;
   category?: string;
   onRestorePreviousMedicines?: () => void;
+  templateEditor?: boolean;
+  noteDraftStatus?: "saving" | "saved" | "failed";
+}
+
+const medicineColumns = [
+  ['#', 40], ['Medicine', 218], ['Dosage', 84], ['Unit', 60], ['Time', 96],
+  ['When', 105], ['Where', 83], ['Frequency', 108], ['Duration', 82],
+  ['Dates', 126], ['Details', 108], ['Notes', 204], ['Qty', 56], ['', 44],
+] as const;
+
+const gridEditor = 'input:not([type="hidden"]), select, textarea';
+
+function moveMedicineGridFocus(event: React.KeyboardEvent<HTMLTableElement>) {
+  if (event.defaultPrevented || event.nativeEvent.isComposing || !(event.target instanceof HTMLElement)) return;
+  const control = event.target;
+  if (!control.matches('input, select, textarea')) return;
+  const cell = control.closest<HTMLTableCellElement>('td[data-label]');
+  if (!cell) {
+    if (event.key === 'Enter' && control instanceof HTMLInputElement) event.preventDefault();
+    return;
+  }
+  const row = cell.parentElement as HTMLTableRowElement;
+  if (event.key === 'Enter' && control instanceof HTMLInputElement &&
+    ['text', 'number'].includes(control.type)) {
+    event.preventDefault();
+    (row.nextElementSibling?.querySelector(`td[data-label="${cell.dataset.label}"]`)?.querySelector<HTMLElement>(gridEditor) ??
+      event.currentTarget.querySelector<HTMLElement>('tr[data-add-medicine] input'))?.focus();
+    return;
+  }
+  if (!event.altKey || !['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+  const backwards = event.key === 'ArrowUp' || event.key === 'ArrowLeft';
+  let next: HTMLElement | null | undefined;
+  if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+    let nextRow = backwards ? row.previousElementSibling : row.nextElementSibling;
+    while (nextRow && !next) {
+      const matchingCell = Array.from(nextRow.children).find((item) => item.getAttribute('data-label') === cell.dataset.label);
+      next = matchingCell?.querySelector<HTMLElement>(gridEditor);
+      nextRow = backwards ? nextRow.previousElementSibling : nextRow.nextElementSibling;
+    }
+  } else {
+    const cells = Array.from(row.querySelectorAll('td[data-label]'));
+    next = cells[cells.indexOf(cell) + (backwards ? -1 : 1)]?.querySelector<HTMLElement>(gridEditor);
+  }
+  if (next) {
+    event.preventDefault();
+    next.focus();
+  }
 }
 
 const DOSAGE_OPTIONS = [
@@ -166,6 +213,7 @@ export interface LinkedMedicineProfile {
   duration?: string;
   details?: string;
   notes?: string;
+  composition?: string;
 }
 
 const DEFAULT_LINKED_MEDICINES: Record<string, LinkedMedicineProfile> = {
@@ -222,7 +270,7 @@ const getLinkedMedicineDefaults = (name: string): LinkedMedicineProfile => {
       where: master.where || 'oral',
       frequency: master.frequency || 'daily',
       duration: master.duration || '15 days',
-      details: master.composition || '',
+      composition: master.composition || '',
       notes: '',
     };
   }
@@ -270,6 +318,10 @@ const NOTE_PRESETS = [
   'दूधासोबत घ्यावे',
   'गरज भासल्यास (SOS)',
   'केसांच्या मुळाशी',
+  'खाने के बाद',
+  'खाने से पहले',
+  'पानी के साथ लें',
+  'Use as directed',
   'Take with plenty of water',
   'Apply gently on affected area',
 ];
@@ -321,58 +373,60 @@ function calculateEndDate(startDateStr: string | undefined, durationStr: string 
 
 function normalizePresetMedicines(rawList: any[], baseDate?: string): MedicineEntry[] {
   if (!Array.isArray(rawList)) return [];
-  const validBase = baseDate || new Date().toISOString().slice(0, 10);
+  const validBase = baseDate ?? new Date().toISOString().slice(0, 10);
   return rawList.map((m, idx) => {
-    const dur = m.duration || '15 days';
-    const sFrom = m.start_from || validBase;
-    const sTo = m.to_date || calculateEndDate(sFrom, dur);
+    const dur = m.duration ?? '15 days';
+    const sFrom = m.start_from ?? validBase;
+    const sTo = m.to_date ?? calculateEndDate(sFrom, dur);
     const schedules: DosageSchedule[] =
       m.schedules && m.schedules.length > 0
         ? m.schedules.map((s: any, sIdx: number) => ({
-            id: s.id || `sch_p_${Date.now()}_${idx}_${sIdx}`,
-            dosage: s.dosage || m.dosage || '1-0-1',
-            unit: s.unit || m.unit || 'tab',
-            time: s.time || m.time || '',
-            when: s.when || m.when || 'After Food',
-            where: s.where || m.where || '',
-            frequency: s.frequency || m.frequency || 'daily',
-            duration: s.duration || dur,
-            start_from: s.start_from || sFrom,
-            to_date: s.to_date || calculateEndDate(s.start_from || sFrom, s.duration || dur),
-            details: s.details || '',
-            notes: s.notes || s.note || m.note || m.notes || '',
+            ...s,
+            id: s.id ?? `sch_p_${Date.now()}_${idx}_${sIdx}`,
+            dosage: s.dosage ?? m.dosage ?? '1-0-1',
+            unit: s.unit ?? m.unit ?? 'tab',
+            time: s.time ?? m.time ?? '',
+            when: s.when ?? m.when ?? 'After Food',
+            where: s.where ?? m.where ?? '',
+            frequency: s.frequency ?? m.frequency ?? 'daily',
+            duration: s.duration ?? dur,
+            start_from: s.start_from ?? sFrom,
+            to_date: s.to_date ?? calculateEndDate(s.start_from ?? sFrom, s.duration ?? dur),
+            details: s.details ?? '',
+            notes: s.notes ?? s.note ?? m.note ?? m.notes ?? '',
           }))
         : [
             {
               id: `sch_p_${Date.now()}_${idx}`,
-              dosage: m.dosage || '1-0-1',
-              unit: m.unit || 'tab',
-              time: m.time || '',
-              when: m.when || 'After Food',
-              where: m.where || '',
-              frequency: m.frequency || 'daily',
+              dosage: m.dosage ?? '1-0-1',
+              unit: m.unit ?? 'tab',
+              time: m.time ?? '',
+              when: m.when ?? 'After Food',
+              where: m.where ?? '',
+              frequency: m.frequency ?? 'daily',
               duration: dur,
               start_from: sFrom,
               to_date: sTo,
-              details: m.details || '',
-              notes: m.note || m.notes || '',
+              details: m.details ?? '',
+              notes: m.note ?? m.notes ?? '',
             },
           ];
 
-    const master = findMasterMedicine(m.name || '');
-    const comp = m.composition || master?.composition || '';
+    const master = findMasterMedicine(m.name ?? '');
+    const comp = m.composition ?? master?.composition ?? '';
 
     return {
-      name: m.name || '',
-      dosage: m.dosage || schedules[0].dosage || master?.dosage || '1-0-1',
-      unit: m.unit || schedules[0].unit || master?.unit || 'tab',
-      when: m.when || schedules[0].when || master?.when || 'After Food',
-      where: m.where || schedules[0].where || master?.where || '',
-      frequency: m.frequency || schedules[0].frequency || master?.frequency || 'daily',
+      ...m,
+      name: m.name ?? '',
+      dosage: m.dosage ?? schedules[0].dosage ?? master?.dosage ?? '1-0-1',
+      unit: m.unit ?? schedules[0].unit ?? master?.unit ?? 'tab',
+      when: m.when ?? schedules[0].when ?? master?.when ?? 'After Food',
+      where: m.where ?? schedules[0].where ?? master?.where ?? '',
+      frequency: m.frequency ?? schedules[0].frequency ?? master?.frequency ?? 'daily',
       duration: dur,
       composition: comp,
-      note: m.note || m.notes || schedules[0].notes || '',
-      instructions: m.instructions || '',
+      note: m.note ?? m.notes ?? schedules[0].notes ?? '',
+      instructions: m.instructions ?? '',
       quantity: typeof m.quantity === 'number' ? m.quantity : calculateMedicineQuantity({ schedules }),
       quantity_manual: m.quantity_manual === true,
       start_from: sFrom,
@@ -392,9 +446,30 @@ export default function HealthPlixMedicineTable({
   onAutoSaveMedicine,
   category,
   onRestorePreviousMedicines,
+  noteDraftStatus,
+  templateEditor = false,
 }: HealthPlixMedicineTableProps) {
+  const [columnWidths, setColumnWidths] = useState<number[]>(() => medicineColumns.map(([, width]) => width));
+  const [columnsSized, setColumnsSized] = useState(false);
+  const resizeGesture = useRef<{ index: number; x: number; widths: number[] } | null>(null);
+  const gridWidth = columnWidths.reduce((total, width) => total + width, 0);
+
+  function displayedColumnWidths(handle: HTMLDivElement) {
+    const header = handle.closest('tr');
+    return Array.from(header?.cells ?? []).map((cell) => Math.round(cell.getBoundingClientRect().width));
+  }
+
+  function resizeColumn(widths: number[], index: number, delta: number) {
+    if (widths.length !== medicineColumns.length) return;
+    setColumnsSized(true);
+    setColumnWidths(widths.map((width, i) => i === index
+      ? Math.max(Math.min(medicineColumns[i][1], 72), width + delta)
+      : width));
+  }
+
   const [editingCompositionIndex, setEditingCompositionIndex] = useState<number | null>(null);
   const [compositionDraft, setCompositionDraft] = useState<string>('');
+  const [hasEditedNotes, setHasEditedNotes] = useState(false);
   const [newMedSearch, setNewMedSearch] = useState<string>('');
   const focusNextMedicine = useRef(false);
   useEffect(() => {
@@ -637,8 +712,9 @@ export default function HealthPlixMedicineTable({
     value: string
   ) => {
     const updated = [...medicines];
-    const target = updated[medIndex];
-    const currentSchedules = normalizeMedicineSchedules(target);
+    const target = { ...updated[medIndex] };
+    updated[medIndex] = target;
+    const currentSchedules = [...normalizeMedicineSchedules(target)];
     const sch = { ...currentSchedules[schIndex], [field]: value };
 
     // Auto calculate to_date when duration or start_from changes
@@ -733,8 +809,9 @@ export default function HealthPlixMedicineTable({
 
     onChange(updated);
 
-    // Auto-save linkage of all 10 related fields for this medicine
-    if (target.name) {
+    if (field === 'notes') setHasEditedNotes(true);
+
+    if (!templateEditor && target.name && field !== 'notes') {
       saveCustomMedicineLink(target.name, {
         dosage: sch.dosage,
         unit: sch.unit,
@@ -743,8 +820,7 @@ export default function HealthPlixMedicineTable({
         where: sch.where,
         frequency: sch.frequency,
         duration: sch.duration,
-        details: sch.details || target.composition,
-        notes: sch.notes || target.note,
+        composition: target.composition,
       });
       triggerMedAutoSaved();
     }
@@ -757,7 +833,7 @@ export default function HealthPlixMedicineTable({
     const linked = getLinkedMedicineDefaults(cleanMedName);
     const master = findMasterMedicine(cleanMedName);
     const defaultDuration = linked.duration || master?.duration || '15 days';
-    const comp = med.composition || master?.composition || linked.details || '';
+    const comp = med.composition || master?.composition || linked.composition || linked.details || '';
 
     const newEntry: MedicineEntry = {
       name: cleanMedName.toUpperCase(),
@@ -784,7 +860,7 @@ export default function HealthPlixMedicineTable({
           duration: defaultDuration,
           start_from: prescriptionDate,
           to_date: calculateEndDate(prescriptionDate, defaultDuration),
-          details: comp,
+          details: "",
           notes: linked.notes || '',
         },
       ],
@@ -795,7 +871,7 @@ export default function HealthPlixMedicineTable({
     setNewMedSearch('');
 
     // Auto-save all related fields linked to this medicine
-    saveCustomMedicineLink(cleanMedName, {
+    if (!templateEditor) saveCustomMedicineLink(cleanMedName, {
       dosage: newEntry.dosage,
       unit: newEntry.unit,
       time: linked.time,
@@ -803,7 +879,7 @@ export default function HealthPlixMedicineTable({
       where: newEntry.where,
       frequency: newEntry.frequency,
       duration: newEntry.duration,
-      details: newEntry.composition,
+      composition: newEntry.composition,
       notes: newEntry.note,
     });
 
@@ -820,7 +896,7 @@ export default function HealthPlixMedicineTable({
     const linked = getLinkedMedicineDefaults(cleanMedName);
     const master = findMasterMedicine(cleanMedName);
     const defaultDuration = linked.duration || master?.duration || '15 days';
-    const comp = master?.composition || linked.details || '';
+    const comp = master?.composition || linked.composition || linked.details || '';
 
     const newEntry: MedicineEntry = {
       name: cleanMedName.toUpperCase(),
@@ -847,7 +923,7 @@ export default function HealthPlixMedicineTable({
           duration: defaultDuration,
           start_from: prescriptionDate,
           to_date: calculateEndDate(prescriptionDate, defaultDuration),
-          details: comp,
+          details: "",
           notes: linked.notes || '',
         },
       ],
@@ -858,7 +934,7 @@ export default function HealthPlixMedicineTable({
     setNewMedSearch('');
 
     // Auto-save all related fields linked to this medicine
-    saveCustomMedicineLink(cleanMedName, {
+    if (!templateEditor) saveCustomMedicineLink(cleanMedName, {
       dosage: newEntry.dosage,
       unit: newEntry.unit,
       time: linked.time,
@@ -866,7 +942,7 @@ export default function HealthPlixMedicineTable({
       where: newEntry.where,
       frequency: newEntry.frequency,
       duration: newEntry.duration,
-      details: newEntry.composition,
+      composition: newEntry.composition,
       notes: newEntry.note,
     });
 
@@ -877,14 +953,14 @@ export default function HealthPlixMedicineTable({
   };
 
   return (
-    <div className="w-full min-w-0 bg-white rounded-xl border border-slate-300/80 shadow-xs min-h-0 flex flex-col justify-between">
+    <div className="w-full min-w-0 bg-white rounded-b-2xl">
       {/* Quick Common Duration Bar for Doctor */}
       {medicines.length > 0 && (
-        <div className="bg-slate-50/80 border-b border-slate-200 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2.5 text-sm">
+        <div className="border-b border-slate-100 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-sm">
           <div className="flex items-center gap-2 flex-wrap">
-            <div className="flex items-center gap-1.5 text-emerald-950 font-bold text-sm">
+            <div className="flex items-center gap-1.5 text-slate-700 font-semibold text-xs">
               <Clock className="w-4 h-4 text-emerald-600 shrink-0" />
-              <span>Common Duration:</span>
+              <span>Quick duration</span>
             </div>
             <div className="flex items-center gap-1 flex-wrap">
               {['3 days', '5 days', '7 days', '10 days', '15 days', '21 days', '1 month'].map((d) => (
@@ -892,7 +968,7 @@ export default function HealthPlixMedicineTable({
                   key={d}
                   type="button"
                   onClick={() => handleApplyCommonDuration(d)}
-                  className="px-3 py-1 bg-white hover:bg-emerald-600 hover:text-white text-emerald-900 border border-emerald-300 hover:border-emerald-600 rounded-md text-xs font-bold transition cursor-pointer shadow-2xs"
+                  className="rounded-md px-2.5 py-1 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-emerald-100 hover:text-emerald-900 transition-colors cursor-pointer"
                   title={`Apply ${d} to all prescribed medicines`}
                 >
                   {d}
@@ -901,7 +977,7 @@ export default function HealthPlixMedicineTable({
             </div>
           </div>
           <div className="flex items-center gap-1.5">
-            <div className="flex items-center border border-emerald-300 rounded-md overflow-hidden bg-white focus-within:border-emerald-600 focus-within:ring-1 focus-within:ring-emerald-500 shadow-2xs">
+            <div className="flex items-center border border-slate-200 rounded-md overflow-hidden bg-white focus-within:border-emerald-600 focus-within:ring-1 focus-within:ring-emerald-500 shadow-2xs">
               <input
                 type="number"
                 min="1"
@@ -932,26 +1008,53 @@ export default function HealthPlixMedicineTable({
               className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-bold rounded-md transition cursor-pointer shadow-2xs flex items-center gap-1"
               title="Apply custom days to all medicines"
             >
-              <span>Apply to All</span>
+              <span>Apply to all</span>
             </button>
           </div>
         </div>
       )}
 
-      <div className={styles.container}>
-        <table className={styles.table} aria-label="Prescribed medicines" role="table"
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && event.target instanceof HTMLInputElement) event.preventDefault();
+      <div className={styles.gridScroll} data-medicine-grid-scroll role="region"
+        aria-label="Medicine grid. Scroll to see more columns" tabIndex={0}>
+        <table className={`${styles.table} ${styles.editable}`} aria-label="Prescribed medicines"
+          title="Tab moves between fields. Alt + arrow keys move between cells."
+          style={{ width: columnsSized ? gridWidth : `max(100%, ${gridWidth}px)` }}
+          onKeyDown={moveMedicineGridFocus}
+          onClick={(event) => {
+            if (event.target instanceof HTMLTableCellElement && event.target.hasAttribute('data-label')) {
+              event.target.querySelector<HTMLElement>(gridEditor)?.focus();
+            }
           }}>
           <colgroup>
-            {['3%', '20%', '7%', '5%', '7%', '8%', '8%', '9%', '7%', '10%', '5%', '6%', '3%', '2%'].map((width, index) => (
-              <col key={index} style={{ width }} />
-            ))}
+            {columnWidths.map((width, index) => <col key={index} style={{ width }} />)}
           </colgroup>
-          <thead role="rowgroup">
+          <thead>
             <tr>
-              {['#', 'Medicine', 'Dosage', 'Unit', 'Time', 'When', 'Where', 'Frequency', 'Duration', 'Start from', 'Details', 'Notes', 'Qty', ''].map((label, index) => (
-                <th key={index} scope="col">{label || <span className="sr-only">Actions</span>}</th>
+              {medicineColumns.map(([label], index) => (
+                <th key={label} scope="col">
+                  {label || <span className="sr-only">Actions</span>}
+                  {index > 0 && index < medicineColumns.length - 1 && (
+                    <div role="separator" aria-label={`Resize ${label} column`} aria-orientation="vertical"
+                      aria-valuemin={Math.min(medicineColumns[index][1], 72)}
+                      aria-valuenow={columnWidths[index]} tabIndex={0} className={styles.resizeHandle}
+                      onPointerDown={(event) => {
+                        if (event.button !== 0) return;
+                        event.currentTarget.setPointerCapture(event.pointerId);
+                        resizeGesture.current = { index, x: event.clientX, widths: displayedColumnWidths(event.currentTarget) };
+                      }}
+                      onPointerMove={(event) => {
+                        const resize = resizeGesture.current;
+                        if (resize?.index === index) resizeColumn(resize.widths, index, event.clientX - resize.x);
+                      }}
+                      onLostPointerCapture={() => { resizeGesture.current = null; }}
+                      onKeyDown={(event) => {
+                        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+                        event.preventDefault();
+                        resizeColumn(displayedColumnWidths(event.currentTarget), index, event.key === 'ArrowRight' ? 12 : -12);
+                      }}
+                    />
+                  )}
+                </th>
               ))}
             </tr>
           </thead>
@@ -968,18 +1071,18 @@ export default function HealthPlixMedicineTable({
                     return (
                       <tr
                         key={`${medIndex}_${schIndex}`}
-                        className={`group hover:bg-slate-50/80 ${isFirstSchedule ? styles.firstRow : styles.additionalRow}`}
+                        className={isFirstSchedule ? undefined : styles.additionalRow}
                       >
                         {/* 1. Medicine Name & Composition with '+' Button in cell */}
                         {isFirstSchedule && <td rowSpan={schedules.length} className={styles.number}>{medIndex + 1}</td>}
                         <td className={styles.medicine}>
                           {isFirstSchedule ? (
-                            <div className="flex items-start justify-between gap-1.5 min-h-[34px]">
+                            <div className="flex items-start justify-between gap-1.5">
                               <div className="min-w-0 flex-1">
-                                <div className="font-bold text-slate-900 text-sm leading-snug uppercase tracking-tight [overflow-wrap:anywhere]" title={med.name}>
+                                <div className="font-semibold text-slate-900 text-sm leading-snug tracking-tight [overflow-wrap:anywhere]" title={med.name}>
                                   {med.name}
                                 </div>
-                                <div className="flex items-center gap-1.5 text-xs text-slate-500 leading-snug mt-0.5">
+                                <div className="flex items-center gap-1.5 text-[11px] text-slate-500 leading-snug mt-0.5">
                                   <button
                                     type="button"
                                     onClick={() => {
@@ -1027,7 +1130,7 @@ export default function HealthPlixMedicineTable({
                                 <button
                                   type="button"
                                   onClick={() => handleAddSchedule(medIndex)}
-                                  className="inline-flex size-6 shrink-0 items-center justify-center rounded-md border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 focus-visible:ring-2 focus-visible:ring-emerald-500 cursor-pointer"
+                                  className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-emerald-800 hover:bg-emerald-50 focus-visible:ring-2 focus-visible:ring-emerald-500 cursor-pointer"
                                   title="Add schedule"
                                   aria-label={`Add schedule for ${med.name}`}
                                 >
@@ -1036,13 +1139,13 @@ export default function HealthPlixMedicineTable({
                               )}
                             </div>
                           ) : (
-                            <div className="flex items-center justify-between gap-1 min-h-[34px] text-xs text-slate-500 italic">
+                            <div className="flex items-center justify-between gap-1 min-h-7 text-xs text-slate-500 italic">
                               <span>↳ Additional Schedule</span>
                               {isLastSchedule && (
                                 <button
                                   type="button"
                                   onClick={() => handleAddSchedule(medIndex)}
-                                  className="inline-flex size-6 shrink-0 items-center justify-center rounded-md border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 focus-visible:ring-2 focus-visible:ring-emerald-500 cursor-pointer"
+                                  className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-emerald-800 hover:bg-emerald-50 focus-visible:ring-2 focus-visible:ring-emerald-500 cursor-pointer"
                                   title="Add schedule"
                                   aria-label={`Add schedule for ${med.name}`}
                                 >
@@ -1054,7 +1157,7 @@ export default function HealthPlixMedicineTable({
                         </td>
 
                         {/* 2. Dosage */}
-                        <td data-label="Dosage" className="border-r border-b border-slate-200 p-0 align-top">
+                        <td data-label="Dosage" className="align-top">
                           <input
                             type="text"
                             aria-label="Dosage"
@@ -1064,7 +1167,7 @@ export default function HealthPlixMedicineTable({
                             }
                             placeholder=""
                             list={`dosage-list-${medIndex}-${schIndex}`}
-                            className="w-full h-full min-h-[34px] px-1.5 py-1.5 bg-transparent text-slate-900 text-xs font-bold focus:bg-emerald-50/50 focus:outline-none transition text-center"
+                            className="w-full text-slate-900 font-semibold"
                           />
                           <datalist id={`dosage-list-${medIndex}-${schIndex}`}>
                             {DOSAGE_OPTIONS.map((opt) => (
@@ -1074,7 +1177,7 @@ export default function HealthPlixMedicineTable({
                         </td>
 
                         {/* 3. Unit */}
-                        <td data-label="Unit" className="border-r border-b border-slate-200 p-0 align-top">
+                        <td data-label="Unit" className="align-top">
                           <input
                             type="text"
                             aria-label="Unit"
@@ -1084,7 +1187,7 @@ export default function HealthPlixMedicineTable({
                             }
                             placeholder=""
                             list={`unit-list-${medIndex}-${schIndex}`}
-                            className="w-full h-full min-h-[34px] px-1.5 py-1.5 bg-transparent text-slate-800 text-xs font-medium focus:bg-emerald-50/50 focus:outline-none transition"
+                            className="w-full h-full min-h-7 px-1.5 py-0.5 bg-transparent text-slate-800 text-xs font-medium focus:bg-emerald-50/50 focus:outline-none transition"
                           />
                           <datalist id={`unit-list-${medIndex}-${schIndex}`}>
                             {UNIT_OPTIONS.map((opt) => (
@@ -1094,7 +1197,7 @@ export default function HealthPlixMedicineTable({
                         </td>
 
                         {/* 4. Time */}
-                        <td data-label="Time" className="border-r border-b border-slate-200 p-0 align-top">
+                        <td data-label="Time" className="align-top">
                           <input
                             type="text"
                             aria-label="Time"
@@ -1104,7 +1207,7 @@ export default function HealthPlixMedicineTable({
                             }
                             placeholder=""
                             list={`time-list-${medIndex}-${schIndex}`}
-                            className="w-full h-full min-h-[34px] px-1.5 py-1.5 bg-transparent text-slate-800 text-xs font-medium focus:bg-emerald-50/50 focus:outline-none transition"
+                            className="w-full h-full min-h-7 px-1.5 py-0.5 bg-transparent text-slate-800 text-xs font-medium focus:bg-emerald-50/50 focus:outline-none transition"
                           />
                           <datalist id={`time-list-${medIndex}-${schIndex}`}>
                             {TIME_OPTIONS.map((opt) => (
@@ -1114,14 +1217,14 @@ export default function HealthPlixMedicineTable({
                         </td>
 
                         {/* 5. When */}
-                        <td data-label="When" className="border-r border-b border-slate-200 p-0 align-top">
+                        <td data-label="When" className="align-top">
                           <select
                             aria-label="When"
                             value={sch.when || ''}
                             onChange={(e) =>
                               handleUpdateSchedule(medIndex, schIndex, 'when', e.target.value)
                             }
-                            className="w-full h-full min-h-[34px] px-1.5 py-1.5 bg-transparent text-slate-800 text-xs font-medium focus:bg-emerald-50/50 focus:outline-none cursor-pointer transition"
+                            className="w-full h-full min-h-7 px-1.5 py-0.5 bg-transparent text-slate-800 text-xs font-medium focus:bg-emerald-50/50 focus:outline-none cursor-pointer transition"
                           >
                             <option value="">—</option>
                             {WHEN_OPTIONS.map((opt) => (
@@ -1133,7 +1236,7 @@ export default function HealthPlixMedicineTable({
                         </td>
 
                         {/* 6. Where */}
-                        <td data-label="Where" className="border-r border-b border-slate-200 p-0 align-top">
+                        <td data-label="Where" className="align-top">
                           <input
                             type="text"
                             aria-label="Where"
@@ -1141,9 +1244,9 @@ export default function HealthPlixMedicineTable({
                             onChange={(e) =>
                               handleUpdateSchedule(medIndex, schIndex, 'where', e.target.value)
                             }
-                            placeholder="Area (e.g. face)"
+                            placeholder=""
                             list={`where-list-${medIndex}-${schIndex}`}
-                            className="w-full h-full min-h-[34px] px-1.5 py-1.5 bg-transparent text-slate-800 text-xs font-medium focus:bg-emerald-50/50 focus:outline-none transition placeholder:text-slate-300 placeholder:text-xs"
+                            className="w-full h-full min-h-7 px-1.5 py-0.5 bg-transparent text-slate-800 text-xs font-medium focus:bg-emerald-50/50 focus:outline-none transition placeholder:text-slate-300 placeholder:text-xs"
                           />
                           <datalist id={`where-list-${medIndex}-${schIndex}`}>
                             {WHERE_OPTIONS.map((opt) => (
@@ -1153,14 +1256,14 @@ export default function HealthPlixMedicineTable({
                         </td>
 
                         {/* 7. Frequency */}
-                        <td data-label="Frequency" className="border-r border-b border-slate-200 p-0 align-top">
+                        <td data-label="Frequency" className="align-top">
                           <select
                             aria-label="Frequency"
                             value={sch.frequency || ''}
                             onChange={(e) =>
                               handleUpdateSchedule(medIndex, schIndex, 'frequency', e.target.value)
                             }
-                            className="w-full h-full min-h-[34px] px-1.5 py-1.5 bg-transparent text-slate-800 text-xs font-medium focus:bg-emerald-50/50 focus:outline-none cursor-pointer transition"
+                            className="w-full h-full min-h-7 px-1.5 py-0.5 bg-transparent text-slate-800 text-xs font-medium focus:bg-emerald-50/50 focus:outline-none cursor-pointer transition"
                           >
                             <option value="">—</option>
                             {FREQUENCY_OPTIONS.map((opt) => (
@@ -1172,8 +1275,8 @@ export default function HealthPlixMedicineTable({
                         </td>
 
                         {/* 8. Duration */}
-                        <td data-label="Duration" className="border-r border-b border-slate-200 p-0 align-top relative">
-                          <div className="relative flex items-center h-full min-h-[34px]">
+                        <td data-label="Duration" className="align-top relative">
+                          <div className="relative flex items-center h-full min-h-7">
                             <input
                               type="text"
                               aria-label="Duration"
@@ -1183,7 +1286,7 @@ export default function HealthPlixMedicineTable({
                               }
                               placeholder=""
                               list={`duration-list-${medIndex}-${schIndex}`}
-                              className="w-full h-full min-h-[34px] px-1.5 py-1.5 bg-transparent text-slate-800 text-xs font-semibold focus:bg-emerald-50/50 focus:outline-none transition"
+                              className="w-full h-full min-h-7 px-1.5 py-0.5 bg-transparent text-slate-800 text-xs font-semibold focus:bg-emerald-50/50 focus:outline-none transition"
                             />
                           </div>
                           <datalist id={`duration-list-${medIndex}-${schIndex}`}>
@@ -1194,7 +1297,7 @@ export default function HealthPlixMedicineTable({
                         </td>
 
                         {/* 9. Start From & To Date (Uniform DD/MM/YYYY) */}
-                        <td data-label="Start from" className="border-r border-b border-slate-200 p-1 align-top">
+                        <td data-label="Start from" className="align-top">
                           <div className="flex flex-col justify-center text-xs leading-normal py-0.5">
                             <div className="min-w-0">
                               <input
@@ -1204,12 +1307,12 @@ export default function HealthPlixMedicineTable({
                                   handleUpdateSchedule(medIndex, schIndex, 'start_from', e.target.value)
                                 }
                                 aria-label="Start date"
-                                className="w-full min-w-0 bg-transparent text-xs font-semibold text-slate-900 outline-none cursor-pointer focus:bg-white rounded border border-transparent hover:border-slate-300"
+                                className="w-full cursor-pointer tabular-nums"
                               />
                             </div>
                             <div className="flex flex-wrap items-center gap-x-1">
-                              <span className="text-slate-400 font-bold text-xs">To:</span>
-                              <span className="text-slate-900 font-bold text-xs px-1">
+                              <span className="text-slate-500 text-[11px]">To:</span>
+                              <span className="text-slate-700 text-[11px] tabular-nums">
                                 {formatToDisplayDate(sch.to_date || calculateEndDate(sch.start_from || prescriptionDate, sch.duration)) || '—'}
                               </span>
                             </div>
@@ -1217,37 +1320,28 @@ export default function HealthPlixMedicineTable({
                         </td>
 
                         {/* 10. Details */}
-                        <td data-label="Details" className="border-r border-b border-slate-200 p-0 align-top">
+                        <td data-label="Details" className="align-top">
                           <input
                             type="text"
                             aria-label="Details"
-                            value={sch.details || ''}
+                            value={sch.details?.trim().toLowerCase() === med.composition?.trim().toLowerCase() ? '' : sch.details || ''}
                             onChange={(e) =>
                               handleUpdateSchedule(medIndex, schIndex, 'details', e.target.value)
                             }
                             placeholder=""
-                            className="w-full h-full min-h-[34px] px-2 py-1.5 bg-transparent text-slate-800 text-xs font-medium focus:bg-emerald-50/50 focus:outline-none transition"
+                            className="w-full h-full min-h-7 px-2 py-0.5 bg-transparent text-slate-800 text-xs font-medium focus:bg-emerald-50/50 focus:outline-none transition"
                           />
                         </td>
 
                         {/* 11. Notes */}
-                        <td data-label="Notes" className="border-r border-b border-slate-200 p-0 align-top">
+                        <td data-label="Notes" className="align-top">
                           <PrescriptionNoteInput
-                            type="text"
-                            aria-label="Notes"
                             value={sch.notes || ''}
+                            presets={NOTE_PRESETS}
                             onValueChange={(text) =>
                               handleUpdateSchedule(medIndex, schIndex, 'notes', text)
                             }
-                            placeholder=""
-                            list={`notes-list-${medIndex}-${schIndex}`}
-                            className="w-full h-full min-h-[34px] px-2.5 py-1.5 bg-transparent text-slate-800 text-xs font-medium focus:bg-emerald-50/50 focus:outline-none transition"
                           />
-                          <datalist id={`notes-list-${medIndex}-${schIndex}`}>
-                            {NOTE_PRESETS.map((note) => (
-                              <option key={note} value={note} />
-                            ))}
-                          </datalist>
                         </td>
 
                         {/* 12. Qty */}
@@ -1276,7 +1370,7 @@ export default function HealthPlixMedicineTable({
                                 onChange(updated);
                               }}
                               placeholder="—"
-                              className="w-full h-full min-h-[34px] px-1 py-1.5 bg-transparent text-slate-900 text-xs font-bold text-center focus:bg-emerald-50/50 focus:outline-none transition"
+                              className="w-full text-slate-900 font-semibold"
                               aria-label="Quantity"
                               title="Prescribed Quantity (auto-calculated from dosage & duration, or manual)"
                             />
@@ -1301,9 +1395,9 @@ export default function HealthPlixMedicineTable({
               );
             })}
 
-            <tr className={styles.addRow}>
+            <tr className={styles.addRow} data-add-medicine>
               <td className={styles.number}>{medicines.length + 1}</td>
-              <td colSpan={13} className={styles.addCell}>
+              <td colSpan={5} className={styles.addCell}>
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="min-w-0 flex-[1_1_14rem] sm:max-w-sm">
                     <MedicineSearchInput
@@ -1312,7 +1406,8 @@ export default function HealthPlixMedicineTable({
                       onChangeName={setNewMedSearch}
                       onSelectMedicine={handleSelectNewMedicine}
                       options={medicineOptions}
-                      placeholder="Add Medicine"
+                      placeholder="Add medicine by name, generic or code"
+                      inlineGrid
                       index={medicines.length}
                       onAddCustom={handleAddNewCustomMedicine}
                       autoFocus={focusNextMedicine.current}
@@ -1330,13 +1425,22 @@ export default function HealthPlixMedicineTable({
                   {medSaveStatus === 'saved' && <span role="status" className="text-xs font-semibold text-emerald-700">Added</span>}
                 </div>
               </td>
+              {medicineColumns.slice(6).map(([name]) => <td key={name} />)}
             </tr>
           </tbody>
         </table>
       </div>
 
+      {hasEditedNotes && medicines.length > 0 && noteDraftStatus && (
+        <p role="status" className={`border-t border-slate-100 px-4 py-1.5 text-xs ${noteDraftStatus === 'failed' ? 'text-red-700' : 'text-slate-600'}`}>
+          {noteDraftStatus === 'saved' ? 'Medicine notes saved to local draft' :
+            noteDraftStatus === 'failed' ? 'Could not save the local draft' : 'Saving medicine notes to local draft…'}
+        </p>
+      )}
+
       {/* Template & Action Controls (HealthPlix Style Footer) */}
-      <div className="py-2 px-4 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3 text-xs font-medium text-slate-600">
+      {!templateEditor && (
+      <div className="py-2.5 px-4 rounded-b-2xl bg-white border-t border-slate-100 flex flex-wrap items-center justify-between gap-3 text-xs font-medium text-slate-600">
         <div className="flex flex-wrap items-center gap-2">
           <SectionTemplatePicker
             sectionKey="medicines"
@@ -1368,10 +1472,10 @@ export default function HealthPlixMedicineTable({
               }
             }}
             title="Restore Previous Prescription Medicines"
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 hover:text-emerald-700 hover:bg-emerald-50 transition cursor-pointer font-bold shadow-2xs"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-slate-700 hover:bg-slate-100 transition cursor-pointer font-medium"
           >
             <Undo2 className="w-3.5 h-3.5 text-emerald-600" />
-            <span>Load Prev (Undo)</span>
+            <span>Restore previous</span>
           </button>
 
           <button
@@ -1381,7 +1485,7 @@ export default function HealthPlixMedicineTable({
               setIsMedicalModalOpen(true);
             }}
             title="Load Medical Template (Drug Regimen)"
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:text-emerald-700 hover:bg-emerald-50 transition cursor-pointer font-bold shadow-2xs"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-slate-700 hover:bg-slate-100 transition cursor-pointer font-medium"
           >
             <FolderOpen className="w-3.5 h-3.5 text-emerald-600" />
             <span>Load template</span>
@@ -1401,10 +1505,10 @@ export default function HealthPlixMedicineTable({
               setIsSaveMedicalModalOpen(true);
             }}
             title="Save Current Medicines as Medical Template"
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-purple-50 border border-purple-200 text-purple-700 hover:bg-purple-100 transition cursor-pointer font-bold shadow-2xs"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-emerald-800 hover:bg-emerald-50 transition cursor-pointer font-medium"
           >
-            <BookmarkPlus className="w-3.5 h-3.5 text-purple-600" />
-            <span>Save Medicines as Template</span>
+            <BookmarkPlus className="w-3.5 h-3.5 text-emerald-700" />
+            <span>Save as template</span>
           </button>
 
           <button
@@ -1422,6 +1526,7 @@ export default function HealthPlixMedicineTable({
           </button>
         </div>
       </div>
+      )}
 
       {/* 1. Medical Template Picker Modal */}
       {isMedicalModalOpen && (

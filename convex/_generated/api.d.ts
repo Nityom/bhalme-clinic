@@ -8,6 +8,7 @@
  * @module
  */
 
+import type * as appointmentCounts from "../appointmentCounts.js";
 import type * as appointments from "../appointments.js";
 import type * as auth from "../auth.js";
 import type * as bills from "../bills.js";
@@ -26,7 +27,9 @@ import type * as ipd from "../ipd.js";
 import type * as material_transactions from "../material_transactions.js";
 import type * as medicines from "../medicines.js";
 import type * as opd_queue from "../opd_queue.js";
+import type * as patient_management from "../patient_management.js";
 import type * as patients from "../patients.js";
+import type * as paymentValidation from "../paymentValidation.js";
 import type * as payment_transactions from "../payment_transactions.js";
 import type * as prescriptionAssets from "../prescriptionAssets.js";
 import type * as prescriptionFieldValidators from "../prescriptionFieldValidators.js";
@@ -43,6 +46,7 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  appointmentCounts: typeof appointmentCounts;
   appointments: typeof appointments;
   auth: typeof auth;
   bills: typeof bills;
@@ -61,7 +65,9 @@ declare const fullApi: ApiFromModules<{
   material_transactions: typeof material_transactions;
   medicines: typeof medicines;
   opd_queue: typeof opd_queue;
+  patient_management: typeof patient_management;
   patients: typeof patients;
+  paymentValidation: typeof paymentValidation;
   payment_transactions: typeof payment_transactions;
   prescriptionAssets: typeof prescriptionAssets;
   prescriptionFieldValidators: typeof prescriptionFieldValidators;

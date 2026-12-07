@@ -17,34 +17,33 @@ import {
 import { ConvexHttpClient } from "convex/browser";
 import { api } from "@/convex/_generated/api";
 import { useIsAdmin } from '@/hooks/use-is-admin';
+import { useDoctors } from '@/hooks/useDoctors';
 import { hospitalConfig } from '@/config/hospital';
 import { getDoctorBadgeStyle } from '@/lib/doctorColors';
 
 const convex = new ConvexHttpClient(process.env.NEXT_PUBLIC_CONVEX_URL!);
 
-function resolveDoctorName(rawDoctor?: string, notes?: string): string {
-  let candidate = (rawDoctor || '').trim();
-  if (!candidate && typeof notes === 'string') {
-    const match = notes.match(/Doctor:\s*([^•|\n]+)/i);
-    if (match) candidate = match[1].trim();
+function normalizeDoctorName(name: string) {
+  return name.trim().toLowerCase().replace(/^dr\.?\s+/, '').replace(/\s+/g, ' ');
+}
+
+function resolveDoctorName(doctorNames: string[], rawDoctor?: string, notes?: string): string {
+  const candidate = rawDoctor?.trim() || notes?.match(/Doctor:\s*([^•|\n]+)/i)?.[1].trim();
+  if (candidate) {
+    const normalized = normalizeDoctorName(candidate);
+    const exactMatch = doctorNames.find((name) => normalizeDoctorName(name) === normalized);
+    if (exactMatch) return exactMatch;
+
+    // Legacy bills can store only the doctor's first name.
+    const matches = doctorNames.filter((name) => normalizeDoctorName(name).split(' ')[0] === normalized);
+    return matches.length === 1 ? matches[0] : candidate;
   }
-  const lower = candidate.toLowerCase();
-  const matched = hospitalConfig.doctors.find(
-    (d) =>
-      lower === d.name.toLowerCase() ||
-      (lower && d.name.toLowerCase().includes(lower)) ||
-      (lower && lower.includes(d.name.toLowerCase().replace(/^dr\.?\s*/i, '').split(' ')[0]))
+
+  const noteLower = notes?.toLowerCase() ?? '';
+  const matches = hospitalConfig.doctors.filter((doctor) =>
+    noteLower.includes(normalizeDoctorName(doctor.name).split(' ')[0])
   );
-  if (matched) return matched.name;
-  if (candidate) return candidate;
-  if (typeof notes === 'string') {
-    const noteLower = notes.toLowerCase();
-    const noteMatched = hospitalConfig.doctors.find((d) =>
-      noteLower.includes(d.name.toLowerCase().replace(/^dr\.?\s*/i, '').split(' ')[0])
-    );
-    if (noteMatched) return noteMatched.name;
-  }
-  return 'Unassigned';
+  return matches.length === 1 ? matches[0].name : 'Unassigned';
 }
 
 interface PatientSalesReport {
@@ -93,6 +92,8 @@ function getDateRangeForPeriod(period: 'daily' | 'weekly' | 'monthly' | 'yearly'
 export default function SalesReportPage() {
   const router = useRouter();
   const { isAdmin, loading: isAdminLoading } = useIsAdmin();
+  const { doctors, isLoading: doctorsLoading } = useDoctors({ includeInactive: true });
+  const doctorNames = useMemo(() => [...new Set(doctors.map((doctor) => doctor.name))], [doctors]);
 
   // Patient Sales States (OPD & IPD only)
   const [reportType, setReportType] = useState<ReportPeriod>('monthly');
@@ -182,7 +183,7 @@ export default function SalesReportPage() {
 
         const dept: 'OPD' | 'IPD' = isIpdBill ? 'IPD' : 'OPD';
         const uhid = (bill.reference_number || bill.patient_id || 'UNKNOWN').replace(/^CH/i, 'GNH');
-        const docName = resolveDoctorName(bill.doctor_name, bill.notes);
+        const docName = resolveDoctorName(doctorNames, bill.doctor_name, bill.notes);
         const key = `${dept}_${uhid}_${docName}`;
 
         if (!grouped[key]) {
@@ -225,7 +226,7 @@ export default function SalesReportPage() {
                 }
 
                 const uhid = (adm.uhid || adm.id).replace(/^CH/i, 'GNH');
-                const docName = resolveDoctorName(adm.consultantDoctor);
+                const docName = resolveDoctorName(doctorNames, adm.consultantDoctor);
                 const ipdKey = `IPD_${uhid}_${docName}`;
 
                 // 1. If discharged with final settlement
@@ -312,13 +313,13 @@ export default function SalesReportPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [startDate, endDate]);
+  }, [startDate, endDate, doctorNames]);
 
   useEffect(() => {
-    if (startDate && endDate) {
+    if (!doctorsLoading && startDate && endDate) {
       fetchSalesReport();
     }
-  }, [startDate, endDate, fetchSalesReport]);
+  }, [doctorsLoading, startDate, endDate, fetchSalesReport]);
 
   // Filter by selected doctor first for department & summary breakdowns
   const doctorScopedSales = useMemo(() => {
@@ -343,11 +344,10 @@ export default function SalesReportPage() {
     const baseList = (Array.isArray(salesData) ? salesData : []).filter(
       (p) => departmentFilter === 'ALL' || p.department === departmentFilter
     );
-    const knownDoctors = hospitalConfig.doctors.map((d) => d.name);
-    const extraDoctors = Array.from(
-      new Set(baseList.map((p) => p.doctor_name).filter((n) => n && !knownDoctors.includes(n)))
-    );
-    const allDocNames = [...knownDoctors, ...extraDoctors];
+    const allDocNames = [...new Set([
+      ...doctorNames,
+      ...baseList.map((row) => row.doctor_name).filter(Boolean),
+    ])];
 
     return allDocNames.map((docName) => {
       const rows = baseList.filter((p) => p.doctor_name === docName);
@@ -360,7 +360,7 @@ export default function SalesReportPage() {
         balance: rows.reduce((s, r) => s + Number(r.balance_amount || 0), 0),
       };
     });
-  }, [salesData, departmentFilter]);
+  }, [salesData, departmentFilter, doctorNames]);
 
   const opdStats = useMemo(() => {
     return opdSalesList.reduce(

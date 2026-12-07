@@ -1,12 +1,13 @@
 import type { usePrescriptionTransliteration } from './usePrescriptionTransliteration';
 
 export default function PrescriptionTypingSuggestions({
-  language, word, highlighted, dismiss, accept, align = 'stretch',
-}: ReturnType<typeof usePrescriptionTransliteration> & { align?: 'stretch' | 'right' }) {
+  language, word, highlighted, dismiss, accept, align = 'stretch', inline = false,
+}: ReturnType<typeof usePrescriptionTransliteration> & { align?: 'stretch' | 'right'; inline?: boolean }) {
   if (!word) return null;
 
   return (
-    <div className={`absolute right-0 top-full z-50 mt-1 flex flex-wrap items-center gap-1 rounded-lg border border-slate-200 bg-white p-1.5 text-xs shadow-lg ${align === 'right' ? 'w-64 max-w-[calc(100vw-3rem)]' : 'left-0'}`}>
+    <div className={`flex flex-wrap items-center gap-1 bg-white p-1.5 text-xs ${inline ? '' :
+      `absolute right-0 top-full z-50 mt-1 rounded-lg border border-slate-200 shadow-lg ${align === 'right' ? 'w-64 max-w-[calc(100vw-3rem)]' : 'left-0'}`}`}>
       <div className="flex flex-wrap gap-1" aria-label="Transliteration suggestions">
         {word.candidates.map((candidate, index) => (
           <button

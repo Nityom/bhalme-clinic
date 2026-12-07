@@ -89,6 +89,7 @@ const PrintableBill: React.FC<PrintableBillProps> = ({
 }) => {
   const [includeSigState, setIncludeSigState] = useState<boolean>(includeSignature);
   const [pageSize, setPageSize] = useState<'A6' | 'A7' | 'A4'>(isIpdBill ? 'A4' : defaultPageSize);
+  const [a6Orientation, setA6Orientation] = useState<'portrait' | 'landscape'>('portrait');
   const [autoClose, setAutoClose] = useState<boolean>(!isIpdBill);
 
   const displayBillDate = formatDate(billDate || new Date());
@@ -102,6 +103,10 @@ const PrintableBill: React.FC<PrintableBillProps> = ({
       if (savedSize && ['A6', 'A7', 'A4'].includes(savedSize)) {
         setPageSize(savedSize);
       }
+      const savedOrientation = localStorage.getItem('bhalme_bill_a6_orientation');
+      if (savedOrientation === 'portrait' || savedOrientation === 'landscape') {
+        setA6Orientation(savedOrientation);
+      }
     }
   }, [isIpdBill]);
 
@@ -109,6 +114,13 @@ const PrintableBill: React.FC<PrintableBillProps> = ({
     setPageSize(size);
     if (typeof window !== 'undefined' && !isIpdBill) {
       localStorage.setItem('bhalme_bill_paper_size', size);
+    }
+  };
+
+  const handleSelectA6Orientation = (orientation: 'portrait' | 'landscape') => {
+    setA6Orientation(orientation);
+    if (typeof window !== 'undefined' && !isIpdBill) {
+      localStorage.setItem('bhalme_bill_a6_orientation', orientation);
     }
   };
 
@@ -256,25 +268,63 @@ const PrintableBill: React.FC<PrintableBillProps> = ({
     }
 
     if (pageSize === 'A6') {
+      const landscape = a6Orientation === 'landscape';
       return `
         @media print {
           @page {
-            size: 105mm 148mm portrait;
+            size: ${landscape ? '148mm 105mm' : '105mm 148mm'};
             margin: 3mm 4mm 3mm 4mm;
           }
           .printable-page {
             width: 100% !important;
-            max-width: 105mm !important;
-            min-height: 141mm !important;
+            max-width: ${landscape ? '148mm' : '105mm'} !important;
+            min-height: ${landscape ? '98mm' : '141mm'} !important;
             padding: 3mm 4mm !important;
             font-size: 9.5px !important;
             line-height: 1.25 !important;
           }
+          ${landscape ? `
+          .printable-page.a6-landscape {
+            padding: 2mm 3mm !important;
+            line-height: 1.1 !important;
+          }
+          .a6-landscape .a6-header {
+            padding-bottom: 1mm !important;
+            margin-bottom: 1mm !important;
+          }
+          .a6-landscape .a6-header img {
+            height: 6mm !important;
+          }
+          .a6-landscape .a6-patient-info {
+            padding: 1mm !important;
+            margin-bottom: 1mm !important;
+          }
+          .a6-landscape .a6-items {
+            margin-bottom: 1mm !important;
+          }
+          .a6-landscape .a6-items th,
+          .a6-landscape .a6-items td {
+            padding-top: 0.5mm !important;
+            padding-bottom: 0.5mm !important;
+          }
+          .a6-landscape .a6-totals {
+            padding-top: 0.5mm !important;
+          }
+          .a6-landscape .a6-signature {
+            margin-top: 1mm !important;
+            padding-top: 0.5mm !important;
+          }
+          .a6-landscape .a6-signature img {
+            height: 6mm !important;
+            max-height: 6mm !important;
+          }
+          ` : ''}
         }
         @media screen {
           .printable-page {
-            max-width: 105mm;
-            min-height: 148mm;
+            width: ${landscape ? '148mm' : '105mm'};
+            max-width: ${landscape ? '148mm' : '105mm'};
+            min-height: ${landscape ? '105mm' : '148mm'};
             padding: 4mm 5mm;
             font-size: 10px;
           }
@@ -332,7 +382,7 @@ const PrintableBill: React.FC<PrintableBillProps> = ({
               }`}
             >
               <span>📄</span>
-              <span>A6 (105×148mm)</span>
+              <span>{a6Orientation === 'landscape' ? 'A6 (148×105mm)' : 'A6 (105×148mm)'}</span>
               {pageSize === 'A6' && <span className="text-[10px] bg-emerald-800/60 px-1 rounded">Selected</span>}
             </button>
             <button
@@ -361,6 +411,27 @@ const PrintableBill: React.FC<PrintableBillProps> = ({
               <span>A4 (Full Sheet)</span>
               {pageSize === 'A4' && <span className="text-[10px] bg-emerald-800/60 px-1 rounded">Selected</span>}
             </button>
+          </div>
+        )}
+
+        {!isIpdBill && pageSize === 'A6' && (
+          <div className="flex items-center gap-1 bg-slate-800 p-1 rounded-xl border border-slate-700">
+            <span className="text-[10px] font-extrabold text-slate-400 px-2 uppercase tracking-wider">Orientation:</span>
+            {(['portrait', 'landscape'] as const).map((orientation) => (
+              <button
+                key={orientation}
+                type="button"
+                onClick={() => handleSelectA6Orientation(orientation)}
+                aria-pressed={a6Orientation === orientation}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                  a6Orientation === orientation
+                    ? 'bg-emerald-600 text-white shadow'
+                    : 'text-slate-300 hover:text-white hover:bg-slate-700'
+                }`}
+              >
+                {orientation === 'portrait' ? 'Portrait' : 'Landscape'}
+              </button>
+            ))}
           </div>
         )}
 
@@ -500,6 +571,7 @@ const PrintableBill: React.FC<PrintableBillProps> = ({
             <span>Received:</span>
             <span>{formatCurrency(amountPaid)}</span>
           </div>
+          <div className="flex justify-between text-gray-700"><span>Payment mode:</span><span>{paymentTransactions.length ? Array.from(new Set(paymentTransactions.map(t => t.payment_method || 'Not recorded'))).join(', ') : 'Not recorded'}</span></div>
           <div className="flex justify-between font-bold border-t border-gray-800 pt-0.5 text-[8px]">
             <span>Balance:</span>
             <span className={balance > 0 ? 'text-red-600' : 'text-emerald-700'}>{formatCurrency(balance)}</span>
@@ -533,10 +605,10 @@ const PrintableBill: React.FC<PrintableBillProps> = ({
   // A6 Receipt Layout (105mm x 148mm) - RECOMMENDED
   // -------------------------------------------------------------
   const renderA6Bill = () => (
-    <div className="printable-page bg-white">
+    <div className={`printable-page bg-white ${a6Orientation === 'landscape' ? 'a6-landscape' : ''}`}>
       <div>
         {/* Header */}
-        <div className="pb-2 mb-2 border-b border-gray-400">
+        <div className="a6-header pb-2 mb-2 border-b border-gray-400">
           <div className="flex justify-between items-center text-[8px] text-gray-500 mb-1">
             <span className="font-bold tracking-wider text-gray-700 uppercase">BILL OF SUPPLY</span>
             <span className="border border-gray-300 px-1.5 py-0.2 rounded font-medium">ORIGINAL FOR RECIPIENT</span>
@@ -565,7 +637,7 @@ const PrintableBill: React.FC<PrintableBillProps> = ({
         </div>
 
         {/* Invoice & Patient Info Box */}
-        <div className="border border-gray-300 rounded-lg p-2 mb-2 text-[9.5px] bg-gray-50/40">
+        <div className="a6-patient-info border border-gray-300 rounded-lg p-2 mb-2 text-[9.5px] bg-gray-50/40">
           <div className="flex justify-between items-center font-bold pb-1 border-b border-gray-200 text-gray-900">
             <span>Invoice No: <span className="font-mono">{formattedBillNumber}</span></span>
             <span>Date: {displayBillDate}</span>
@@ -592,7 +664,7 @@ const PrintableBill: React.FC<PrintableBillProps> = ({
         </div>
 
         {/* Items Table */}
-        <table className="w-full border-collapse mb-2 text-[9px]">
+        <table className="a6-items w-full border-collapse mb-2 text-[9px]">
           <thead>
             <tr className="border-t-2 border-b-2 border-gray-800 bg-gray-100 font-bold text-gray-800">
               <th className="text-left py-1 px-1.5">ITEMS / SERVICES</th>
@@ -627,7 +699,7 @@ const PrintableBill: React.FC<PrintableBillProps> = ({
         </table>
 
         {/* Totals & Signature */}
-        <div className="flex justify-between items-start gap-2 pt-1 border-t border-gray-800">
+        <div className="a6-totals flex justify-between items-start gap-2 pt-1 border-t border-gray-800">
           {/* Left: Words & Terms */}
           <div className="w-1/2 text-[8px] space-y-1">
             <div className="bg-gray-50 p-1.5 rounded border border-gray-200 leading-tight">
@@ -659,13 +731,13 @@ const PrintableBill: React.FC<PrintableBillProps> = ({
             {paymentTransactions.length > 0 ? (
               paymentTransactions.map((txn, i) => (
                 <div key={i} className="flex justify-between text-[8px] text-gray-600">
-                  <span>Paid ({txn.payment_method || 'Cash'}):</span>
+                  <span>Payment mode: {txn.payment_method || 'Not recorded'}</span>
                   <span>{formatCurrency(txn.amount)}</span>
                 </div>
               ))
             ) : (
               <div className="flex justify-between text-gray-700">
-                <span>Received Amount:</span>
+                <span>Received Amount (mode not recorded):</span>
                 <span>{formatCurrency(amountPaid)}</span>
               </div>
             )}
@@ -678,7 +750,7 @@ const PrintableBill: React.FC<PrintableBillProps> = ({
         </div>
 
         {/* Signature */}
-        <div className="mt-3 pt-1 flex justify-end">
+        <div className="a6-signature mt-3 pt-1 flex justify-end">
           <div className="text-center min-w-[120px]">
             {includeSigState && (
               <div className="mb-0.5 h-8 flex items-center justify-center">
@@ -698,10 +770,12 @@ const PrintableBill: React.FC<PrintableBillProps> = ({
       </div>
 
       {/* Footer */}
-      <div className="mt-auto pt-1.5 border-t border-gray-200 text-[7.5px] text-gray-500 flex justify-between items-center">
-        <span>Valid computer generated receipt</span>
-        <span className="font-medium">Powered by Svaasth HMS</span>
-      </div>
+      {a6Orientation === 'portrait' && (
+        <div className="a6-footer mt-auto pt-1.5 border-t border-gray-200 text-[7.5px] text-gray-500 flex justify-between items-center">
+          <span>Valid computer generated receipt</span>
+          <span className="font-medium">Powered by Svaasth HMS</span>
+        </div>
+      )}
     </div>
   );
 
@@ -864,7 +938,7 @@ const PrintableBill: React.FC<PrintableBillProps> = ({
                         return `${dd}-${mm}-${yyyy}`;
                       })()}
                       <span className="font-bold text-black ml-1.5 uppercase bg-white px-1 rounded border border-gray-300 text-[10px]">
-                        {txn.payment_method || 'Cash'}
+                        {txn.payment_method || 'Not recorded'}
                       </span>
                       {txn.notes && <span className="text-[10px] text-gray-500 ml-1">({txn.notes})</span>}
                     </span>
@@ -874,7 +948,7 @@ const PrintableBill: React.FC<PrintableBillProps> = ({
               </div>
             ) : (
               <div className="flex justify-between text-xs text-gray-700">
-                <span>Received Amount</span>
+                <span>Received Amount (mode not recorded)</span>
                 <span>{formatCurrency(amountPaid)}</span>
               </div>
             )}
@@ -1118,6 +1192,7 @@ const PrintableBill: React.FC<PrintableBillProps> = ({
           </table>
 
           {/* Advance & Payment Receipts Table */}
+          {paymentTransactions.length === 0 && <div className="my-2 text-xs">Mode of payment: Not recorded</div>}
           {paymentTransactions && paymentTransactions.length > 0 && (
             <div className="my-2.5 border border-black text-xs">
               <div className="bg-gray-100 px-2 py-1 border-b border-black font-bold text-[11px] uppercase tracking-wider text-black flex justify-between items-center">
@@ -1169,7 +1244,7 @@ const PrintableBill: React.FC<PrintableBillProps> = ({
                           {displayDate}
                         </td>
                         <td className="py-1 px-2 text-center font-bold text-black uppercase border-r border-black">
-                          {txn.payment_method || "Cash"}
+                          {txn.payment_method || "Not recorded"}
                         </td>
                         <td className="py-1 px-2 text-right font-mono font-bold text-black">
                           {Number(txn.amount).toFixed(2)}
@@ -1225,7 +1300,7 @@ const PrintableBill: React.FC<PrintableBillProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-slate-100 py-2 sm:py-4 px-2 sm:px-4 text-gray-900">
+    <div className="printable-bill-root min-h-screen bg-slate-100 py-2 sm:py-4 px-2 sm:px-4 text-gray-900">
       <style>{`
         ${getPageStyles()}
 
@@ -1240,6 +1315,11 @@ const PrintableBill: React.FC<PrintableBillProps> = ({
 
           .no-print {
             display: none !important;
+          }
+
+          .printable-bill-root {
+            min-height: 0 !important;
+            padding: 0 !important;
           }
 
           .printable-page {

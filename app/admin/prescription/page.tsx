@@ -16,7 +16,7 @@ import {
   PrescriptionDraftModal,
 } from '@/components/prescription';
 import { Mail, X } from 'lucide-react';
-import { PrescriptionTypingLanguagePicker, PrescriptionTypingLanguageProvider } from '@/components/prescription/PrescriptionTypingLanguage';
+import { PrescriptionTypingLanguageProvider } from '@/components/prescription/PrescriptionTypingLanguage';
 
 export default function PrescriptionPage() {
   const form = usePrescriptionForm();
@@ -32,8 +32,8 @@ export default function PrescriptionPage() {
     <div className="min-h-screen bg-slate-50/70 p-3 sm:p-5 lg:p-6 space-y-5">
       {/* Toast Notification */}
       {form.templateToastMessage && (
-        <div className="fixed top-5 right-5 z-50 bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-2xl flex items-center gap-2 text-xs font-semibold animate-fade-in border border-slate-700">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+        <div role={form.templateToastMessage.startsWith('Failed') ? 'alert' : 'status'} className={`fixed top-5 right-5 z-[100] max-w-md rounded-xl border px-4 py-3 text-sm font-semibold shadow-2xl flex items-center gap-2 ${form.templateToastMessage.startsWith('Failed') ? 'border-red-300 bg-red-50 text-red-900' : 'border-emerald-200 bg-white text-emerald-900'}`}>
+          {!form.templateToastMessage.startsWith('Failed') && <CheckCircle2 className="w-4 h-4 text-emerald-600" />}
           <span>{form.templateToastMessage}</span>
         </div>
       )}
@@ -145,50 +145,49 @@ export default function PrescriptionPage() {
               </button>
             </div>
           )}
-          <form onSubmit={form.handleSubmit} className="space-y-5">
-          {/* 1. Patient Info Banner with Visit Controls & Doctor Selection */}
-          <PrescriptionPatientBanner
-            formData={form.formData}
-            handleChange={form.handleChange}
-            handlePhoneNumberChange={form.handlePhoneNumberChange}
-            selectedDoctorName={form.selectedDoctorName}
-            handleDoctorSelect={form.handleDoctorSelect}
-            availableDoctors={form.availableDoctors}
-            activeTab={form.activeTab}
-            setActiveTab={form.handleTabChange}
-            isNewPatient={form.isNewPatient}
-            setRepeatPatient={form.setRepeatPatient}
-            consultationCharge={form.consultationCharge}
-            onOpenLoadTemplate={() => {
-              form.refreshTemplates();
-              form.setIsLoadTemplateModalOpen(true);
-            }}
-            onOpenSaveTemplate={() => {
-              const diag =
-                form.formData.de ||
-                (form.diagnosesList && form.diagnosesList.length > 0
-                  ? form.diagnosesList.map((d: any) => d.diagnosis).filter(Boolean).join(', ')
-                  : '');
-              form.setTemplateNameInput(diag ? `${diag} Protocol` : '');
-              form.setIsSaveTemplateModalOpen(true);
-            }}
-            onOpenEmailModal={form.handleOpenEmailModal}
-            onOpenDraftModal={() => form.setIsDraftModalOpen(true)}
-            hasDraft={!!form.currentDraft}
-            showDraftBanner={form.showDraftBanner}
-            currentDraft={form.currentDraft}
-            onRestoreDraft={form.restoreDraft}
-            onDismissDraftBanner={() => form.setShowDraftBanner(false)}
-          />
-
-          {/* 2. Reorderable Clinical Stack Container with Dedicated Drag Handle & Move Arrows */}
           <PrescriptionTypingLanguageProvider>
-            <div className="flex justify-end">
-              <PrescriptionTypingLanguagePicker />
-            </div>
-            <PrescriptionSectionsContainer form={form} />
+            <form onSubmit={form.handleSubmit} onKeyDown={(e) => {
+              if (e.key === 'Enter' && e.target instanceof HTMLInputElement) e.preventDefault();
+            }} className="space-y-5">
+              {/* 1. Patient Info Banner with Visit Controls & Doctor Selection */}
+              <PrescriptionPatientBanner
+                formData={form.formData}
+                handleChange={form.handleChange}
+                handlePhoneNumberChange={form.handlePhoneNumberChange}
+                selectedDoctorName={form.selectedDoctorName}
+                handleDoctorSelect={form.handleDoctorSelect}
+                availableDoctors={form.availableDoctors}
+                activeTab={form.activeTab}
+                setActiveTab={form.handleTabChange}
+                isNewPatient={form.isNewPatient}
+                setRepeatPatient={form.setRepeatPatient}
+                consultationCharge={form.consultationCharge}
+                onOpenLoadTemplate={() => {
+                  form.refreshTemplates();
+                  form.setIsLoadTemplateModalOpen(true);
+                }}
+                onOpenSaveTemplate={() => {
+                  const diag =
+                    form.formData.de ||
+                    (form.diagnosesList && form.diagnosesList.length > 0
+                      ? form.diagnosesList.map((d: any) => d.diagnosis).filter(Boolean).join(', ')
+                      : '');
+                  form.setTemplateNameInput(diag ? `${diag} Protocol` : '');
+                  form.setIsSaveTemplateModalOpen(true);
+                }}
+                onOpenEmailModal={form.handleOpenEmailModal}
+                onOpenDraftModal={() => form.setIsDraftModalOpen(true)}
+                hasDraft={!!form.currentDraft}
+                showDraftBanner={form.showDraftBanner}
+                currentDraft={form.currentDraft}
+                onRestoreDraft={form.restoreDraft}
+                onDismissDraftBanner={() => form.setShowDraftBanner(false)}
+              />
+
+              {/* 2. Reorderable Clinical Stack Container with Dedicated Drag Handle & Move Arrows */}
+              <PrescriptionSectionsContainer form={form} />
+            </form>
           </PrescriptionTypingLanguageProvider>
-        </form>
 
         {/* 3. Prescription Live Preview (Below Save & Print Prescription) */}
         <PrescriptionLivePreview

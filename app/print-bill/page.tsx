@@ -84,7 +84,7 @@ function PrintBillContent() {
 
         // If linked to prescription, exclude prescription medicines
         const isPrescriptionBill = Boolean(
-          bill.prescription_id && !['DIRECT_BILL', 'IPD_DIRECT'].includes(bill.prescription_id)
+          bill.prescription_id && !bill.prescription_id.startsWith('OPD_VISIT:') && !['DIRECT_BILL', 'IPD_DIRECT'].includes(bill.prescription_id)
         );
         const filteredItems = isPrescriptionBill && Array.isArray(rawItems)
           ? filterNonMedicineBillItems(rawItems)
@@ -97,7 +97,7 @@ function PrintBillContent() {
               quantity: parseFloat(item.quantity) || 1,
               unitPrice: parseFloat(item.unit_price ?? item.unitPrice ?? item.price) || 0,
               unit: item.unit || (item.item_type === 'medicine' || item.itemType === 'medicine' ? 'PCS' : 'EACH'),
-              total: parseFloat(item.total) || ((parseFloat(item.quantity) || 1) * (parseFloat(item.unit_price ?? item.unitPrice ?? item.price) || 0)),
+              total: item.total != null ? Number(item.total) : ((parseFloat(item.quantity) || 1) * (parseFloat(item.unit_price ?? item.unitPrice ?? item.price) || 0)),
               itemType: item.itemType || item.item_type || 'other',
               date: item.date,
             }))
@@ -141,7 +141,7 @@ function PrintBillContent() {
         let docName = explicitDoc || doctorNameParam;
         let sigUrl = explicitSig || signatureParam;
 
-        if (bill.prescription_id) {
+        if (bill.prescription_id && !bill.prescription_id.startsWith('OPD_VISIT:') && !['DIRECT_BILL', 'IPD_DIRECT'].includes(bill.prescription_id)) {
           try {
             const rx = await convex.query(api.prescriptions.getById, { id: bill.prescription_id as any });
             const rxDocName = rx?.doctor_name;

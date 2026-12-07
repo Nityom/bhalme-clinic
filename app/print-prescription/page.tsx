@@ -1,5 +1,6 @@
 'use client';
 
+import { resolveDoctorSignature } from '@/lib/doctorSignature';
 import { useEffect, useState, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { getPrescriptionById } from '@/services/prescription';
@@ -82,14 +83,6 @@ interface PrescriptionData {
   enabled_sections?: Record<string, boolean>;
 }
 
-const getSignatureSrc = (sig?: string) => {
-  if (!sig || typeof sig !== 'string') return '/sign.png';
-  if (sig.startsWith('data:') || sig.startsWith('http://') || sig.startsWith('https://')) {
-    return sig;
-  }
-  return `/${sig.replace(/^\//, '')}`;
-};
-
 function formatPrescriptionDate(dateStr?: string): string {
   if (!dateStr) return '';
   const d = new Date(dateStr);
@@ -139,7 +132,7 @@ function formatFollowup(followupDate?: string, prescriptionDate?: string): strin
 function PrintPrescriptionContent() {
   const searchParams = useSearchParams();
   const prescriptionId = searchParams.get('prescriptionId') || searchParams.get('id');
-  const signatureParam = searchParams.get('signature') || 'sign.png';
+  const signatureParam = searchParams.get('signature') || '';
   const doctorNameParam = searchParams.get('doctorName') || 'Dr. Nitin Bhalme';
   const includeSigParam = searchParams.get('includeSignature');
   const headerFooterParam = searchParams.get('headerFooter');
@@ -182,7 +175,7 @@ function PrintPrescriptionContent() {
     });
   };
 
-  const [resolvedSignature, setResolvedSignature] = useState<string>(signatureParam);
+  const [resolvedSignature, setResolvedSignature] = useState<string>("");
   const [resolvedDoctorName, setResolvedDoctorName] = useState<string>(doctorNameParam);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -357,24 +350,10 @@ function PrintPrescriptionContent() {
           const docName = searchParams.get('doctorName') || normalizedData.doctor_name || doctorNameParam;
           setResolvedDoctorName(docName);
 
-          const paramSig = searchParams.get('signature');
-          if (paramSig && paramSig !== 'sign.png') {
-            setResolvedSignature(paramSig);
-          } else {
-            try {
-              const doctors = await doctorService.list();
-              const match = doctors.find((d) => d.name.toLowerCase() === docName.toLowerCase());
-              if (match?.signature_url) {
-                setResolvedSignature(match.signature_url);
-              } else if (/minal|swati|shillpa|shilpa|anjali|gyn/i.test(docName)) {
-                setResolvedSignature('sign1.png');
-              } else {
-                setResolvedSignature('sign.png');
-              }
-            } catch {
-              setResolvedSignature(paramSig || (/minal|swati|shillpa|shilpa|anjali|gyn/i.test(docName) ? 'sign1.png' : 'sign.png'));
-            }
-          }
+          const explicitSignature = signatureParam && !/^\/?sign1?\.png$/i.test(signatureParam) ? signatureParam : '';
+          const doctors = explicitSignature ? [] : await doctorService.list({ status: 'ALL' });
+          const match = doctors.find((doctor) => doctor.name.trim().toLowerCase() === docName.trim().toLowerCase());
+          if (isMounted) setResolvedSignature(resolveDoctorSignature(docName, explicitSignature || match?.signature_url));
         }
       } catch (err) {
         console.error('Error fetching prescription:', err);
@@ -930,7 +909,7 @@ function PrintPrescriptionContent() {
         <div className="signature-block">
           {includeSignature && resolvedSignature && (
             <img
-              src={getSignatureSrc(resolvedSignature)}
+              src={resolvedSignature}
               alt="Doctor Signature"
               className={`sig-img ${isGyno ? 'sig-gyno' : ''}`}
             />
@@ -1517,6 +1496,8 @@ function PrintPrescriptionContent() {
         }
 
         .timing-val {
+          white-space: pre-wrap;
+          overflow-wrap: anywhere;
           font-size: 11pt;
           font-weight: normal;
           color: #111111;

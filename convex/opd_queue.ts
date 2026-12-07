@@ -1,5 +1,6 @@
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
+import { adjustDailyAppointmentCount } from "./appointmentCounts";
 
 export const list = query({
   args: {
@@ -12,13 +13,14 @@ export const list = query({
     let items;
 
     if (args.date) {
-      // Direct indexed lookup using by_registered_at B-tree index
-      const startIso = `${args.date}T00:00:00.000Z`;
-      const endIso = `${args.date}T23:59:59.999Z`;
+      // Queue dates are clinic-local (India), while registeredAt is stored in UTC.
+      const startMs = new Date(`${args.date}T00:00:00+05:30`).getTime();
+      const startIso = new Date(startMs).toISOString();
+      const endIso = new Date(startMs + 24 * 60 * 60 * 1000).toISOString();
       items = await ctx.db
         .query("opd_queue")
         .withIndex("by_registered_at", (q) =>
-          q.gte("registeredAt", startIso).lte("registeredAt", endIso)
+          q.gte("registeredAt", startIso).lt("registeredAt", endIso)
         )
         .collect();
     } else if (args.status && args.status !== "ALL") {
@@ -72,6 +74,10 @@ export const upsert = mutation({
     paymentStatus: v.optional(v.string()),
     registeredAt: v.string(),
     time: v.string(),
+    walkInAppointment: v.optional(v.object({
+      date: v.string(),
+      time: v.string(),
+    })),
   },
   handler: async (ctx, args) => {
     const existing = await ctx.db
@@ -80,12 +86,53 @@ export const upsert = mutation({
       .first();
 
     const now = Date.now();
+    let appointmentId = args.appointmentId;
+    if (!existing && args.walkInAppointment) {
+      const { date, time } = args.walkInAppointment;
+      const cleanPhone = args.phone.replace(/\D/g, "").slice(-10);
+      const cleanName = args.name.trim().toLowerCase();
+      const sameDayAppointments = await ctx.db
+        .query("appointments")
+        .withIndex("by_date", (q) => q.eq("date", date))
+        .collect();
+      const existingAppointment = sameDayAppointments.find((appointment) =>
+        appointment.status !== "CANCELLED" &&
+        appointment.status !== "COMPLETED" &&
+        appointment.doctor_name === args.doctor &&
+        (appointment.phone || "").replace(/\D/g, "").slice(-10) === cleanPhone &&
+        (appointment.name || "").trim().toLowerCase() === cleanName
+      );
+
+      if (existingAppointment) {
+        appointmentId = String(existingAppointment._id);
+      } else {
+        const newAppointmentId = await ctx.db.insert("appointments", {
+          name: args.name,
+          phone: args.phone,
+          age: args.age,
+          address: args.address,
+          date,
+          time,
+          doctor_name: args.doctor,
+          status: "CONFIRMED",
+          is_offline: true,
+          walk_in: true,
+          created_at: now,
+          updated_at: now,
+        });
+        appointmentId = String(newAppointmentId);
+        await adjustDailyAppointmentCount(ctx, date, 1);
+      }
+    } else if (existing) {
+      appointmentId = appointmentId ?? existing.appointmentId;
+    }
+
     const payload = {
       queue_id: args.id,
       token: args.token,
       uhid: args.uhid,
       patientId: args.patientId,
-      appointmentId: args.appointmentId,
+      appointmentId,
       name: args.name,
       age: args.age,
       ageUnit: args.ageUnit,
@@ -394,6 +441,48 @@ export const cleanupDuplicatePlaceholders = mutation({
     }
 
     return deletedCount;
+  },
+});
+
+// Update only vitals so concurrent queue status or payment changes are preserved.
+export const updateVitals = mutation({
+  args: { queue_id: v.string(), vitals: v.any() },
+  handler: async (ctx, { queue_id, vitals }) => {
+    const item = await ctx.db.query("opd_queue").withIndex("by_queue_id", (q) => q.eq("queue_id", queue_id)).first();
+    if (!item) throw new Error("Queue entry not found");
+    await ctx.db.patch(item._id, { vitals, updated_at: Date.now() });
+  },
+});
+
+// Check-in and token assignment are one transaction, including repeated requests.
+export const checkInAppointment = mutation({
+  args: { appointmentId: v.id('appointments'), item: v.any() },
+  handler: async (ctx, { appointmentId, item }) => {
+    const appointment = await ctx.db.get(appointmentId);
+    if (!appointment || appointment.status === 'CANCELLED' || appointment.status === 'COMPLETED') throw new Error('This appointment cannot be checked in.');
+    const all = await ctx.db.query('opd_queue').collect();
+    const prior = all.find(q => q.appointmentId === String(appointmentId) && !q.queue_id.startsWith('appointment_'));
+    if (prior) return { queue_id: prior.queue_id, token: prior.token, already: true };
+    const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    const start = new Date(`${day}T00:00:00+05:30`).toISOString();
+    const end = new Date(new Date(start).getTime() + 86400000).toISOString();
+    const todays = all.filter(q => q.registeredAt >= start && q.registeredAt < end && !q.queue_id.startsWith('appointment_') && q.doctor === item.doctor);
+    const matching = todays.find(q => item.uhid && q.uhid === item.uhid);
+    if (matching) {
+      if (matching.appointmentId && matching.appointmentId !== String(appointmentId)) throw new Error(`Patient is already in this doctor's queue (Token #${matching.token}).`);
+      await ctx.db.patch(matching._id, { appointmentId: String(appointmentId), updated_at: Date.now() });
+      const placeholder = all.find(q => q.queue_id === `appointment_${appointmentId}`);
+      if (placeholder) await ctx.db.delete(placeholder._id);
+      await ctx.db.patch(appointmentId, { status: 'CONFIRMED', updated_at: Date.now() });
+      return { queue_id: matching.queue_id, token: matching.token, already: true };
+    }
+    const token = String(todays.reduce((max, q) => Math.max(max, parseInt(q.token, 10) || 0), 0) + 1).padStart(2, '0');
+    const { id, ...rest } = item;
+    await ctx.db.insert('opd_queue', { ...rest, queue_id: id, appointmentId: String(appointmentId), token, created_at: Date.now(), updated_at: Date.now() });
+    const placeholder = all.find(q => q.queue_id === `appointment_${appointmentId}`);
+    if (placeholder) await ctx.db.delete(placeholder._id);
+    await ctx.db.patch(appointmentId, { status: 'CONFIRMED', updated_at: Date.now() });
+    return { queue_id: id, token, already: false };
   },
 });
 

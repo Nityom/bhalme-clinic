@@ -92,6 +92,7 @@ export default function PrescriptionSectionsContainer({ form }: PrescriptionSect
 
   // Only Drawing Board has open/collapse toggle
   const [isDrawingBoardOpen, setIsDrawingBoardOpen] = useState(false);
+  const anonymousDrawingKey = useRef(`bhalme_drawing_session_${Date.now()}_${Math.random().toString(36).slice(2)}`);
 
   useEffect(() => {
     const handleExpandCustom = (e: any) => {
@@ -352,6 +353,8 @@ export default function PrescriptionSectionsContainer({ form }: PrescriptionSect
           />
         );
       case 'procedure':
+        if (form.loadingProcedureData) return <p role="status" className="p-4 text-sm text-slate-600">Loading saved procedures and billing…</p>;
+        if (form.procedureLoadError) return <p role="alert" className="p-4 text-sm text-red-700">{form.procedureLoadError}</p>;
         return (
           <PrescriptionProcedureSection
             dentalProcedures={form.dentalProcedures}
@@ -378,6 +381,8 @@ export default function PrescriptionSectionsContainer({ form }: PrescriptionSect
               onAutoSaveMedicine={form.autoSaveMedicineIfNew}
               category={doctorCategory}
               onRestorePreviousMedicines={form.restorePreviousMedicines}
+              noteDraftStatus={form.currentDraft?.medicines === form.medicines
+                ? 'saved' : form.draftSaveFailed ? 'failed' : 'saving'}
             />
           </div>
         );
@@ -442,7 +447,7 @@ export default function PrescriptionSectionsContainer({ form }: PrescriptionSect
               onChange={form.setDrawingDataUrl}
               value={form.drawingDataUrl}
               storageKey={
-                form.prescriptionId ? `bhalme_drawing_${form.prescriptionId}` : 'bhalme_drawing_draft'
+                form.prescriptionId ? `bhalme_drawing_${form.prescriptionId}` : form.opdVisitId ? `bhalme_drawing_visit_${form.opdVisitId}` : anonymousDrawingKey.current
               }
             />
           </div>
@@ -518,6 +523,7 @@ export default function PrescriptionSectionsContainer({ form }: PrescriptionSect
       {/* Main Clinical Stacked Layout */}
       <div className="space-y-3">
         {rxSectionOrder
+          .filter((sectionKey) => DEFAULT_RX_SECTION_ORDER.includes(sectionKey))
           .map((sectionKey, idx) => {
             const isBeingDragged = draggedSection === sectionKey;
             const isOver = dragOverSection === sectionKey && !isBeingDragged;
@@ -699,7 +705,7 @@ export default function PrescriptionSectionsContainer({ form }: PrescriptionSect
                         </div>
                       )}
 
-                      <div className={sectionKey === 'medicines' ? 'p-2 sm:p-3' : 'px-3 py-1 sm:px-4'}>
+                      <div className={sectionKey === 'medicines' ? 'min-w-0' : 'px-3 py-1 sm:px-4'}>
                         {renderSectionContent(sectionKey)}
                       </div>
                     </div>

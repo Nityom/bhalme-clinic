@@ -1,5 +1,6 @@
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
+import { requireBillEncounter } from "./paymentValidation";
 
 export const create = mutation({
     args: {
@@ -13,30 +14,15 @@ export const create = mutation({
         created_by: v.optional(v.string()),
     },
     handler: async (ctx, args) => {
-        const transactionId = await ctx.db.insert("payment_transactions", args);
-
-        // Update the bill's paid_amount, balance_amount, and payment_status
-        try {
-            const bill = await ctx.db.get(args.bill_id as any);
-            if (bill) {
-                const newPaid = (bill as any).paid_amount + args.amount;
-                const newBalance = (bill as any).total_amount - newPaid;
-                let newStatus: "PENDING" | "PARTIAL" | "PAID" = "PENDING";
-                if (newPaid >= (bill as any).total_amount) {
-                    newStatus = "PAID";
-                } else if (newPaid > 0) {
-                    newStatus = "PARTIAL";
-                }
-                await ctx.db.patch(args.bill_id as any, {
-                    paid_amount: newPaid,
-                    balance_amount: Math.max(0, newBalance),
-                    payment_status: newStatus,
-                });
-            }
-        } catch (e) {
-            // Bill update failed but transaction was recorded
-            console.error("Failed to update bill after payment:", e);
-        }
+        const billId = ctx.db.normalizeId("bills", args.bill_id);
+        const bill = billId ? await ctx.db.get(billId) : null;
+        if (!bill || !billId) throw new Error("A valid patient bill is required before taking payment.");
+        const patient = await requireBillEncounter(ctx, bill);
+        const due = Math.max(0, bill.total_amount - bill.paid_amount);
+        if (!Number.isFinite(args.amount) || args.amount <= 0 || args.amount > due) throw new Error("Payment must be greater than zero and no more than the outstanding balance.");
+        const transactionId = await ctx.db.insert("payment_transactions", { ...args, patient_id: String(patient._id) });
+        const newPaid = Math.round((bill.paid_amount + args.amount) * 100) / 100;
+        await ctx.db.patch(billId, { paid_amount: newPaid, balance_amount: Math.max(0, bill.total_amount - newPaid), payment_status: newPaid >= bill.total_amount ? "PAID" : "PARTIAL" });
 
         return transactionId;
     },
@@ -46,6 +32,7 @@ export const recordBillTransactions = mutation({
     args: {
         bill_id: v.string(),
         patient_id: v.string(),
+        correction_reason: v.optional(v.string()),
         transactions: v.array(
             v.object({
                 amount: v.number(),
@@ -57,29 +44,43 @@ export const recordBillTransactions = mutation({
         ),
     },
     handler: async (ctx, args) => {
-        // Delete existing transactions for this bill to prevent duplicates
-        const existing = await ctx.db
-            .query("payment_transactions")
-            .withIndex("by_bill", (q) => q.eq("bill_id", args.bill_id))
-            .collect();
-        for (const item of existing) {
-            await ctx.db.delete(item._id);
-        }
+        const billId = ctx.db.normalizeId("bills", args.bill_id);
+        const bill = billId ? await ctx.db.get(billId) : null;
+        if (!bill) throw new Error("A valid patient bill is required before taking payment.");
+        const patient = await requireBillEncounter(ctx, bill);
+        if (args.transactions.some(t => !Number.isFinite(t.amount) || t.amount <= 0)) throw new Error("Payment amounts must be positive.");
 
-        // Insert fresh transactions
+        const numbers = args.transactions.map(t => t.receipt_number?.trim()).filter((n): n is string => Boolean(n));
+        if (new Set(numbers).size !== numbers.length) throw new Error("Duplicate receipt numbers cannot be synced.");
+        const existing = await ctx.db.query("payment_transactions").withIndex("by_bill", q => q.eq("bill_id", args.bill_id)).collect();
+        const unmatched = new Set(existing.map(t => String(t._id)));
         const ids = [];
         for (const txn of args.transactions) {
-            const id = await ctx.db.insert("payment_transactions", {
-                bill_id: args.bill_id,
-                patient_id: args.patient_id,
-                amount: txn.amount,
-                payment_method: txn.payment_method,
-                payment_date: txn.payment_date,
-                receipt_number: txn.receipt_number,
-                notes: txn.notes,
-            });
-            ids.push(id);
+            const match = existing.find(t => unmatched.has(String(t._id)) && (
+                txn.receipt_number && t.receipt_number ? t.receipt_number === txn.receipt_number :
+                !txn.receipt_number && !t.receipt_number && t.amount === txn.amount && t.payment_date === txn.payment_date && (t.payment_method || '') === (txn.payment_method || '')
+            ));
+            if (match) {
+                unmatched.delete(String(match._id));
+                const changed = match.amount !== txn.amount || match.payment_date !== txn.payment_date || (match.payment_method || '') !== (txn.payment_method || '') || (match.notes || '') !== (txn.notes || '');
+                if (changed) {
+                    const reason = args.correction_reason?.trim();
+                    if (!reason) throw new Error("A correction reason is required to change an existing payment receipt.");
+                    const before = { amount: match.amount, payment_date: match.payment_date, payment_method: match.payment_method || '', receipt_number: match.receipt_number || '', notes: match.notes || '' };
+                    const after = { amount: txn.amount, payment_date: txn.payment_date, payment_method: txn.payment_method || '', receipt_number: txn.receipt_number || '', notes: txn.notes || '' };
+                    await ctx.db.insert("payment_transaction_audit", { bill_id: args.bill_id, transaction_id: match._id, action: "CORRECTED", reason, before, after, changed_at: Date.now() });
+                    await ctx.db.patch(match._id, { amount: txn.amount, payment_date: txn.payment_date, payment_method: txn.payment_method, notes: txn.notes });
+                }
+                ids.push(match._id);
+            } else {
+                ids.push(await ctx.db.insert("payment_transactions", { bill_id: args.bill_id, patient_id: String(patient._id), ...txn }));
+            }
         }
+        if (unmatched.size) throw new Error("Existing payment receipts cannot be removed by syncing a bill. Review payment history first.");
+        const paid = Math.round(args.transactions.reduce((sum, txn) => sum + txn.amount, 0) * 100) / 100;
+        if (paid > bill.total_amount) throw new Error("Receipt total exceeds the bill total. Review payment history first.");
+        if (paid < bill.paid_amount && !args.correction_reason?.trim()) throw new Error("A correction reason is required to reduce the recorded bill payment.");
+        await ctx.db.patch(bill._id, { paid_amount: paid, balance_amount: Math.round((bill.total_amount - paid) * 100) / 100, payment_status: paid >= bill.total_amount ? "PAID" : paid > 0 ? "PARTIAL" : "PENDING" });
         return ids;
     },
 });
@@ -93,4 +94,9 @@ export const listByBill = query({
             .order("desc")
             .collect();
     },
+});
+
+export const listAuditByBill = query({
+    args: { bill_id: v.string() },
+    handler: async (ctx, { bill_id }) => ctx.db.query("payment_transaction_audit").withIndex("by_bill", q => q.eq("bill_id", bill_id)).order("desc").collect(),
 });

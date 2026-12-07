@@ -5,8 +5,10 @@ import { getAllPrescriptions, Prescription as PrescriptionType, deletePrescripti
 import { deletePatient, getPatients, migratePatientsToGNH, updatePatient, createPatient, getPatientByPhoneNumber } from '@/services/patients';
 import { getAll as getAllBills } from '@/services/bills';
 import { Patient } from '@/types/patient';
+import { PatientSearchIndex } from '@/lib/patientSearchIndex';
 import Link from 'next/link';
 import { Alert } from "@/components/ui/alert";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import PrescriptionHistory from "@/components/PrescriptionHistory";
 import { useIsAdmin } from '@/hooks/use-is-admin';
 import { getDoctorBadgeStyle } from '@/lib/doctorColors';
@@ -260,17 +262,8 @@ const ViewPatients = () => {
       }
       console.log(`Fetched ${dbPatients.length} patients`);
 
-      const dbPatientByRef = new Map(
-        dbPatients
-          .filter(p => p.reference_number)
-          .map(p => [(p.reference_number || '').replace(/^CH/i, 'GNH').trim().toUpperCase(), p])
-      );
-      const dbPatientByPhoneName = new Map(
-        dbPatients.map(p => [`${(p.phone_number || '').replace(/\D/g, '').slice(-10)}_${(p.name || '').trim().toLowerCase()}`, p])
-      );
-      const dbPatientByPhone = new Map(
-        dbPatients.map(p => [(p.phone_number || '').replace(/\D/g, '').slice(-10), p])
-      );
+      // Build O(1) Hash + O(log N) B+ Tree index over DB patients
+      const dbPatientIndex = new PatientSearchIndex(dbPatients);
 
       // Group prescriptions by UHID, falling back to phone + name combination
       prescriptionsWithBills.forEach(prescription => {
@@ -304,12 +297,12 @@ const ViewPatients = () => {
               : `name:${rxName.toLowerCase()}`);
 
         if (!patientMap.has(key)) {
-          // Try to find existing patient in database
-          let existingPatient = null;
-          if (refNum) existingPatient = dbPatientByRef.get(refNum.toUpperCase()) || null;
-          if (!existingPatient && cleanPhone) existingPatient = dbPatientByPhoneName.get(`${cleanPhone}_${rxName.toLowerCase()}`) || null;
+          // O(1) Hash lookup against DB patient index
+          let existingPatient: Patient | null = null;
+          if (refNum) existingPatient = dbPatientIndex.getByReference(refNum) || null;
+          if (!existingPatient && cleanPhone) existingPatient = dbPatientIndex.getByPhoneAndName(cleanPhone, rxName) || null;
           if (!existingPatient && cleanPhone) {
-            const byP = dbPatientByPhone.get(cleanPhone);
+            const byP = dbPatientIndex.getByPhone(cleanPhone);
             if (byP && (byP.name || '').trim().toLowerCase() === rxName.toLowerCase()) {
               existingPatient = byP;
             }
@@ -348,8 +341,8 @@ const ViewPatients = () => {
 
             if (cleanPhone && patient.phone_number === 'Unknown') {
               patient.phone_number = cleanPhone;
-              let existingPatient = refNum ? dbPatientByRef.get(refNum.toUpperCase()) : null;
-              if (!existingPatient) existingPatient = dbPatientByPhoneName.get(`${cleanPhone}_${rxName.toLowerCase()}`);
+              let existingPatient = refNum ? dbPatientIndex.getByReference(refNum) : undefined;
+              if (!existingPatient) existingPatient = dbPatientIndex.getByPhoneAndName(cleanPhone, rxName);
               if (existingPatient) {
                 patient.id = existingPatient.id;
                 patient.reference_number = existingPatient.reference_number?.replace(/^CH/i, 'GNH');
@@ -400,7 +393,7 @@ const ViewPatients = () => {
             phone_number: cleanPhone || '—',
             age: validAge,
             sex: (isSamiksha ? 'Female' : (dbp.sex || 'Female')),
-            latestVisit: dbp.created_at || new Date().toISOString(),
+            latestVisit: '',
             totalVisits: 0,
             prescriptions: [],
             created_at: dbp.created_at,
@@ -444,9 +437,44 @@ const ViewPatients = () => {
     fetchPatients();
   }, [fetchPatients]);
 
+  const patientSearchIndex = useMemo(() => {
+    return new PatientSearchIndex(patients);
+  }, [patients]);
+
   useEffect(() => {
     // Filter patients when search term, doctor filter, or date filter changes
     let result = patients;
+
+    if (searchTerm.trim() !== '') {
+      const searchLower = searchTerm.toLowerCase().trim();
+      const looksLikeDate = /\d{2,4}[-/]\d{1,2}/.test(searchLower);
+
+      if (!looksLikeDate) {
+        const indexMatches = patientSearchIndex.search(searchLower, { limit: patients.length });
+        const matchedIds = new Set(indexMatches.map((p) => p.id));
+        result = result.filter((patient) => {
+          if (matchedIds.has(patient.id)) return true;
+          const latestMatches = Boolean(patient.latestVisit && patient.latestVisit.toLowerCase().includes(searchLower));
+          const anyRxDateMatches = (patient.prescriptions || []).some(p => {
+            const rxDate = p.prescription_date || (p as any).date;
+            return rxDate && rxDate.toLowerCase().includes(searchLower);
+          });
+          return latestMatches || anyRxDateMatches;
+        });
+      } else {
+        result = result.filter(patient => {
+          const nameMatches = patient.name.toLowerCase().includes(searchLower);
+          const phoneMatches = patient.phone_number.includes(searchTerm);
+          const refMatches = Boolean(patient.reference_number && patient.reference_number.toLowerCase().includes(searchLower));
+          const latestMatches = Boolean(patient.latestVisit && patient.latestVisit.toLowerCase().includes(searchLower));
+          const anyRxDateMatches = (patient.prescriptions || []).some(p => {
+            const rxDate = p.prescription_date || (p as any).date;
+            return rxDate && rxDate.toLowerCase().includes(searchLower);
+          });
+          return nameMatches || phoneMatches || refMatches || latestMatches || anyRxDateMatches;
+        });
+      }
+    }
 
     if (selectedDoctorFilter !== 'All') {
       result = result.filter(patient => {
@@ -467,27 +495,9 @@ const ViewPatients = () => {
       });
     }
 
-    if (searchTerm.trim() !== '') {
-      const searchLower = searchTerm.toLowerCase().trim();
-      result = result.filter(patient => {
-        const nameMatches = patient.name.toLowerCase().includes(searchLower);
-        const phoneMatches = patient.phone_number.includes(searchTerm);
-        const refMatches = Boolean(patient.reference_number && patient.reference_number.toLowerCase().includes(searchLower));
-
-        // Date search in text input (e.g. searching 2026-11-04 or 04-11-2026)
-        const latestMatches = Boolean(patient.latestVisit && patient.latestVisit.toLowerCase().includes(searchLower));
-        const anyRxDateMatches = (patient.prescriptions || []).some(p => {
-          const rxDate = p.prescription_date || (p as any).date;
-          return rxDate && rxDate.toLowerCase().includes(searchLower);
-        });
-
-        return nameMatches || phoneMatches || refMatches || latestMatches || anyRxDateMatches;
-      });
-    }
-
     setFilteredPatients(result);
     setCurrentPage(1); // Reset to first page on new search or filter change
-  }, [searchTerm, selectedDoctorFilter, selectedDateFilter, patients, getPatientDoctors]);
+  }, [searchTerm, selectedDoctorFilter, selectedDateFilter, patients, patientSearchIndex, getPatientDoctors]);
 
   const filteredConsultationsCount = useMemo(() => {
     return filteredPatients.reduce((sum, patient) => {
@@ -727,9 +737,9 @@ const ViewPatients = () => {
         </div>
 
         {/* Doctor Filter, Search & Zoom Toolbar */}
-        <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 mb-6 bg-white p-3 sm:p-4 rounded-xl border border-slate-200 shadow-xs">
+        <div className="flex flex-nowrap items-center gap-3 overflow-x-auto mb-6 bg-white p-3 sm:p-4 rounded-xl border border-slate-200 shadow-xs">
           {/* Search Box */}
-          <div className="relative w-full lg:w-72 shrink-0">
+          <div className="relative w-56 xl:w-64 shrink-0">
             <input
               type="text"
               placeholder="Search patient, phone, UHID..."
@@ -751,62 +761,38 @@ const ViewPatients = () => {
             )}
           </div>
 
-          {/* Doctor Filter Switcher */}
-          <div className="flex flex-wrap items-center gap-1.5 p-1 bg-slate-100 rounded-xl border border-slate-200/80">
-            <div className="flex items-center gap-1 text-[11px] font-bold text-slate-500 uppercase px-2">
-              <Filter className="w-3.5 h-3.5 text-slate-500" />
-              <span className="hidden sm:inline">Doctor:</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setSelectedDoctorFilter('All')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${selectedDoctorFilter === 'All'
-                  ? 'bg-white text-slate-900 shadow-xs border border-slate-200'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
-                }`}
-            >
-              <span>All Doctors</span>
-              <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${selectedDoctorFilter === 'All' ? 'bg-slate-900 text-white' : 'bg-slate-200 text-slate-700'
-                }`}>
-                {patients.length}
-              </span>
-            </button>
-
-            {activeDoctors.map((doc) => {
-              const badge = getDoctorBadgeStyle(doc.name);
-              const isSelected = selectedDoctorFilter === doc.name;
-              const docCount = patients.filter((p) =>
-                getPatientDoctors(p).some(
-                  (d) => d.toLowerCase().trim() === doc.name.toLowerCase().trim()
-                )
-              ).length;
-              return (
-                <button
-                  key={doc.id || doc.name}
-                  type="button"
-                  onClick={() => setSelectedDoctorFilter(doc.name)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
-                    isSelected
-                      ? badge.buttonSelected
-                      : `text-slate-600 hover:${badge.text} hover:${badge.bg}`
-                  }`}
-                >
-                  <span>{doc.name}</span>
-                  <span className="text-[10px] opacity-80">({doc.specialty})</span>
-                  <span
-                    className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
-                      isSelected ? 'bg-white/25 text-white' : `${badge.bg} ${badge.text}`
-                    }`}
-                  >
-                    {docCount}
-                  </span>
-                </button>
-              );
-            })}
+          {/* Doctor filter */}
+          <div className="flex shrink-0 items-center gap-2 rounded-xl border border-slate-200 bg-slate-100 p-1.5">
+            <Filter className="ml-1 h-4 w-4 text-slate-500" />
+            <Select value={selectedDoctorFilter} onValueChange={(value) => setSelectedDoctorFilter(value)}>
+              <SelectTrigger aria-label="Filter by doctor" className={`h-8 rounded-lg bg-white text-xs font-bold ${selectedDoctorFilter !== 'All' && getDoctorBadgeStyle(selectedDoctorFilter).isGyn ? 'border-pink-300 text-pink-800 bg-pink-50' : selectedDoctorFilter !== 'All' ? 'border-emerald-300 text-emerald-800 bg-emerald-50' : 'border-slate-200 text-slate-700'}`}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent className="bg-white">
+                <SelectItem value="All" className="font-semibold text-slate-700">All Doctors ({patients.length})</SelectItem>
+                {activeDoctors.map((doc) => {
+                  const badge = getDoctorBadgeStyle(doc.name);
+                  const docCount = patients.filter((p) =>
+                    getPatientDoctors(p).some(
+                      (d) => d.toLowerCase().trim() === doc.name.toLowerCase().trim()
+                    )
+                  ).length;
+                  return (
+                    <SelectItem
+                      key={doc.id || doc.name}
+                      value={doc.name}
+                      className={`font-semibold ${badge.isGyn ? 'text-pink-800 focus:bg-pink-50 focus:text-pink-900' : 'text-emerald-800 focus:bg-emerald-50 focus:text-emerald-900'}`}
+                    >
+                      {doc.name} ({doc.specialty}) ({docCount})
+                    </SelectItem>
+                  );
+                })}
+              </SelectContent>
+            </Select>
           </div>
 
           {/* Date Filter Picker */}
-          <div className="flex flex-wrap items-center gap-1.5 p-1 bg-slate-100 rounded-xl border border-slate-200/80">
+          <div className="flex flex-nowrap shrink-0 whitespace-nowrap items-center gap-1.5 p-1 bg-slate-100 rounded-xl border border-slate-200/80">
             <div className="flex items-center gap-1 text-[11px] font-bold text-slate-500 uppercase px-2">
               <Calendar className="w-3.5 h-3.5 text-slate-500" />
               <span>Date:</span>
@@ -855,7 +841,7 @@ const ViewPatients = () => {
           </div>
 
           {/* Action Buttons */}
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-nowrap shrink-0 whitespace-nowrap items-center gap-2">
             <Link href="/admin/prescription">
               <button className="px-3.5 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer">
                 <Plus className="w-4 h-4" />
@@ -1015,7 +1001,9 @@ const ViewPatients = () => {
 
                         {/* Last Visit */}
                         <td className="px-3.5 py-3 whitespace-nowrap text-xs font-semibold text-slate-700">
-                          {formatDate(patient.latestVisit)}
+                          {patient.latestVisit ? formatDate(patient.latestVisit) : (
+                            <span className="inline-flex items-center rounded-full border border-emerald-100 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">1st Visit</span>
+                          )}
                         </td>
 
                         {/* Total Visits */}
@@ -1343,7 +1331,7 @@ const ViewPatients = () => {
                                   return total + (pending > 0 ? pending : 0);
                                 }, 0).toFixed(2)}</span>
                               </div>
-                              {/* Print All Bills button */}
+                              {/* Print latest bill */}
                               {(() => {
                                 const allIds = Array.from(
                                   new Set(
@@ -1357,19 +1345,14 @@ const ViewPatients = () => {
                                     <button
                                       type="button"
                                       onClick={() => {
-                                        const params = new URLSearchParams({
-                                          billIds: allIds.join(','),
-                                          signature: 'sign.png',
-                                          doctorName: 'Dr. Nitin Bhalme',
-                                        });
-                                        window.open(`/print-bill/statement?${params.toString()}`, '_blank');
+                                        window.open(`/print-bill?billId=${encodeURIComponent(allIds[0])}`, '_blank');
                                       }}
                                       className="w-full inline-flex justify-center items-center gap-2 rounded-md px-4 py-2 bg-emerald-600 text-sm font-medium text-white hover:bg-emerald-700"
                                     >
                                       <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
                                       </svg>
-                                      Print All Bills ({allIds.length})
+                                      Print Latest Bill
                                     </button>
                                   </div>
                                 ) : null;
@@ -1447,16 +1430,11 @@ const ViewPatients = () => {
                         <button
                           type="button"
                           onClick={() => {
-                            const params = new URLSearchParams({
-                              billIds: allBillIds.join(','),
-                              signature: 'sign.png',
-                              doctorName: 'Dr. Nitin Bhalme',
-                            });
-                            window.open(`/print-bill/statement?${params.toString()}`, '_blank');
+                            window.open(`/print-bill?billId=${encodeURIComponent(allBillIds[0])}`, '_blank');
                           }}
                           className="mt-3 w-full inline-flex justify-center rounded-md border border-transparent shadow-sm px-4 py-2 bg-emerald-600 text-base font-medium text-white hover:bg-emerald-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-500 sm:mt-0 sm:ml-3 sm:w-auto sm:text-sm"
                         >
-                          Print All Bills ({allBillIds.length})
+                          Print Latest Bill
                         </button>
                       ) : null;
                     })()}

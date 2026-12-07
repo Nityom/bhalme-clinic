@@ -88,12 +88,12 @@ export const hospitalConfig: HospitalConfig = {
   legalName: "Bhalme Clinic",
   tagline: "Dermatology, Venereology & Obstetrics-Gynaecology Clinic",
   address: {
-    line1: "Near Main Market",
-    line2: "Station Road",
+    line1: "Opposite Haldiram",
+    line2: "Main Road",
     city: "Wardha",
     state: "Maharashtra",
     pincode: "442001",
-    fullFormatted: "Bhalme Clinic, Station Road, Wardha - 442001",
+    fullFormatted: "Bhalme Clinic, Main Road, Wardha - 442001",
   },
   contacts: {
     phones: ["7385381369", "9422144878"],

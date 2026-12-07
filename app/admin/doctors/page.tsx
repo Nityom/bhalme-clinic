@@ -31,40 +31,7 @@ import {
   Image as ImageIcon,
 } from "lucide-react";
 
-// Helper to compress/scale signature images down to max 400x160 for crisp, lightweight storage
-const compressSignatureImage = (file: File): Promise<string> => {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const img = new Image();
-      img.onload = () => {
-        const canvas = document.createElement('canvas');
-        const maxW = 400;
-        const maxH = 160;
-        let width = img.width;
-        let height = img.height;
-        if (width > maxW || height > maxH) {
-          const ratio = Math.min(maxW / width, maxH / height);
-          width = Math.round(width * ratio);
-          height = Math.round(height * ratio);
-        }
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          resolve(e.target?.result as string);
-          return;
-        }
-        ctx.drawImage(img, 0, 0, width, height);
-        resolve(canvas.toDataURL('image/png'));
-      };
-      img.onerror = reject;
-      img.src = e.target?.result as string;
-    };
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
-  });
-};
+import { compressSignatureImage } from "@/lib/doctorSignatureImage";
 
 export default function DoctorManagementPage() {
   const router = useRouter();

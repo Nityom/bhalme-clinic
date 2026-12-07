@@ -10,6 +10,10 @@ import {
 
 const http = httpRouter();
 
+function escapeHtml(value: unknown): string {
+  return String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] || c));
+}
+
 function formatPrescriptionDate(dateStr?: string): string {
   if (!dateStr) return "";
   const trimmed = dateStr.trim();
@@ -131,7 +135,7 @@ http.route({
 <body>
   <div class="card">
     <h2>Prescription Not Found</h2>
-    <p>We could not find a prescription with ID: <code>${id}</code>.</p>
+    <p>We could not find a prescription with ID: <code>${escapeHtml(id)}</code>.</p>
     <p>Please contact Bhalme Clinic reception at <strong>7385381369</strong> or reply on WhatsApp (<strong>9422144878</strong>).</p>
   </div>
 </body>
@@ -208,21 +212,21 @@ http.route({
     const medsRowsHtml = medicines.length > 0
       ? medicines.map((m: any) => {
           const name = (m.name || "Medicine").toUpperCase();
-          const note = m.note ? `<div class="med-sub-line"><span class="med-sub-lbl">NOTE</span><span class="med-sub-sep">:</span><span class="med-note-val">${m.note}</span></div>` : "";
+          const note = m.note ? `<div class="med-sub-line"><span class="med-sub-lbl">NOTE</span><span class="med-sub-sep">:</span><span class="med-note-val">${escapeHtml(m.note)}</span></div>` : "";
           const dosage = m.dosage || "-";
           const timing = getTimingFromDosage(m.dosage, m.when || m.frequency);
           const duration = m.duration || "-";
-          const qty = m.quantity ? `<br><span style="font-size: 8pt; color: #4b5563;">(Qty: ${m.quantity})</span>` : "";
+          const qty = m.quantity ? `<br><span style="font-size: 8pt; color: #4b5563;">(Qty: ${escapeHtml(m.quantity)})</span>` : "";
 
           return `
           <tr class="med-row">
             <td class="col-med">
-              <div class="med-name-heading">${name}</div>
+              <div class="med-name-heading">${escapeHtml(name)}</div>
               ${note}
             </td>
-            <td class="dosage-val col-dosage">${dosage}</td>
-            <td class="timing-val col-timing">${timing}</td>
-            <td class="med-qty-val col-qty">${duration}${qty}</td>
+            <td class="dosage-val col-dosage">${escapeHtml(dosage)}</td>
+            <td class="timing-val col-timing">${escapeHtml(timing)}</td>
+            <td class="med-qty-val col-qty">${escapeHtml(duration)}${qty}</td>
           </tr>`;
         }).join("")
       : `<tr><td colspan="4" style="text-align: center; color: #6b7280; padding: 14px;">No oral medicines prescribed.</td></tr>`;
@@ -238,7 +242,7 @@ http.route({
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=3.0, user-scalable=yes">
-  <title>Prescription - ${rx.patient_name || "Patient"} - Bhalme Clinic</title>
+  <title>Prescription - ${escapeHtml(rx.patient_name || "Patient")} - Bhalme Clinic</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -996,7 +1000,7 @@ http.route({
         <div class="sheet-top-and-body">
           <!-- Top Meta Line -->
           <div class="top-meta-row">
-            <span>${formatTimestamp(rx.prescription_date)}</span>
+            <span>${escapeHtml(formatTimestamp(rx.prescription_date))}</span>
             <span>Svaasth HMS</span>
           </div>
 
@@ -1018,10 +1022,10 @@ http.route({
           <!-- Patient Row -->
           <div class="patient-row">
             <div class="patient-info-left">
-              <span>${refNumber}</span> : <span>${patientNameFormatted}</span> <span>${patientDetailsText}</span><span>${phoneText}</span>
+              <span>${escapeHtml(refNumber)}</span> : <span>${escapeHtml(patientNameFormatted)}</span> <span>${escapeHtml(patientDetailsText)}</span><span>${escapeHtml(phoneText)}</span>
             </div>
             <div class="patient-date-right">
-              Date: ${formatPrescriptionDate(rx.prescription_date)}
+              Date: ${escapeHtml(formatPrescriptionDate(rx.prescription_date))}
             </div>
           </div>
 
@@ -1029,13 +1033,13 @@ http.route({
           ${hasVitals ? `
           <div class="vitals-row">
             <span class="vitals-label">Vitals:</span>
-            ${bp ? `<span class="vitals-item"><strong>BP:</strong> ${bp} mmHg</span>` : ""}
-            ${pulse ? `<span class="vitals-item"><strong>Pulse:</strong> ${pulse} /min</span>` : ""}
-            ${spo2 ? `<span class="vitals-item"><strong>SpO₂:</strong> ${spo2}%</span>` : ""}
-            ${temp ? `<span class="vitals-item"><strong>Temp:</strong> ${temp} °F</span>` : ""}
-            ${height ? `<span class="vitals-item"><strong>Height:</strong> ${height} cm</span>` : ""}
-            ${weight ? `<span class="vitals-item"><strong>Weight:</strong> ${weight} kg</span>` : ""}
-            ${bmi ? `<span class="vitals-item"><strong>BMI:</strong> ${bmi}</span>` : ""}
+            ${bp ? `<span class="vitals-item"><strong>BP:</strong> ${escapeHtml(bp)} mmHg</span>` : ""}
+            ${pulse ? `<span class="vitals-item"><strong>Pulse:</strong> ${escapeHtml(pulse)} /min</span>` : ""}
+            ${spo2 ? `<span class="vitals-item"><strong>SpO₂:</strong> ${escapeHtml(spo2)}%</span>` : ""}
+            ${temp ? `<span class="vitals-item"><strong>Temp:</strong> ${escapeHtml(temp)} °F</span>` : ""}
+            ${height ? `<span class="vitals-item"><strong>Height:</strong> ${escapeHtml(height)} cm</span>` : ""}
+            ${weight ? `<span class="vitals-item"><strong>Weight:</strong> ${escapeHtml(weight)} kg</span>` : ""}
+            ${bmi ? `<span class="vitals-item"><strong>BMI:</strong> ${escapeHtml(bmi)}</span>` : ""}
           </div>` : ""}
 
           <!-- Chief Complaints (if present) -->
@@ -1043,7 +1047,7 @@ http.route({
           <div class="clinical-strip-section">
             <div class="clinical-strip-row">
               <span class="clinical-strip-lbl">Chief Complaints:</span>
-              <span class="clinical-strip-val">${rx.chief_complaint}</span>
+              <span class="clinical-strip-val">${escapeHtml(rx.chief_complaint)}</span>
             </div>
           </div>` : ""}
 
@@ -1052,7 +1056,7 @@ http.route({
           <div class="clinical-strip-section">
             <div class="clinical-strip-row">
               <span class="clinical-strip-lbl">Medical History:</span>
-              <span class="clinical-strip-val">${rx.medical_history}</span>
+              <span class="clinical-strip-val">${escapeHtml(rx.medical_history)}</span>
             </div>
           </div>` : ""}
 
@@ -1065,7 +1069,7 @@ http.route({
                 ${findingsLines.map((line: string) => `
                   <div style="display: flex; align-items: baseline; gap: 4px;">
                     <span style="font-size: 8pt; color: #666; line-height: 1;">&bull;</span>
-                    <span class="clinical-strip-val">${line}</span>
+                    <span class="clinical-strip-val">${escapeHtml(line)}</span>
                   </div>
                 `).join("")}
               </div>
@@ -1076,7 +1080,7 @@ http.route({
           ${diagnosisText ? `
           <div class="diagnosis-row">
             <span class="diagnosis-label">DIAGNOSIS: </span>
-            <span class="diagnosis-text">${diagnosisText}</span>
+            <span class="diagnosis-text">${escapeHtml(diagnosisText)}</span>
           </div>` : ""}
 
           <!-- Rx Symbol & Medication Table -->
@@ -1101,14 +1105,14 @@ http.route({
           ${rx.advice ? `
           <div class="advice-section">
             <div class="advice-heading">Advice / सल्ला:</div>
-            <div class="advice-content-body">${rx.advice}</div>
+            <div class="advice-content-body">${escapeHtml(rx.advice)}</div>
           </div>` : ""}
 
           <!-- Next Visit / Follow-up (if present) -->
           ${rx.followup_date ? `
           <div class="marathi-item">
             <span class="marathi-label">फेरतपासणी (Next Visit):</span>
-            <span>${formatFollowup(rx.followup_date, rx.prescription_date)}</span>
+            <span>${escapeHtml(formatFollowup(rx.followup_date, rx.prescription_date))}</span>
           </div>` : ""}
 
           <!-- Doctor Signature -->

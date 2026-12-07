@@ -164,10 +164,7 @@ export async function syncPrescriptionBill(params: SyncPrescriptionBillParams): 
       ...treatmentDoneItems,
     ];
 
-    let existingBill = null;
-    try {
-      existingBill = await getBillByPrescriptionId(prescriptionId);
-    } catch {}
+    const existingBill = await getBillByPrescriptionId(prescriptionId);
 
     if (existingBill && existingBill.id) {
       await updateBill(existingBill.id, {
@@ -198,20 +195,17 @@ import { opdQueueService } from './opdQueue';
 export function updateLocalOpdQueue(
   opdVisitId?: string,
   referenceNumber?: string,
-  phoneNumber?: string
+  _phoneNumber?: string
 ): void {
   if (typeof window === 'undefined') return;
   try {
     const raw = localStorage.getItem('bhalme_opd_queue_v1');
-    if (!raw) return;
+    if (!raw || !opdVisitId) return;
     const q = JSON.parse(raw);
     let matched = false;
     let matchedId = '';
     const updated = q.map((item: any) => {
-      const isMatch =
-        (opdVisitId && item.id === opdVisitId) ||
-        (referenceNumber && item.uhid === referenceNumber) ||
-        (phoneNumber && item.phone === phoneNumber);
+      const isMatch = item.id === opdVisitId && (!referenceNumber || item.uhid === referenceNumber);
       if (isMatch) {
         matched = true;
         matchedId = item.id;

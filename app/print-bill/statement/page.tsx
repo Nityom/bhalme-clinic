@@ -50,14 +50,16 @@ function StatementContent() {
   const [bills, setBills] = useState<BillData[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [overallTotal, setOverallTotal] = useState(0);
-  const [overallPaid, setOverallPaid] = useState(0);
-  const [overallBalance, setOverallBalance] = useState(0);
-  const [patientName, setPatientName] = useState('');
+
+  useEffect(() => {
+    if (loading || error || bills.length === 0 || searchParams.get('autoPrint') !== 'true') return;
+    const timer = window.setTimeout(() => window.print(), 500);
+    return () => window.clearTimeout(timer);
+  }, [loading, error, bills.length, searchParams]);
 
   useEffect(() => {
     const fetchBills = async () => {
-      const ids = billIdsParam.split(',').filter(Boolean);
+      const ids = billIdsParam.split(',').filter(Boolean).slice(0, 1);
       if (ids.length === 0) {
         setError('No bill IDs provided');
         setLoading(false);
@@ -76,7 +78,7 @@ function StatementContent() {
         // Resolve doctor_name from each bill's linked prescription
         const doctorNameForBill = async (bill: any): Promise<{ signature: string; doctorName: string }> => {
           try {
-            if (bill.prescription_id) {
+            if (bill.prescription_id && !bill.prescription_id.startsWith('OPD_VISIT:') && !['DIRECT_BILL', 'IPD_DIRECT'].includes(bill.prescription_id)) {
               const rx = await convex.query(api.prescriptions.getById, { id: bill.prescription_id as any });
               if (rx?.doctor_name) {
                 const isGyn = /minal|swati|shillpa|shilpa|anjali|gyn/i.test(rx.doctor_name);
@@ -111,7 +113,7 @@ function StatementContent() {
               } catch {}
 
             const isPrescriptionBill = Boolean(
-              bill.prescription_id && !['DIRECT_BILL', 'IPD_DIRECT'].includes(bill.prescription_id)
+              bill.prescription_id && !bill.prescription_id.startsWith('OPD_VISIT:') && !['DIRECT_BILL', 'IPD_DIRECT'].includes(bill.prescription_id)
             );
             const filteredRaw = isPrescriptionBill && Array.isArray(bill.items)
               ? filterNonMedicineBillItems(bill.items)
@@ -160,14 +162,6 @@ function StatementContent() {
         );
 
         setBills(billDataList);
-        if (billDataList.length > 0) setPatientName(billDataList[0].patientName);
-
-        const totTotal = billDataList.reduce((s, b) => s + b.total, 0);
-        const totPaid = billDataList.reduce((s, b) => s + b.amountPaid, 0);
-        const totBalance = billDataList.reduce((s, b) => s + b.balance, 0);
-        setOverallTotal(totTotal);
-        setOverallPaid(totPaid);
-        setOverallBalance(totBalance);
       } catch (err) {
         console.error('Error fetching bills:', err);
         setError(err instanceof Error ? err.message : 'Failed to load bills');
@@ -206,60 +200,9 @@ function StatementContent() {
       <style>{`
         @media print {
           .no-print { display: none !important; }
-          .page-break { page-break-after: always; }
         }
       `}</style>
-
-      {/* Overall Summary — no-print */}
-      <div className="no-print max-w-3xl mx-auto mt-6 mb-4 p-4 bg-blue-50 border border-blue-200 rounded-lg">
-        <h2 className="text-lg font-bold text-blue-800 mb-3">
-          Statement for {patientName} — {bills.length} Bill{bills.length > 1 ? 's' : ''}
-        </h2>
-        <div className="grid grid-cols-3 gap-4 text-center mb-4">
-          <div className="bg-white rounded p-3 border">
-            <div className="text-xs text-gray-500">Total Billed</div>
-            <div className="font-bold text-lg">₹{overallTotal.toLocaleString('en-IN')}</div>
-          </div>
-          <div className="bg-white rounded p-3 border">
-            <div className="text-xs text-gray-500">Total Paid</div>
-            <div className="font-bold text-lg text-green-600">₹{overallPaid.toLocaleString('en-IN')}</div>
-          </div>
-          <div className="bg-white rounded p-3 border">
-            <div className="text-xs text-gray-500">Balance Due</div>
-            <div className={`font-bold text-lg ${overallBalance > 0 ? 'text-red-600' : 'text-green-600'}`}>
-              ₹{overallBalance.toLocaleString('en-IN')}
-            </div>
-          </div>
-        </div>
-        <button
-          onClick={() => window.print()}
-          className="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-6 rounded-lg"
-        >
-          Print All Bills
-        </button>
-      </div>
-
-      {/* Bills */}
-      {bills.map((bill, index) => (
-        <div key={index} className={index < bills.length - 1 ? 'page-break' : ''}>
-          <PrintableBill
-            {...bill}
-            signature={bill.signature}
-            doctorName={bill.doctorName}
-            paymentTransactions={bill.paymentTransactions}
-            showPrintButton={false}
-          />
-        </div>
-      ))}
-
-      <div className="no-print flex justify-center mt-6 mb-8">
-        <button
-          onClick={() => window.print()}
-          className="bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 px-8 rounded-lg shadow-lg"
-        >
-          Print All Bills
-        </button>
-      </div>
+      {bills[0] && <PrintableBill {...bills[0]} />}
     </>
   );
 }

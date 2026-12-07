@@ -1,0 +1,277 @@
+'use client';
+
+import React, { useEffect, useId, useRef, useState } from 'react';
+import { useMutation, useQuery } from 'convex/react';
+import { api } from '@/convex/_generated/api';
+import { hospitalConfig, resolveDoctorFeeConfig } from '@/config/hospital';
+import { isShillpaDoctor, isVipeenDoctor } from '@/lib/doctorColors';
+import { getOrCreatePatient } from '@/services/patients';
+import type { Patient } from '@/types/patient';
+import PatientSearchInput from '@/components/PatientSearchInput';
+
+export type RegistrationPaymentMode = 'Cash' | 'UPI' | 'Card' | 'Free / Exempt' | 'Pay Later';
+export type RegistrationValues = {
+  name: string;
+  phone: string;
+  age: string;
+  sex: 'Male' | 'Female' | 'Other';
+  address: string;
+  doctor: string;
+  paymentAmount: string;
+  paymentMode: RegistrationPaymentMode;
+};
+
+const isGynaeDoctor = (d?: { id: string; specialty: string }) => d?.id === 'dr-minal-bhalme' || d?.specialty === 'gynecology';
+
+const resolveDoctorName = (rawDoctor?: string) => {
+  if (!rawDoctor) return null;
+  const clean = rawDoctor.trim().toLowerCase();
+  const exact = hospitalConfig.doctors.find(d => d.name.toLowerCase() === clean);
+  if (exact) return exact.name;
+  if (isShillpaDoctor(rawDoctor)) return hospitalConfig.doctors.find(isGynaeDoctor)?.name || null;
+  if (isVipeenDoctor(rawDoctor)) return hospitalConfig.doctors.find(d => !isGynaeDoctor(d))?.name || null;
+  return null;
+};
+
+export default function PatientRegistrationForm({ mode, patients, initialPatient, initialDoctor, onCancel, onWalkIn, onBooked }: {
+  mode: 'walkin' | 'appointment'; patients: Patient[]; initialPatient?: Patient | null; initialDoctor?: string;
+  onCancel: () => void; onWalkIn?: (values: RegistrationValues, patient: Patient | null) => Promise<void>; onBooked?: () => void;
+}) {
+  const firstDoctor = initialDoctor && initialDoctor !== 'All' ? initialDoctor : hospitalConfig.doctors[0].name;
+  const defaultSex = (doctor: string) => isGynaeDoctor(hospitalConfig.doctors.find(d => d.name === doctor)) ? 'Female' : 'Male';
+  const doctors = useQuery(api.doctors.list, mode === 'walkin' ? {} : 'skip');
+  const initialFee = resolveDoctorFeeConfig(firstDoctor).firstVisit;
+  const [values, setValues] = useState<RegistrationValues>({
+    name: initialPatient?.name || '',
+    phone: initialPatient?.phone_number || '',
+    age: initialPatient?.age != null ? String(initialPatient.age) : '',
+    sex: (initialPatient?.sex as RegistrationValues['sex']) || defaultSex(firstDoctor),
+    address: initialPatient?.address || '',
+    doctor: firstDoctor,
+    paymentAmount: String(initialFee),
+    paymentMode: 'Cash',
+  });
+  const [patient, setPatient] = useState<Patient | null>(initialPatient || null);
+  const [manualGender, setManualGender] = useState(false);
+  const manualFeeRef = useRef(false);
+  const manualDoctorRef = useRef(false);
+  const appliedDoctorKeyRef = useRef('');
+  const [date, setDate] = useState('');
+  const [time, setTime] = useState('');
+  const [notes, setNotes] = useState('');
+  const [busy, setBusy] = useState(false);
+  const lock = useRef(false);
+  const doctorGroupName = useId();
+  const paymentGroupName = useId();
+  const [error, setError] = useState('');
+  const createAppointment = useMutation(api.appointments.create);
+  const bookedSlots = useQuery(api.appointments.getBookedSlots, mode === 'appointment' && date && values.doctor ? { date, doctor_name: values.doctor } : 'skip');
+  const patientLookupKey = patient ? String(patient.id || patient.reference_number || patient.phone_number || patient.name) : '';
+  const lastVisits = useQuery(
+    api.prescriptions.getLastVisitsForPatients,
+    patientLookupKey && (patient?.reference_number || patient?.phone_number)
+      ? { items: [{ key: patientLookupKey, uhid: patient.reference_number || undefined, phone: patient.phone_number || undefined }] }
+      : 'skip'
+  );
+  const feeConfig = resolveDoctorFeeConfig(values.doctor, doctors);
+  const lastVisitDate = patientLookupKey ? lastVisits?.[patientLookupKey]?.date : undefined;
+  const isFollowupWithinValidity = (() => {
+    if (!lastVisitDate) return false;
+    const visitMs = new Date(`${lastVisitDate}T00:00:00`).getTime();
+    if (Number.isNaN(visitMs)) return false;
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const diffDays = Math.round((today.getTime() - visitMs) / (1000 * 60 * 60 * 24));
+    return diffDays >= 0 && diffDays <= feeConfig.followupValidityDays;
+  })();
+  const suggestedFee = isFollowupWithinValidity ? feeConfig.followupVisit : feeConfig.firstVisit;
+
+  useEffect(() => {
+    if (mode !== 'walkin' || manualFeeRef.current) return;
+    if (values.paymentMode === 'Free / Exempt' || values.paymentMode === 'Pay Later') return;
+    const nextAmount = String(suggestedFee);
+    setValues(v => (v.paymentAmount === nextAmount ? v : { ...v, paymentAmount: nextAmount }));
+  }, [mode, suggestedFee, values.paymentMode]);
+
+  useEffect(() => {
+    if (!patientLookupKey || !lastVisits || manualDoctorRef.current) return;
+    if (appliedDoctorKeyRef.current === patientLookupKey) return;
+    const visitDoctor = lastVisits[patientLookupKey]?.doctor;
+    const resolved = resolveDoctorName(visitDoctor);
+    appliedDoctorKeyRef.current = patientLookupKey;
+    if (resolved) {
+      setValues(v => (v.doctor === resolved ? v : { ...v, doctor: resolved }));
+    }
+  }, [patientLookupKey, lastVisits]);
+  const selectPatient = (p: Patient) => {
+    manualDoctorRef.current = false;
+    manualFeeRef.current = false;
+    appliedDoctorKeyRef.current = '';
+    setPatient(p);
+    setValues(v => ({ ...v, name: p.name, phone: p.phone_number, age: String(p.age ?? ''), sex: p.sex as RegistrationValues['sex'], address: p.address || '' }));
+  };
+  const isGynaeSelected = isGynaeDoctor(hospitalConfig.doctors.find(d => d.name === values.doctor));
+  const input = 'mt-1.5 h-14 w-full rounded-xl border border-slate-300 bg-white px-4 text-base text-slate-900 outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-100 max-[1100px]:h-11 [@media(max-height:800px)]:h-10';
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault(); if (lock.current) return; setError('');
+    if (!values.name.trim() || !/^\d{10}$/.test(values.phone) || values.age === '' || Number(values.age) < 0 || !values.doctor) { setError('Enter a name, 10-digit mobile number, valid age and doctor.'); return; }
+    if (mode === 'walkin' && values.paymentMode !== 'Free / Exempt' && values.paymentMode !== 'Pay Later') {
+      const parsedAmount = Number(values.paymentAmount);
+      if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+        setError('Enter a payment amount greater than ₹0, or choose Free / Exempt or Pay Later.');
+        return;
+      }
+    }
+    if (mode === 'appointment' && (!date || !time)) { setError('Choose an appointment date and time.'); return; }
+    if (mode === 'appointment' && (!bookedSlots || bookedSlots.includes(time))) { setError(bookedSlots ? 'This time is already booked for the selected doctor.' : 'Checking availability. Please try again.'); return; }
+    lock.current = true; setBusy(true);
+    try {
+      if (mode === 'walkin') await onWalkIn?.(values, patient);
+      else {
+        const matched = patient && patient.name.trim().toLowerCase() === values.name.trim().toLowerCase() && patient.phone_number === values.phone ? patient : null;
+        const saved = matched || await getOrCreatePatient({ name: values.name.trim(), phone_number: values.phone, age: Number(values.age), sex: values.sex, address: values.address.trim() || undefined });
+        await createAppointment({ name: saved.name, phone: saved.phone_number, age: String(saved.age), address: saved.address || undefined, doctor_name: values.doctor, date, time, notes: notes.trim() || undefined, status: 'CONFIRMED', is_offline: true });
+        onBooked?.();
+      }
+    } catch (e: any) { setError(e?.message || 'Unable to save. Please try again.'); } finally { lock.current = false; setBusy(false); }
+  };
+  return <form onSubmit={submit} className="flex min-h-[650px] flex-col rounded-2xl border border-slate-200 bg-white p-8 shadow-sm max-[1100px]:min-h-0 max-[1100px]:p-6 [@media(max-height:800px)]:min-h-0 [@media(max-height:800px)]:p-4 max-[800px]:p-4">
+    <div className="grid gap-7 max-[1100px]:gap-4 [@media(max-height:800px)]:gap-3">
+      <div className="grid gap-5 sm:grid-cols-2"><label className="text-sm font-semibold text-slate-700">Full Name <span className="text-red-600">*</span><PatientSearchInput value={values.name} searchType="name" required patients={patients} onChange={name => { setValues(v => ({ ...v, name })); if (patient && name !== patient.name) setPatient(null); }} onSelectPatient={selectPatient} inputClassName={`${input} !pl-10 !pr-9`} /></label><label className="text-sm font-semibold text-slate-700">Mobile Number <span className="text-red-600">*</span><PatientSearchInput value={values.phone} searchType="phone" required patients={patients} onChange={phone => { setValues(v => ({ ...v, phone: phone.replace(/\D/g, '').slice(0, 10) })); if (patient && phone !== patient.phone_number) setPatient(null); }} onSelectPatient={selectPatient} inputClassName={`${input} !pl-10 !pr-9`} /></label></div>
+      <div className="grid gap-5 sm:grid-cols-2"><label className="text-sm font-semibold text-slate-700">Age <span className="text-red-600">*</span><input className={input} type="number" min="0" max="150" required value={values.age} onChange={e => setValues({ ...values, age: e.target.value })}/></label><label className="text-sm font-semibold text-slate-700">Gender <span className="text-red-600">*</span><select className={input} value={values.sex} onChange={e => { setManualGender(true); setValues({ ...values, sex: e.target.value as RegistrationValues['sex'] }); }}><option>Male</option><option>Female</option><option>Other</option></select></label></div>
+      <label className="text-sm font-semibold text-slate-700">Address / City<textarea className={`${input} h-[90px] resize-y py-3 max-[1100px]:h-16 [@media(max-height:800px)]:h-14`} value={values.address} onChange={e => setValues({ ...values, address: e.target.value })}/></label>
+      <fieldset className="m-0 border-0 p-0">
+        <legend className="mb-1.5 text-sm font-semibold text-slate-700">Consulting Doctor <span aria-hidden="true" className="text-red-600">*</span></legend>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {hospitalConfig.doctors.map(d => {
+            const isSelected = values.doctor === d.name;
+            const isPink = isGynaeDoctor(d);
+            const subtitle = d.designation || d.subSpecialty || d.specialty;
+            return (
+              <label
+                key={d.id}
+                className={`relative flex cursor-pointer items-center justify-between gap-3 rounded-xl border-2 p-3.5 text-left transition-colors focus-within:outline-2 focus-within:outline-offset-2 ${
+                  isSelected
+                    ? isPink
+                      ? 'border-[#f472b6] bg-[#fdf2f8] text-[#500724] shadow-sm focus-within:outline-[#be185d]'
+                      : 'border-[#62ad83] bg-[#eff7f1] text-[#12372c] shadow-sm focus-within:outline-[#176e56]'
+                    : 'border-[#e2e8f0] bg-[#f8fafc] text-[#334155] hover:bg-[#f1f5f9] focus-within:outline-[#176e56]'
+                }`}
+              >
+                <input
+                  type="radio"
+                  name={doctorGroupName}
+                  value={d.name}
+                  checked={isSelected}
+                  required
+                  onChange={() => {
+                    manualDoctorRef.current = true;
+                    const doctor = d.name;
+                    setValues(v => ({
+                      ...v,
+                      doctor,
+                      sex: !patient && !manualGender && isPink ? 'Female' : v.sex,
+                    }));
+                  }}
+                  className="sr-only"
+                />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 text-sm font-bold">
+                    <span
+                      aria-hidden="true"
+                      className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                        isSelected ? (isPink ? 'bg-[#db2777]' : 'bg-[#247e5d]') : 'bg-[#94a3b8]'
+                      }`}
+                    />
+                    <span className="truncate">{d.name}</span>
+                  </div>
+                  <p className="mt-0.5 text-xs opacity-80">{subtitle}</p>
+                </div>
+                {isSelected && (
+                  <span aria-hidden="true" className={`shrink-0 text-sm font-bold ${isPink ? 'text-[#be185d]' : 'text-[#176e56]'}`}>
+                    ✓
+                  </span>
+                )}
+              </label>
+            );
+          })}
+        </div>
+      </fieldset>
+      {mode === 'walkin' && (
+        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span className="text-sm font-semibold text-slate-800">Consultation Payment</span>
+              <span className="ml-2 text-xs text-slate-500">
+                ({isFollowupWithinValidity ? `Follow-up fee ₹${suggestedFee}` : `Standard fee ₹${suggestedFee}`})
+              </span>
+            </div>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-[1fr_170px] sm:items-end">
+            <fieldset className="m-0 border-0 p-0">
+              <legend className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">Payment Mode</legend>
+              <div className="flex flex-wrap gap-2">
+                {(['Cash', 'UPI', 'Card', 'Free / Exempt', 'Pay Later'] as const).map((pm) => {
+                  const active = values.paymentMode === pm;
+                  return (
+                    <label
+                      key={pm}
+                      className={`cursor-pointer rounded-lg border px-3 py-2 text-xs font-bold transition-colors ${
+                        active
+                          ? isGynaeSelected
+                            ? 'border-[#db2777] bg-[#fdf2f8] text-[#9d174d]'
+                            : 'border-[#176e56] bg-[#eff7f1] text-[#12372c]'
+                          : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name={paymentGroupName}
+                        value={pm}
+                        checked={active}
+                        onChange={() => {
+                          if (pm === 'Free / Exempt' || pm === 'Pay Later') {
+                            setValues(v => ({ ...v, paymentMode: pm, paymentAmount: '0' }));
+                          } else {
+                            setValues(v => ({
+                              ...v,
+                              paymentMode: pm,
+                              paymentAmount:
+                                v.paymentMode === 'Free / Exempt' || v.paymentMode === 'Pay Later' || !v.paymentAmount || v.paymentAmount === '0'
+                                  ? String(suggestedFee)
+                                  : v.paymentAmount,
+                            }));
+                          }
+                        }}
+                        className="sr-only"
+                      />
+                      {pm}
+                    </label>
+                  );
+                })}
+              </div>
+            </fieldset>
+            <label className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              Amount (₹)
+              <input
+                type="number"
+                min="0"
+                step="1"
+                disabled={values.paymentMode === 'Free / Exempt' || values.paymentMode === 'Pay Later'}
+                value={values.paymentAmount}
+                onChange={e => {
+                  manualFeeRef.current = true;
+                  setValues(v => ({ ...v, paymentAmount: e.target.value }));
+                }}
+                className="mt-1.5 h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-base font-bold text-slate-900 outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-100 disabled:bg-slate-100 disabled:text-slate-400"
+              />
+            </label>
+          </div>
+        </div>
+      )}
+      {mode === 'appointment' && <><div className="grid gap-5 sm:grid-cols-2"><label className="text-sm font-semibold text-slate-700">Appointment Date <span className="text-red-600">*</span><input className={input} type="date" required value={date} onChange={e => setDate(e.target.value)}/></label><label className="text-sm font-semibold text-slate-700">Appointment Time <span className="text-red-600">*</span><input className={input} type="time" required value={time} onChange={e => setTime(e.target.value)}/>{time && bookedSlots?.includes(time) && <span className="mt-1 block text-sm text-red-700">This time is already booked.</span>}</label></div><label className="text-sm font-semibold text-slate-700">Reason / Notes <span className="font-normal text-slate-500">(optional)</span><input className={input} value={notes} onChange={e => setNotes(e.target.value)}/></label></>}
+    </div>
+    {error && <p role="alert" className="mt-4 text-sm text-red-700">{error}</p>}
+    <div className="mt-auto flex flex-wrap justify-end gap-3 pt-8 max-[1100px]:pt-4 [@media(max-height:800px)]:pt-4"><button type="button" onClick={onCancel} disabled={busy} className="h-12 cursor-pointer rounded-xl border border-[#cbd5e1] bg-[#ffffff] px-5 text-sm font-semibold text-[#334155] hover:bg-[#f8fafc]">Cancel</button><button type="submit" disabled={busy} className={`h-12 cursor-pointer rounded-xl px-6 text-sm font-semibold text-[#ffffff] disabled:opacity-50 ${isGynaeSelected ? "bg-[#be185d] hover:bg-[#9d174d]" : "bg-[#176e56] hover:bg-[#155944]"}`}>{busy ? 'Saving…' : mode === 'walkin' ? 'Generate Token & Add to Queue' : 'Confirm Appointment'}</button></div>
+  </form>;
+}

@@ -140,7 +140,7 @@ export function generateBillDoc(billData: BillData): jsPDF {
 
   doc.setFontSize(8);
   centerText(
-    'Station Road, Wardha (M.S.) - 442001',
+    'Main Road, Wardha (M.S.) - 442001',
     yPos,
     8
   );
@@ -165,8 +165,8 @@ export function generateBillDoc(billData: BillData): jsPDF {
   doc.text(
     dateText,
     pageWidth -
-      margin -
-      (doc.getStringUnitWidth(dateText) * 12) / doc.internal.scaleFactor,
+    margin -
+    (doc.getStringUnitWidth(dateText) * 12) / doc.internal.scaleFactor,
     yPos
   );
   yPos += 10;
@@ -196,7 +196,7 @@ export function generateBillDoc(billData: BillData): jsPDF {
     colWidth -
     5 -
     (doc.getStringUnitWidth(billData.invoice.number || '') * 10) /
-      doc.internal.scaleFactor;
+    doc.internal.scaleFactor;
   doc.text(billData.invoice.number || '', invoiceNoX, yPos);
 
   const dateX =
@@ -204,7 +204,7 @@ export function generateBillDoc(billData: BillData): jsPDF {
     colWidth -
     5 -
     (doc.getStringUnitWidth(billData.invoice.date || '') * 10) /
-      doc.internal.scaleFactor;
+    doc.internal.scaleFactor;
   doc.text(billData.invoice.date || '', dateX, yPos + 7);
 
   const paymentMethodX =
@@ -212,7 +212,7 @@ export function generateBillDoc(billData: BillData): jsPDF {
     colWidth -
     5 -
     (doc.getStringUnitWidth(billData.invoice.paymentMethod || '') * 10) /
-      doc.internal.scaleFactor;
+    doc.internal.scaleFactor;
   doc.text(billData.invoice.paymentMethod || 'Cash', paymentMethodX, yPos + 14);
 
   doc.text('Payment Status:', leftCol, yPos + 21);
@@ -221,7 +221,7 @@ export function generateBillDoc(billData: BillData): jsPDF {
     colWidth -
     5 -
     (doc.getStringUnitWidth(billData.invoice.paymentStatus || '') * 10) /
-      doc.internal.scaleFactor;
+    doc.internal.scaleFactor;
   doc.text(billData.invoice.paymentStatus || 'PENDING', paymentStatusX, yPos + 21);
 
   yPos += 7;
@@ -237,7 +237,7 @@ export function generateBillDoc(billData: BillData): jsPDF {
     pageWidth -
     margin -
     (doc.getStringUnitWidth(billData.patient.name || '') * 10) /
-      doc.internal.scaleFactor;
+    doc.internal.scaleFactor;
   doc.text(billData.patient.name || 'Patient', patientNameX, yPos);
 
   const ageSexText = `${billData.patient.age || '—'} / ${billData.patient.sex || '—'}`;
@@ -252,7 +252,7 @@ export function generateBillDoc(billData: BillData): jsPDF {
       pageWidth -
       margin -
       (doc.getStringUnitWidth(billData.patient.reference_number) * 10) /
-        doc.internal.scaleFactor;
+      doc.internal.scaleFactor;
     doc.text(billData.patient.reference_number, refNumberX, yPos + 14);
   }
 
@@ -344,16 +344,16 @@ export function generateBillDoc(billData: BillData): jsPDF {
     hasConsultationFee || !billData.financials?.consultationFee
       ? billData.items
       : [
-          ...billData.items,
-          {
-            id: billData.items.length + 1,
-            description: 'Consultation Fee',
-            quantity: 1,
-            unitPrice: billData.financials.consultationFee,
-            total: billData.financials.consultationFee,
-            itemType: 'consultation',
-          },
-        ];
+        ...billData.items,
+        {
+          id: billData.items.length + 1,
+          description: 'Consultation Fee',
+          quantity: 1,
+          unitPrice: billData.financials.consultationFee,
+          total: billData.financials.consultationFee,
+          itemType: 'consultation',
+        },
+      ];
 
   allItems.forEach((item, index) => {
     if (index % 2 === 0) {
@@ -578,16 +578,16 @@ export function convertBillRecordToBillData(
 ): BillData {
   const items: BillItem[] = Array.isArray(bill.items)
     ? bill.items.map((item: any, idx: number) => ({
-        id: item.id || idx + 1,
-        description: item.description || '',
-        quantity: parseFloat(item.quantity) || 1,
-        unitPrice: parseFloat(item.unitPrice || item.unit_price) || 0,
-        total:
-          parseFloat(item.total) ||
-          (parseFloat(item.quantity) || 1) *
-            (parseFloat(item.unitPrice || item.unit_price) || 0),
-        itemType: item.itemType || item.item_type || 'other',
-      }))
+      id: item.id || idx + 1,
+      description: item.description || '',
+      quantity: parseFloat(item.quantity) || 1,
+      unitPrice: parseFloat(item.unitPrice || item.unit_price) || 0,
+      total:
+        parseFloat(item.total) ||
+        (parseFloat(item.quantity) || 1) *
+        (parseFloat(item.unitPrice || item.unit_price) || 0),
+      itemType: item.itemType || item.item_type || 'other',
+    }))
     : [];
 
   const consultationItem = items.find((i) => i.itemType === 'consultation');

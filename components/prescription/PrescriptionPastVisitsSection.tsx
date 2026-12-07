@@ -22,6 +22,7 @@ export default function PrescriptionPastVisitsSection({
 }: PrescriptionPastVisitsSectionProps) {
   const [pastVisits, setPastVisits] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState(false);
   const [expandedVisitId, setExpandedVisitId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -37,6 +38,9 @@ export default function PrescriptionPastVisitsSection({
     }
 
     let isMounted = true;
+    setPastVisits([]);
+    setExpandedVisitId(null);
+    setLoadError(false);
     const fetchVisits = async () => {
       setLoading(true);
       try {
@@ -55,6 +59,7 @@ export default function PrescriptionPastVisitsSection({
         }
       } catch (err) {
         console.warn('Could not fetch past visits:', err);
+        if (isMounted) setLoadError(true);
       } finally {
         if (isMounted) setLoading(false);
       }
@@ -133,7 +138,7 @@ export default function PrescriptionPastVisitsSection({
             <div className="w-6 h-6 border-2 border-emerald-600 border-t-transparent rounded-full animate-spin mx-auto" />
             <p className="text-xs font-semibold">Loading past visits...</p>
           </div>
-        ) : pastVisits.length === 0 ? (
+        ) : loadError ? (<div role="alert" className="p-4 text-sm text-red-700">Could not load patient history. Please retry.</div>) : pastVisits.length === 0 ? (
           <div className="p-6 text-center text-slate-400 bg-slate-50/60 rounded-xl border border-slate-100">
             <FileText className="w-8 h-8 mx-auto text-slate-300 mb-2" />
             <p className="text-sm font-semibold text-slate-700">No Previous Visits Recorded</p>

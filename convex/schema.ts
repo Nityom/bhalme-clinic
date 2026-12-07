@@ -61,22 +61,37 @@ export default defineSchema({
   patients: defineTable({
     reference_number: v.string(),
     name: v.string(),
+    name_lower: v.optional(v.string()),
     age: v.string(),
     sex: v.union(v.literal("Male"), v.literal("Female"), v.literal("Other")),
     phone_number: v.string(),
     address: v.optional(v.string()),
     email: v.optional(v.string()),
     whatsapp_number: v.optional(v.string()),
+    identity_hash: v.optional(v.string()),
     search_terms: v.optional(v.string()),
+    last_visit_date: v.optional(v.string()),
+    previous_visit_date: v.optional(v.string()),
+    visit_dates_initialized: v.optional(v.boolean()),
   })
     .index("by_phone", ["phone_number"])
     .index("by_reference", ["reference_number"])
+    .index("by_name_lower", ["name_lower"])
+    .index("by_identity_hash", ["identity_hash"])
     .searchIndex("search_name", {
       searchField: "name",
     })
     .searchIndex("search_substrings", {
       searchField: "search_terms",
     }),
+
+  // Staged search index. Patient documents remain authoritative during migration.
+  patient_search: defineTable({
+    patient_id: v.id("patients"),
+    search_terms: v.string(),
+  })
+    .index("by_patient", ["patient_id"])
+    .searchIndex("search_terms", { searchField: "search_terms" }),
 
   prescriptions: defineTable({
     patient_name: v.string(),
@@ -212,6 +227,16 @@ export default defineSchema({
     .index("by_patient", ["patient_id"])
     .index("by_date", ["payment_date"]),
 
+  payment_transaction_audit: defineTable({
+    bill_id: v.string(),
+    transaction_id: v.id("payment_transactions"),
+    action: v.union(v.literal("CORRECTED")),
+    reason: v.string(),
+    before: v.any(),
+    after: v.any(),
+    changed_at: v.number(),
+  }).index("by_bill", ["bill_id"]),
+
   appointments: defineTable({
     name: v.optional(v.string()),
     phone: v.optional(v.string()),
@@ -232,6 +257,7 @@ export default defineSchema({
     reminder_note: v.optional(v.string()),
     reminder_minutes_before: v.optional(v.number()),
     is_offline: v.optional(v.boolean()),
+    walk_in: v.optional(v.boolean()),
     created_at: v.optional(v.number()),
     updated_at: v.optional(v.number()),
   })
@@ -471,6 +497,8 @@ export default defineSchema({
     reference_number: v.optional(v.string()),
     prescription_id: v.optional(v.string()),
     investigation_type: v.string(), // "OPG", "IOPAR", "CBCT", "Lateral Ceph", "Blood Test", etc.
+    investigation_status: v.optional(v.string()),
+    report_storage_id: v.optional(v.id("_storage")),
     investigation_date: v.string(), // YYYY-MM-DD
     doctor_name: v.optional(v.string()),
     technician_name: v.optional(v.string()),

@@ -237,7 +237,8 @@ export function saveSectionCustomTemplate(
   sectionKey: string,
   name: string,
   data: any,
-  category = 'Custom'
+  category = 'Custom',
+  existingId?: string,
 ): ClinicalSectionPreset {
   const current = getSectionCustomTemplates(sectionKey);
   const cleanName = cleanTemplateName(name);
@@ -248,20 +249,20 @@ export function saveSectionCustomTemplate(
     if (Array.isArray(data)) {
       normalizedData = data
         .map((t: any) => ({
-          name: String(t.name || (typeof t === 'string' ? t : '')).trim(),
-          by_when: String(t.by_when && t.by_when !== 'Next Visit' ? t.by_when : '').trim(),
+          name: String(t?.name || (typeof t === 'string' ? t : '')).trim(),
+          by_when: String(t?.by_when ?? ''),
         }))
         .filter((t: any) => t.name.length > 0);
     }
   }
 
   const newPreset: ClinicalSectionPreset = {
-    id: `tmpl_${sectionKey}_${Date.now()}`,
+    id: existingId ?? `tmpl_${sectionKey}_${Date.now()}`,
     name: cleanName,
     category,
     data: normalizedData,
   };
-  const updated = [newPreset, ...current];
+  const updated = [newPreset, ...current.filter((preset) => preset.id !== newPreset.id)];
   try {
     localStorage.setItem(`${SECTION_STORAGE_PREFIX}${sectionKey}`, JSON.stringify(updated));
     if (typeof window !== 'undefined') {

@@ -6,7 +6,7 @@ import { PenTool, Eraser, Paperclip, FilePlus, Image as ImageIcon, Maximize2, Mi
 interface HealthPlixDrawingBoardProps {
   value?: string; // Data URL of the drawing
   onChange?: (dataUrl: string) => void;
-  storageKey?: string; // Optional custom key for localStorage persistence
+  storageKey?: string | null; // Optional custom key for localStorage persistence
 }
 
 export default function HealthPlixDrawingBoard({
@@ -106,7 +106,7 @@ export default function HealthPlixDrawingBoard({
       const dataUrl = canvas.toDataURL('image/png');
       activeImageSrcRef.current = dataUrl;
       try {
-        localStorage.setItem(storageKey, dataUrl);
+        if (storageKey) localStorage.setItem(storageKey, dataUrl);
       } catch { }
       isInternalUpdateRef.current = true;
       if (onChange) {
@@ -171,11 +171,11 @@ export default function HealthPlixDrawingBoard({
   useEffect(() => {
     if (typeof window === 'undefined') return;
     try {
-      const savedBg = localStorage.getItem(storageKey + '_bg');
+      const savedBg = storageKey ? localStorage.getItem(storageKey + '_bg') : null;
       if (savedBg) {
         originalImageSrcRef.current = savedBg;
       }
-      const saved = localStorage.getItem(storageKey);
+      const saved = storageKey ? localStorage.getItem(storageKey) : null;
       if (saved) {
         setHasAttachedImage(true);
         activeImageSrcRef.current = saved;
@@ -191,7 +191,7 @@ export default function HealthPlixDrawingBoard({
         activeImageSrcRef.current = srcToLoad;
         originalImageSrcRef.current = srcToLoad;
         try {
-          localStorage.setItem(storageKey + '_bg', srcToLoad);
+          if (storageKey) localStorage.setItem(storageKey + '_bg', srcToLoad);
         } catch { }
         setHasAttachedImage(true);
         drawImageOnCanvas(srcToLoad, 'fill-width');
@@ -210,7 +210,7 @@ export default function HealthPlixDrawingBoard({
       activeImageSrcRef.current = srcToLoad;
       originalImageSrcRef.current = srcToLoad;
       try {
-        localStorage.setItem(storageKey + '_bg', srcToLoad);
+        if (storageKey) localStorage.setItem(storageKey + '_bg', srcToLoad);
       } catch { }
       setHasAttachedImage(true);
       drawImageOnCanvas(srcToLoad, fitMode);
@@ -245,12 +245,12 @@ export default function HealthPlixDrawingBoard({
       activeImageSrcRef.current = dataUrl;
       setHasAttachedImage(true);
       try {
-        localStorage.setItem(storageKey + '_bg', dataUrl);
+        if (storageKey) localStorage.setItem(storageKey + '_bg', dataUrl);
       } catch { }
       drawImageOnCanvas(dataUrl, 'fill-width');
 
       try {
-        localStorage.setItem(storageKey, dataUrl);
+        if (storageKey) localStorage.setItem(storageKey, dataUrl);
       } catch (err) {
         console.warn('LocalStorage quota or storage error for drawing image:', err);
       }
@@ -377,7 +377,7 @@ export default function HealthPlixDrawingBoard({
       activeImageSrcRef.current = dataUrl;
       isInternalUpdateRef.current = true;
       try {
-        localStorage.setItem(storageKey, dataUrl);
+        if (storageKey) localStorage.setItem(storageKey, dataUrl);
       } catch (err) {
         console.warn('LocalStorage error while saving drawing:', err);
       }
@@ -412,7 +412,7 @@ export default function HealthPlixDrawingBoard({
       activeImageSrcRef.current = dataUrl;
       isInternalUpdateRef.current = true;
       try {
-        localStorage.setItem(storageKey, dataUrl);
+        if (storageKey) localStorage.setItem(storageKey, dataUrl);
       } catch { }
       if (onChange) onChange(dataUrl);
     } catch (err) {
@@ -445,7 +445,7 @@ export default function HealthPlixDrawingBoard({
       activeImageSrcRef.current = dataUrl;
       isInternalUpdateRef.current = true;
       try {
-        localStorage.setItem(storageKey, dataUrl);
+        if (storageKey) localStorage.setItem(storageKey, dataUrl);
       } catch { }
       if (onChange) onChange(dataUrl);
     } catch (err) {
@@ -503,8 +503,8 @@ export default function HealthPlixDrawingBoard({
     setHasAttachedImage(false);
 
     try {
-      localStorage.removeItem(storageKey);
-      localStorage.removeItem(storageKey + '_bg');
+      if (storageKey) localStorage.removeItem(storageKey);
+      if (storageKey) localStorage.removeItem(storageKey + '_bg');
     } catch { }
 
     isInternalUpdateRef.current = true;
@@ -537,8 +537,8 @@ export default function HealthPlixDrawingBoard({
     setCanvasHeight(480);
 
     try {
-      localStorage.removeItem(storageKey);
-      localStorage.removeItem(storageKey + '_bg');
+      if (storageKey) localStorage.removeItem(storageKey);
+      if (storageKey) localStorage.removeItem(storageKey + '_bg');
     } catch { }
 
     if (fileInputRef.current) {

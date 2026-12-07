@@ -24,28 +24,36 @@ export default function PrescriptionPastVisitsModal({
 }: PrescriptionPastVisitsModalProps) {
   const [pastVisits, setPastVisits] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState(false);
   const [selectedVisitId, setSelectedVisitId] = useState<string | null>(null);
   const [isModalTimelineExpanded, setIsModalTimelineExpanded] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
 
+    setPastVisits([]);
+    setSelectedVisitId(null);
+    setLoadError(false);
+    let active = true;
     const fetchPastVisits = async () => {
       setLoading(true);
       try {
         const visits = await getAllPrescriptionsForPatient(patientReference, patientPhone, patientName);
+        if (!active) return;
         setPastVisits(visits);
         if (visits.length > 0) {
           setSelectedVisitId(String(visits[0].id || (visits[0] as any)._id));
         }
       } catch (err) {
         console.error('Error fetching past prescriptions:', err);
+        if (active) setLoadError(true);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
 
     fetchPastVisits();
+    return () => { active = false; };
   }, [isOpen, patientPhone, patientName, patientReference]);
 
   if (!isOpen) return null;
@@ -108,7 +116,7 @@ export default function PrescriptionPastVisitsModal({
                 <Clock className="w-5 h-5 animate-spin mx-auto mb-1 text-emerald-600" />
                 <span>Loading past visits...</span>
               </div>
-            ) : pastVisits.length === 0 ? (
+            ) : loadError ? (<p role="alert" className="p-4 text-sm text-red-700">Could not load patient history. Please retry.</p>) : pastVisits.length === 0 ? (
               <div className="py-8 text-center text-slate-400 px-3">
                 <Calendar className="w-6 h-6 mx-auto mb-1 text-slate-300" />
                 <p className="font-semibold text-slate-600">No past visits found</p>

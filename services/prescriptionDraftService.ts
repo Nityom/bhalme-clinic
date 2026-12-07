@@ -96,8 +96,8 @@ export function hasMeaningfulDraftContent(draft: Partial<PrescriptionDraftData>)
   return false;
 }
 
-export function savePrescriptionDraft(draft: PrescriptionDraftData): void {
-  if (typeof window === 'undefined') return;
+export function savePrescriptionDraft(draft: PrescriptionDraftData): boolean {
+  if (typeof window === 'undefined') return false;
   try {
     const serialized = JSON.stringify(draft);
     localStorage.setItem(`bhalme_rx_draft_${draft.patientKey}`, serialized);
@@ -133,8 +133,10 @@ export function savePrescriptionDraft(draft: PrescriptionDraftData): void {
     localStorage.setItem('bhalme_rx_drafts_index', JSON.stringify(updatedIndex));
 
     window.dispatchEvent(new CustomEvent('bhalme_rx_draft_changed', { detail: { patientKey: draft.patientKey } }));
+    return true;
   } catch (err) {
     console.warn('Could not save prescription draft:', err);
+    return false;
   }
 }
 

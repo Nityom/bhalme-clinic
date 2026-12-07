@@ -1,13 +1,12 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { Edit2, Undo2, Sparkles, Plus, Check, X, Search, Trash2 } from 'lucide-react';
+import { Edit2, Undo2, Sparkles, Check, X, Search, Trash2 } from 'lucide-react';
 import SectionTemplatePicker from '@/components/SectionTemplatePicker';
 import AutoResizeTextarea from './AutoResizeTextarea';
 import PrescriptionFieldRow from './PrescriptionFieldRow';
 import PrescriptionReferralField from './PrescriptionReferralField';
 import PrescriptionEntryDetails from './PrescriptionEntryDetails';
-import { PrescriptionTypingLanguagePicker } from './PrescriptionTypingLanguage';
 import PrescriptionTypingSuggestions from './PrescriptionTypingSuggestions';
 import { usePrescriptionTransliteration } from './usePrescriptionTransliteration';
 import {
@@ -17,6 +16,16 @@ import {
   ClinicalSectionPreset,
 } from '@/services/clinicalSectionPresets';
 import { getAllTemplates, cleanTemplateName } from '@/services/templates';
+import {
+  DEFAULT_FIELD_SUGGESTIONS,
+  TEST_PAIR_KEY,
+  getCustomPairs,
+  getFieldSuggestions,
+  getSavedPair,
+  recordFieldHistory,
+  savePair,
+  type TestPair,
+} from '@/lib/clinicalFieldPairs';
 
 export interface TestRequestedItem {
   id: string;
@@ -54,8 +63,7 @@ export function parseTestsFromTemplate(val: any): Array<{ id: string; name: stri
         const byMatch = line.match(/\((?:by:?\s*)([^)]+)\)/i);
         if (byMatch) {
           const testName = line.replace(/\((?:by:?\s*)([^)]+)\)/i, '').trim();
-          const byVal = byMatch[1].trim();
-          return { name: testName, by_when: byVal.toLowerCase() === 'next visit' ? '' : byVal };
+          return { name: testName, by_when: byMatch[1].trim() };
         }
         return { name: line, by_when: '' };
       });
@@ -82,8 +90,7 @@ export function parseTestsFromTemplate(val: any): Array<{ id: string; name: stri
       }
     } else if (typeof item === 'object') {
       const testName = String(item.name || item.test_name || item.test || item.title || '').trim();
-      const rawBy = String(item.by_when || item.byWhen || item.timing || '').trim();
-      const byWhen = rawBy.toLowerCase() === 'next visit' ? '' : rawBy;
+      const byWhen = String(item.by_when ?? item.byWhen ?? item.timing ?? '');
       if (testName) {
         result.push({
           id: `tt_${now}_${idx}`,
@@ -165,6 +172,7 @@ export default function PrescriptionClinicalNotesSection({
   const [showAdviceSuggestions, setShowAdviceSuggestions] = useState(false);
   const [highlightedAdviceIdx, setHighlightedAdviceIdx] = useState(0);
   const [templateUpdateTrigger, setTemplateUpdateTrigger] = useState(0);
+  const [testHistoryVersion, setTestHistoryVersion] = useState(0);
 
   const testInputRef = useRef<HTMLInputElement>(null);
   const suggestionsBoxRef = useRef<HTMLDivElement>(null);
@@ -298,7 +306,16 @@ export default function PrescriptionClinicalNotesSection({
       }
     } catch {}
 
-    // 2. Tests from real saved custom tests state (synced from DB)
+    // 2. Saved custom test pairs (so newly added / overwritten tests are always suggested)
+    const customPairs = getCustomPairs<TestPair>(TEST_PAIR_KEY);
+    for (const pairKey of Object.keys(customPairs)) {
+      if (!seen.has(pairKey) && (!q || pairKey.includes(q))) {
+        seen.add(pairKey);
+        list.push({ name: pairKey, tag: 'Saved Test' });
+      }
+    }
+
+    // 3. Tests from real saved custom tests state (synced from DB)
     for (const name of savedCustomTests) {
       const key = name.trim().toLowerCase();
       if (!seen.has(key)) {
@@ -309,7 +326,7 @@ export default function PrescriptionClinicalNotesSection({
       }
     }
 
-    // 3. Tests from user-created master templates
+    // 4. Tests from user-created master templates
     try {
       const allTemplates = getAllTemplates();
       for (const tmpl of allTemplates) {
@@ -329,7 +346,7 @@ export default function PrescriptionClinicalNotesSection({
     } catch {}
 
     return list.slice(0, 10);
-  }, [newTestName, savedCustomTests, templateUpdateTrigger]);
+  }, [newTestName, savedCustomTests, templateUpdateTrigger, testHistoryVersion]);
 
   // Suggestions strictly from real saved Advice templates (localStorage + master templates)
   const adviceSuggestions = useMemo(() => {
@@ -390,13 +407,22 @@ export default function PrescriptionClinicalNotesSection({
   // Handle selecting a suggested test
   const handleSelectSuggestion = (suggested: { name: string; tag: string; data?: any } | string) => {
     if (typeof suggested === 'object' && suggested.data && Array.isArray(suggested.data) && suggested.data.length > 0) {
-      const parsed = parseTestsFromTemplate(suggested.data);
+      const parsed = parseTestsFromTemplate(suggested.data).map((item) => {
+        const savedPair = getSavedPair<TestPair>(TEST_PAIR_KEY, item.name);
+        if (savedPair) return { ...item, by_when: savedPair.by_when };
+        if (item.by_when) {
+          savePair(TEST_PAIR_KEY, item.name, { by_when: item.by_when });
+          recordFieldHistory('tests_requested', 'by_when', item.by_when);
+        }
+        return item;
+      });
       if (parsed.length > 0) {
         setTestsRequested((prev) => {
           const existing = new Set(prev.map((t) => t.name.toLowerCase().trim()));
           const newItems = parsed.filter((t) => !existing.has(t.name.toLowerCase().trim()));
           return [...prev, ...newItems];
         });
+        setTestHistoryVersion((v) => v + 1);
       }
     } else {
       const testName = typeof suggested === 'string' ? suggested : suggested.name;
@@ -424,18 +450,21 @@ export default function PrescriptionClinicalNotesSection({
     if (testNames.length === 0) return;
 
     const now = Date.now();
-    const newItems: TestRequestedItem[] = testNames.map((name, idx) => ({
-      id: `${now}_${idx}`,
-      name,
-      by_when: '',
-    }));
+    const newItems: TestRequestedItem[] = testNames.map((name, idx) => {
+      const savedPair = getSavedPair<TestPair>(TEST_PAIR_KEY, name);
+      return {
+        id: `${now}_${idx}`,
+        name,
+        by_when: savedPair?.by_when ?? '',
+      };
+    });
 
     setTestsRequested((prev) => [...prev, ...newItems]);
 
     // Auto-save test so it is remembered in local templates and Convex DB forever
     try {
-      testNames.forEach((name) => {
-        saveSectionCustomTemplate('tests_requested', name, [{ name, by_when: '' }], docCategory);
+      newItems.forEach(({ name, by_when }) => {
+        saveSectionCustomTemplate('tests_requested', name, [{ name, by_when }], docCategory);
       });
       setSavedCustomTests((prev) => {
         const set = new Set(prev);
@@ -453,6 +482,16 @@ export default function PrescriptionClinicalNotesSection({
       testInputRef.current?.focus();
     }, 10);
   };
+
+  const testByWhenSuggestions = useMemo(() => {
+    const customPairs = Object.values(getCustomPairs<TestPair>(TEST_PAIR_KEY));
+    return getFieldSuggestions(
+      'tests_requested',
+      'by_when',
+      DEFAULT_FIELD_SUGGESTIONS.tests_requested.by_when,
+      [...customPairs.map((p) => p.by_when), ...testsRequested.map((t) => t.by_when)]
+    );
+  }, [testHistoryVersion, testsRequested]);
 
   const noteFields = [
     { key: 'diet_exercise', title: 'Diet and Exercise', value: dietExercise, onChange: setDietExercise, placeholder: 'Add diet and exercise recommendations' },
@@ -598,9 +637,9 @@ export default function PrescriptionClinicalNotesSection({
         </p>
       </PrescriptionFieldRow>
       <PrescriptionFieldRow title="Tests Requested" htmlFor="rx-test-name">
-          {/* Right Pill/Box: Actions + Chips + Input + Clear */}
-          <div className="relative flex-1 min-h-[42px] px-3 py-1.5 rounded-xl border border-slate-200 bg-white flex flex-wrap items-center gap-2 shadow-2xs focus-within:border-emerald-500 focus-within:ring-1 focus-within:ring-emerald-500 transition">
-            {/* Action Icons: Folder (Templates), Undo */}
+        <PrescriptionEntryDetails rows={testsRequested} name="name" label="Tests Requested"
+          columns={[{ key: 'by_when', label: 'By When', suggestions: testByWhenSuggestions }]}
+          actions={<>
             <div className="flex items-center gap-1 text-slate-400 shrink-0">
               <SectionTemplatePicker
                 sectionKey="tests_requested"
@@ -614,16 +653,11 @@ export default function PrescriptionClinicalNotesSection({
                 }
                 category={docCategory}
                 align="right"
+                currentPreview={<PrescriptionEntryDetails rows={testsRequested} name="name" label="Tests Requested"
+                  columns={[{ key: 'by_when', label: 'By When' }]} />}
                 onApplyPreset={(val) => {
                   const parsed = parseTestsFromTemplate(val);
-                  if (parsed.length > 0) {
-                    setTestsRequested((prev) => {
-                      const existingNames = new Set(prev.map((t) => t.name.toLowerCase().trim()));
-                      const newItems = parsed.filter((t) => !existingNames.has(t.name.toLowerCase().trim()));
-                      if (prev.length === 0) return parsed;
-                      return [...prev, ...newItems];
-                    });
-                  }
+                  if (parsed.length) setTestsRequested(parsed);
                 }}
               />
               <button
@@ -635,11 +669,10 @@ export default function PrescriptionClinicalNotesSection({
                 <Undo2 className="w-3.5 h-3.5" />
               </button>
             </div>
-
-            <div className="w-px h-4 bg-slate-200 shrink-0 mx-0.5" />
-
-            {/* Inline Input with Auto-Suggest */}
-            <div className="relative flex-1 min-w-0 basis-40 flex items-center gap-1.5">
+            <button type="button" onClick={() => setTestsRequested([])} title="Clear all tests" aria-label="Clear all tests"
+              className="rounded p-1 text-slate-500 hover:bg-rose-50 hover:text-rose-700"><Trash2 className="size-3.5" /></button>
+          </>}
+          addEntry={<div className="relative flex min-w-0 items-center">
               <input
                 id="rx-test-name"
                 ref={testInputRef}
@@ -682,19 +715,19 @@ export default function PrescriptionClinicalNotesSection({
                     }
                   }
                 }}
-                placeholder={testsRequested.length === 0 ? "Add test name (press Enter to add)..." : "Add next test..."}
-                className="flex-1 min-w-0 bg-transparent border-none outline-none text-slate-800 text-xs sm:text-sm font-medium placeholder:text-slate-400"
+                placeholder="Add test"
+                className="h-9 w-full min-w-0 bg-transparent border-0 px-2 text-sm text-slate-800 outline-none placeholder:text-slate-500"
               />
 
               {/* Add Button */}
               <button
                 type="button"
                 onClick={() => handleAddTest()}
-                title="Add Test (or press Enter)"
-                className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition flex items-center gap-1 shrink-0 shadow-2xs cursor-pointer"
+                title="Add test"
+                disabled={!newTestName.trim()}
+                className="mr-1 rounded px-1.5 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-50 disabled:hidden"
               >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Add</span>
+                Add
               </button>
 
               {/* Suggestions Dropdown */}
@@ -711,42 +744,55 @@ export default function PrescriptionClinicalNotesSection({
                     <span className="text-[10px] text-slate-400">↑↓ to navigate • Enter to pick</span>
                   </div>
                   <div className="max-h-60 overflow-y-auto divide-y divide-slate-100 scrollbar-thin">
-                    {testSuggestions.map((item, idx) => (
-                      <div
-                        key={`${item.name}-${idx}`}
-                        onClick={() => handleSelectSuggestion(item)}
-                        onMouseEnter={() => setHighlightedSuggestionIdx(idx)}
-                        className={`px-3 py-2 text-xs cursor-pointer flex items-center justify-between gap-2 transition ${
-                          idx === highlightedSuggestionIdx
-                            ? 'bg-emerald-50 text-emerald-950 font-bold'
-                            : 'hover:bg-slate-50 text-slate-700'
-                        }`}
-                      >
-                        <span className="truncate">{item.name}</span>
-                      </div>
-                    ))}
+                    {testSuggestions.map((item, idx) => {
+                      const savedPair = getSavedPair<TestPair>(TEST_PAIR_KEY, item.name);
+                      return (
+                        <div
+                          key={`${item.name}-${idx}`}
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            handleSelectSuggestion(item);
+                          }}
+                          onMouseEnter={() => setHighlightedSuggestionIdx(idx)}
+                          className={`px-3 py-2 text-xs cursor-pointer flex items-center justify-between gap-2 transition ${
+                            idx === highlightedSuggestionIdx
+                              ? 'bg-emerald-50 text-emerald-950 font-bold'
+                              : 'hover:bg-slate-50 text-slate-700'
+                          }`}
+                        >
+                          <span className="truncate">{item.name}</span>
+                          {savedPair?.by_when && (
+                            <span className="shrink-0 text-[10px] font-medium text-emerald-700">
+                              {savedPair.by_when}
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               )}
-            </div>
-
-            {/* Right Clear Button */}
-            <div className="flex items-center gap-1.5 shrink-0 ml-auto">
-              <div className="w-px h-4 bg-slate-200" />
-              <button
-                type="button"
-                onClick={() => setTestsRequested([])}
-                title="Clear Tests Requested"
-                className="flex items-center gap-1 text-xs font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50 px-2 py-1 rounded-md transition cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5 text-rose-500" />
-                <span>Clear</span>
-              </button>
-            </div>
-          </div>
-        <PrescriptionEntryDetails rows={testsRequested} name="name"
-          columns={[{ key: 'by_when', label: 'By When' }]}
-          onUpdate={(id, key, value) => setTestsRequested((rows) => rows.map((row) => row.id === id ? { ...row, [key]: value } : row))}
+            </div>}
+          onUpdate={(id, key, value) => {
+            setTestsRequested((rows) => {
+              const updated = rows.map((row) => (row.id === id ? { ...row, [key]: value } : row));
+              const target = updated.find((r) => r.id === id);
+              if (target && target.name.trim()) {
+                savePair(TEST_PAIR_KEY, target.name, { by_when: target.by_when });
+              }
+              return updated;
+            });
+          }}
+          onCommit={(row, key, value) => {
+            if (value.trim()) {
+              recordFieldHistory('tests_requested', String(key), value);
+              setTestHistoryVersion((v) => v + 1);
+            }
+            if (row.name.trim()) {
+              const nextRow = { ...row, [key]: value };
+              savePair(TEST_PAIR_KEY, nextRow.name, { by_when: nextRow.by_when });
+            }
+          }}
           onRemove={(id) => setTestsRequested((rows) => rows.filter((row) => row.id !== id))}
         />
       </PrescriptionFieldRow>
@@ -781,10 +827,9 @@ function ClinicalNoteField({ fieldKey, templateKey = fieldKey, title, value, onC
   return (
     <PrescriptionFieldRow title={title} htmlFor={id} actions={
       <>
-        {fieldKey === 'investigations' && <PrescriptionTypingLanguagePicker compact />}
         <SectionTemplatePicker sectionKey={templateKey} sectionTitle={title} currentValue={value}
           category={category} align="left" onApplyPreset={(preset) => {
-            if (typeof preset === 'string') onChange(preset.trim());
+            if (typeof preset === 'string') onChange(preset);
             else if (fieldKey === 'procedure_advice') onChange(preset?.name || '');
             else onChange(JSON.stringify(preset));
           }} />

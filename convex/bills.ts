@@ -1,5 +1,6 @@
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
+import { requireBillEncounter } from "./paymentValidation";
 
 export const create = mutation({
     args: {
@@ -14,6 +15,8 @@ export const create = mutation({
         discount_amount: v.optional(v.number()),
     },
     handler: async (ctx, args) => {
+        if (!Number.isFinite(args.paid_amount) || args.paid_amount < 0 || args.paid_amount > args.total_amount) throw new Error("Invalid payment amount.");
+        if (args.paid_amount > 0) await requireBillEncounter(ctx, args);
         let payment_status: "PENDING" | "PARTIAL" | "PAID" = "PENDING";
         const balance_amount = args.total_amount - args.paid_amount;
 
@@ -115,6 +118,8 @@ export const update = mutation({
 
             const newTotal = updates.total_amount ?? existingBill.total_amount;
             const newPaid = updates.paid_amount ?? existingBill.paid_amount;
+            if (!Number.isFinite(newPaid) || newPaid < 0 || newPaid > newTotal) throw new Error("Invalid payment amount.");
+            if (newPaid > existingBill.paid_amount) await requireBillEncounter(ctx, existingBill);
             updates.balance_amount = newTotal - newPaid;
 
             if (!updates.payment_status) {

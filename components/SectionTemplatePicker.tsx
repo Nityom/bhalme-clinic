@@ -24,6 +24,7 @@ interface SectionTemplatePickerProps {
   sectionKey: string;
   sectionTitle: string;
   currentValue?: any;
+  currentPreview?: React.ReactNode;
   onApplyPreset: (data: any) => void;
   className?: string;
   align?: 'left' | 'right';
@@ -34,6 +35,7 @@ export default function SectionTemplatePicker({
   sectionKey,
   sectionTitle,
   currentValue,
+  currentPreview,
   onApplyPreset,
   className = '',
   align = 'right',
@@ -336,6 +338,9 @@ export default function SectionTemplatePicker({
                 <span>Save</span>
               </button>
             </div>
+            {!isCurrentValueEmpty() && currentPreview && (
+              <div className="mt-2 max-h-36 overflow-auto" aria-label="Template contents">{currentPreview}</div>
+            )}
             {isCurrentValueEmpty() && (
               <div className="mt-1.5">
                 <textarea

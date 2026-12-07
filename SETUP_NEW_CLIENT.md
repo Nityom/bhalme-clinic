@@ -29,12 +29,12 @@ export const hospitalConfig: HospitalConfig = {
   legalName: "Apex Multispeciality Hospital & Trauma Centre",
   tagline: "Advanced Orthopaedics & Critical Care",
   address: {
-    line1: "Station Road",
-    line2: "Opposite City Mall",
-    city: "Nagpur",
+    line1: "Main Road",
+    line2: "Opposite Haldiram",
+    city: "Wardha",
     state: "Maharashtra",
-    pincode: "440010",
-    fullFormatted: "Station Road, Opposite City Mall, Nagpur - 440010",
+    pincode: "442001",
+    fullFormatted: "Main Road, Opposite Haldiram, Wardha - 442001",
   },
   contacts: {
     phones: ["0712-2550000", "9822000000"],

@@ -8,6 +8,7 @@ export interface Patient {
     address?: string;
     email?: string;
     whatsapp_number?: string;
+    last_visit_date?: string;
     created_at?: string;
     updated_at?: string;
 }

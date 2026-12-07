@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Printer, Mail, ArrowRight, Loader2, BookmarkPlus } from 'lucide-react';
+import { Printer, Mail, Loader2, BookmarkPlus } from 'lucide-react';
 import { extractDoctorSpecialty } from '@/hooks/useDoctors';
 
 export interface DoctorOption {
@@ -176,21 +176,6 @@ export default function PrescriptionDoctorSignatureCard({
             </button>
           )}
         </div>
-        {isOpdVisit && (
-          nextReadyPatientName && onMoveToNextPatient ? (
-            <button
-              type="button"
-              onClick={onMoveToNextPatient}
-              disabled={loading || saving || movingToNextPatient}
-              className="inline-flex items-center justify-center gap-2 rounded-xl border border-sky-200 bg-sky-50 px-5 py-3 text-sm font-bold text-sky-900 shadow-xs transition hover:bg-sky-100 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {movingToNextPatient ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowRight className="h-4 w-4" />}
-              {movingToNextPatient ? 'Saving and moving…' : `Move to next patient: ${nextReadyPatientName}`}
-            </button>
-          ) : (
-            <p className="text-xs font-medium text-slate-500">No other Ready patients for this doctor today.</p>
-          )
-        )}
       </div>
     </>
   );

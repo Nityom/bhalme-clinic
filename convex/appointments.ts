@@ -275,7 +275,7 @@ export const update = mutation({
         )
         .collect();
         
-      if (existing.some(a => a._id !== id)) {
+      if (newStatus !== "CANCELLED" && existing.some(a => a._id !== id && a.status !== "CANCELLED")) {
         throw new Error("This slot is already booked for this doctor.");
       }
     }

@@ -162,7 +162,7 @@ function buildHtmlTemplate(
           <td style="text-align: right; vertical-align: middle;">
             <div style="font-size: 14px; font-weight: 800; color: #0f172a; letter-spacing: -0.2px;">BHALME CLINIC</div>
             <div style="font-size: 11px; color: #64748b; margin-top: 1px;">Skin, VD &amp; Gynaecology Clinic</div>
-            <div style="font-size: 10.5px; color: #64748b; margin-top: 1px;">Station Road, Wardha</div>
+            <div style="font-size: 10.5px; color: #64748b; margin-top: 1px;">Main Road, Wardha</div>
             <div style="font-size: 11px; color: #7B1828; font-weight: 700; margin-top: 2px;">Enquiry: 7385381369 • WhatsApp: 9422144878</div>
           </td>
         </tr>
@@ -193,9 +193,8 @@ function buildHtmlTemplate(
         <p style="margin: 0; font-weight: 600; color: #0d9488; font-size: 13px;">📞 Enquiry: 7385381369 | WhatsApp: 9422144878</p>
       </div>
 
-      ${
-        hasObstetrics
-          ? `
+      ${hasObstetrics
+      ? `
       <div style="margin-top: 22px; padding: 14px 18px; background-color: #fdf2f8; border: 1px solid #fbcfe8; border-radius: 8px; font-size: 13px; color: #831843;">
         <div style="font-size: 11px; font-weight: 800; color: #be185d; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px;">
           🌸 Obstetrics &amp; Antenatal Record
@@ -203,8 +202,8 @@ function buildHtmlTemplate(
         <div>${obsDetails.join(" &nbsp;•&nbsp; ")}</div>
       </div>
       `
-          : ""
-      }
+      : ""
+    }
 
       <div style="margin-top: 22px; padding: 12px 16px; background-color: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; font-size: 13px; color: #166534;">
         📎 <strong>Attached:</strong> Official digital prescription PDF (Letterhead copy)
@@ -230,7 +229,7 @@ function buildHtmlTemplate(
 
     <!-- Clean Footer -->
     <div style="background-color: #f8fafc; border-top: 1px solid #e2e8f0; padding: 16px 24px; text-align: center; color: #94a3b8; font-size: 11px; line-height: 1.6;">
-      <div>Bhalme Clinic • Station Road, Wardha - 442001</div>
+      <div>Bhalme Clinic • Main Road, Wardha - 442001</div>
       <div>OPD Timings: Dr. Nitin: 10:00 AM - 7:30 PM | Dr. Minal: 11:00 AM - 2:00 PM | Sunday Closed</div>
       <div style="margin-top: 6px; font-size: 11px; color: #64748b; font-weight: 600;">
         Powered by <strong style="color: #0d9488; font-weight: 800;">Svaasth-HMS</strong>
@@ -284,7 +283,7 @@ async function generatePrescriptionPdf(
         height: wmH,
         opacity: 0.04,
       });
-    } catch {}
+    } catch { }
   }
 
   let y = PAGE_H - 28;
@@ -331,7 +330,7 @@ async function generatePrescriptionPdf(
         width: 105,
         height: 48,
       });
-    } catch {}
+    } catch { }
   }
 
   // Doctor Details
@@ -712,7 +711,7 @@ async function generatePrescriptionPdf(
       const pD = new Date(data.prescriptionDate || new Date());
       const fD = new Date(data.followupDate);
       diffDays = Math.round((fD.getTime() - pD.getTime()) / (1000 * 60 * 60 * 24));
-    } catch {}
+    } catch { }
 
     const diffStr = diffDays > 0 ? ` (${diffDays} days later)` : "";
     const nextVisitStr = `Next Visit (Follow-Up): ${fDate}${diffStr}`;
@@ -742,7 +741,7 @@ async function generatePrescriptionPdf(
         width: sigW,
         height: sigH,
       });
-    } catch {}
+    } catch { }
   }
 
   const sigDocW = boldFont.widthOfTextAtSize(docName, 8.5);
@@ -810,7 +809,7 @@ async function generatePrescriptionPdf(
     color: darkSlateColor,
   });
 
-  const hospAddress = "Bhalme Clinic, Station Road, Wardha - 442001  |  Enquiry: 7385381369, WhatsApp: 9422144878";
+  const hospAddress = "Bhalme Clinic, Main Road, Wardha - 442001  |  Enquiry: 7385381369, WhatsApp: 9422144878";
   const haW = regularFont.widthOfTextAtSize(hospAddress, 6.8);
   page.drawText(hospAddress, {
     x: (PAGE_W - haW) / 2,
@@ -839,7 +838,7 @@ async function generatePrescriptionPdf(
         width: 10,
         height: 10,
       });
-    } catch {}
+    } catch { }
   }
   page.drawText(svasthFooter, {
     x: PAGE_W - MARGIN_X - sfW,

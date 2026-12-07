@@ -1,6 +1,165 @@
-import { mutation, query } from "./_generated/server";
+import { MutationCtx, mutation, QueryCtx, query } from "./_generated/server";
 import { v } from "convex/values";
+import { paginationOptsValidator } from "convex/server";
 import { prescriptionEntryFields } from "./prescriptionFieldValidators";
+
+type VisitDateContext = MutationCtx | QueryCtx;
+
+const billingArgs = v.object({
+    patient_id: v.string(),
+    consultation_fee: v.number(),
+    discount: v.number(),
+});
+
+const getReferenceAliases = (referenceNumber: string) => {
+    const normalized = referenceNumber.trim().toUpperCase();
+    if (normalized.startsWith("CH")) {
+        return [normalized, normalized.replace(/^CH/i, "GNH")];
+    }
+    if (normalized.startsWith("GNH")) {
+        return [normalized, normalized.replace(/^GNH/i, "CH")];
+    }
+    return [normalized];
+};
+
+async function syncBillInTransaction(ctx: any, rxId: any, rx: any, billing: { patient_id: string; consultation_fee: number; discount: number }, previousRx?: any) {
+    if (!rx.reference_number || !billing.patient_id) throw new Error("Patient record is required for billing.");
+    const patientId = ctx.db.normalizeId("patients", billing.patient_id);
+    const patient = patientId ? await ctx.db.get(patientId) : null;
+    if (!patient || patient.reference_number !== rx.reference_number) throw new Error("Billing patient does not match the prescription.");
+    if (!Number.isFinite(billing.consultation_fee) || billing.consultation_fee < 0 || !Number.isFinite(billing.discount) || billing.discount < 0) throw new Error("Invalid consultation fee or discount.");
+    const treatments = Array.isArray(rx.treatment_done) ? rx.treatment_done : [];
+    const items: any[] = [];
+    if (billing.consultation_fee > 0) items.push({ id: 1, description: "Consultation Fee", quantity: 1, unit_price: billing.consultation_fee, total: billing.consultation_fee, item_type: "consultation" });
+    for (const [index, entry] of treatments.entries()) {
+        const qty = Number(entry.quantity), price = Number(entry.unit_price ?? entry.unitPrice);
+        if (!entry.description || !Number.isFinite(qty) || qty <= 0 || !Number.isFinite(price) || price < 0) throw new Error("Invalid procedure charge.");
+        items.push({ id: index + 2, description: entry.description, quantity: qty, unit_price: price, total: Math.round(qty * price * 100) / 100, item_type: "procedure", ...(entry.date ? { date: entry.date } : {}) });
+    }
+    const gross = Math.round(items.reduce((sum, item) => sum + item.total, 0) * 100) / 100;
+    if (billing.discount > gross) throw new Error("Discount cannot exceed the bill total.");
+    const total = Math.round((gross - billing.discount) * 100) / 100;
+    const existing = await ctx.db.query("bills").withIndex("by_prescription", (q: any) => q.eq("prescription_id", String(rxId))).first();
+    if (existing) {
+        const rxReferences = getReferenceAliases(rx.reference_number);
+        const existingBillMatchesPatient = getReferenceAliases(existing.reference_number).some((reference) => rxReferences.includes(reference));
+        if (!existingBillMatchesPatient) throw new Error("The existing bill belongs to another patient.");
+        let oldTreatments = previousRx?.treatment_done || [];
+        if (typeof oldTreatments === "string") { try { oldTreatments = JSON.parse(oldTreatments); } catch { throw new Error("Saved procedure data is invalid. Review the bill before updating."); } }
+        let oldItems = existing.items;
+        if (typeof oldItems === "string") { try { oldItems = JSON.parse(oldItems); } catch { throw new Error("Saved bill data is invalid. Review the bill before updating."); } }
+        if (!Array.isArray(oldItems)) throw new Error("Saved bill data is invalid. Review the bill before updating.");
+        // Keep services entered directly on the bill. Prescription edits own only
+        // the consultation line and procedures already represented by the Rx.
+        const remainingTreatments = Array.isArray(oldTreatments) ? [...oldTreatments] : [];
+        const billOnlyItems = oldItems.filter((entry: any) => {
+            if (entry.item_type === "consultation" || /consultation/i.test(entry.description || "")) return false;
+            const name = String(entry.description || "").trim().toLowerCase();
+            const index = remainingTreatments.findIndex((t: any) => String(t.description || "").trim().toLowerCase() === name);
+            if (index < 0) return true;
+            remainingTreatments.splice(index, 1);
+            return false;
+        });
+        const preservedBillItems = billOnlyItems.map((entry: any, index: number) => ({
+            ...entry,
+            id: Number.isFinite(Number(entry.id)) ? Number(entry.id) : treatments.length + index + 2,
+        }));
+        items.push(...preservedBillItems);
+        if (existing.paid_amount > total) throw new Error("The updated charges are less than payments already recorded. Review the bill before saving.");
+        const balance = Math.round((total - existing.paid_amount) * 100) / 100;
+        await ctx.db.patch(existing._id, { patient_id: billing.patient_id, reference_number: rx.reference_number, items, total_amount: total, discount_amount: billing.discount, balance_amount: balance, payment_status: balance <= 0 ? "PAID" : existing.paid_amount > 0 ? "PARTIAL" : "PENDING" });
+    } else {
+        if (rx.opd_visit_id) {
+            const other = await ctx.db.query("bills").withIndex("by_prescription", (q: any) => q.eq("prescription_id", `OPD_VISIT:${rx.opd_visit_id}`)).first();
+            if (other) throw new Error("A separate bill already exists for this visit. Review it before saving prescription charges.");
+        }
+        const prefix = `GNH-INV-${new Date().getFullYear()}-`;
+        const bills = await ctx.db.query("bills").collect();
+        const seq = bills.reduce((max: number, bill: any) => bill.bill_number?.startsWith(prefix) ? Math.max(max, Number(bill.bill_number.slice(prefix.length)) || 0) : max, 0) + 1;
+        await ctx.db.insert("bills", { prescription_id: String(rxId), patient_id: billing.patient_id, reference_number: rx.reference_number, bill_number: `${prefix}${String(seq).padStart(3, "0")}`, total_amount: total, paid_amount: 0, balance_amount: total, payment_status: total === 0 ? "PAID" : "PENDING", items, discount_amount: billing.discount });
+    }
+}
+
+const getPatientForReference = async (ctx: VisitDateContext, referenceNumber: string) => {
+    for (const reference of getReferenceAliases(referenceNumber)) {
+        const patient = await ctx.db
+            .query("patients")
+            .withIndex("by_reference", (q) => q.eq("reference_number", reference))
+            .first();
+        if (patient) return patient;
+    }
+    return null;
+};
+
+const getLatestTwoVisitDates = async (ctx: VisitDateContext, referenceNumber: string) => {
+    const dates = new Set<string>();
+
+    for (const reference of getReferenceAliases(referenceNumber)) {
+        const latest = await ctx.db
+            .query("prescriptions")
+            .withIndex("by_reference_date", (q) => q.eq("reference_number", reference))
+            .order("desc")
+            .first();
+        if (!latest?.prescription_date) continue;
+
+        dates.add(latest.prescription_date);
+        const previous = await ctx.db
+            .query("prescriptions")
+            .withIndex("by_reference_date", (q) =>
+                q.eq("reference_number", reference).lt("prescription_date", latest.prescription_date)
+            )
+            .order("desc")
+            .first();
+        if (previous?.prescription_date) dates.add(previous.prescription_date);
+    }
+
+    return Array.from(dates).sort((a, b) => b.localeCompare(a)).slice(0, 2);
+};
+
+const updateCachedVisitDates = async (
+    ctx: MutationCtx,
+    referenceNumber: string | undefined,
+    prescriptionDate?: string
+) => {
+    if (!referenceNumber) return;
+    const patient = await getPatientForReference(ctx, referenceNumber);
+    if (!patient || patient.visit_dates_initialized !== true) return;
+
+    const dates = new Set(
+        [patient.last_visit_date, patient.previous_visit_date, prescriptionDate]
+            .filter((date): date is string => Boolean(date))
+    );
+    const [lastVisitDate, previousVisitDate] = Array.from(dates)
+        .sort((a, b) => b.localeCompare(a))
+        .slice(0, 2);
+
+    if (
+        patient.last_visit_date !== lastVisitDate ||
+        patient.previous_visit_date !== previousVisitDate
+    ) {
+        await ctx.db.patch(patient._id, {
+            last_visit_date: lastVisitDate,
+            previous_visit_date: previousVisitDate,
+        });
+    }
+};
+
+const refreshCachedVisitDates = async (ctx: MutationCtx, referenceNumber: string | undefined) => {
+    if (!referenceNumber) return;
+    const patient = await getPatientForReference(ctx, referenceNumber);
+    if (!patient || patient.visit_dates_initialized !== true) return;
+
+    const [lastVisitDate, previousVisitDate] = await getLatestTwoVisitDates(ctx, referenceNumber);
+    if (
+        patient.last_visit_date !== lastVisitDate ||
+        patient.previous_visit_date !== previousVisitDate
+    ) {
+        await ctx.db.patch(patient._id, {
+            last_visit_date: lastVisitDate,
+            previous_visit_date: previousVisitDate,
+        });
+    }
+};
 
 /**
  * Helper to check if a text contains RCT or Crown keywords
@@ -262,9 +421,17 @@ export const create = mutation({
         doctor_name: v.optional(v.string()),
         vitals: v.optional(v.any()),
         opd_visit_id: v.optional(v.string()),
+        billing: billingArgs,
     },
     handler: async (ctx, args) => {
-        const newPrescriptionId = await ctx.db.insert("prescriptions", args);
+        if (args.opd_visit_id) {
+            const visit = await ctx.db.query("opd_queue").withIndex("by_queue_id", q => q.eq("queue_id", args.opd_visit_id!)).first();
+            if (!visit || !args.reference_number || visit.uhid !== args.reference_number) throw new Error("The OPD visit does not belong to this patient.");
+        }
+        const { billing, ...prescription } = args;
+        const newPrescriptionId = await ctx.db.insert("prescriptions", prescription);
+        await syncBillInTransaction(ctx, newPrescriptionId, prescription, billing);
+        await updateCachedVisitDates(ctx, prescription.reference_number, prescription.prescription_date);
 
         // Auto-sync Crown Record for RCT or Crown
         try {
@@ -329,7 +496,7 @@ export const create = mutation({
         }
 
         // Auto-mark corresponding OPD queue item & appointment as Completed
-        await markOpdQueueCompletedForPrescription(ctx, args);
+        await markOpdQueueCompletedForPrescription(ctx, prescription);
 
         return newPrescriptionId;
     },
@@ -378,13 +545,31 @@ export const update = mutation({
         doctor_name: v.optional(v.string()),
         vitals: v.optional(v.any()),
         opd_visit_id: v.optional(v.string()),
+        billing: billingArgs,
     },
     handler: async (ctx, args) => {
-        const { id, ...updates } = args;
+        const { id, billing, ...updates } = args;
+        const existing = await ctx.db.get(id);
+        if (!existing) throw new Error("Prescription not found.");
+        const visitId = updates.opd_visit_id ?? existing.opd_visit_id;
+        if (visitId) {
+            const visit = await ctx.db.query("opd_queue").withIndex("by_queue_id", q => q.eq("queue_id", visitId)).first();
+            if (visit && visit.uhid !== (updates.reference_number ?? existing.reference_number)) throw new Error("The OPD visit does not belong to this patient.");
+            if (!visit && updates.opd_visit_id && updates.opd_visit_id !== existing.opd_visit_id) throw new Error("The OPD visit was not found.");
+        }
+        const previousPrescription = { ...existing };
         await ctx.db.patch(id, updates);
+        await syncBillInTransaction(ctx, id, { ...previousPrescription, ...updates }, billing, previousPrescription);
 
         // Fetch full merged prescription
         const rx = await ctx.db.get(id);
+        const affectedReferences = new Set(
+            [previousPrescription?.reference_number, rx?.reference_number]
+                .filter((reference): reference is string => Boolean(reference))
+        );
+        for (const reference of affectedReferences) {
+            await refreshCachedVisitDates(ctx, reference);
+        }
         if (rx) {
             try {
                 const crownInfo = extractCrownInfoFromPrescription(rx);
@@ -484,12 +669,19 @@ export const list = query({
     },
 });
 
+export const listPage = query({
+    args: { paginationOpts: paginationOptsValidator },
+    handler: async (ctx, args) => {
+        return await ctx.db.query("prescriptions").order("desc").paginate(args.paginationOpts);
+    },
+});
+
 export const listByPatient = query({
     args: { reference_number: v.string() },
     handler: async (ctx, args) => {
         const rawRef = args.reference_number.trim();
         if (!rawRef) return [];
-        const altRef = rawRef.startsWith('CH') ? rawRef.replace(/^CH/i, 'CRX') : rawRef.replace(/^CRX/i, 'CH');
+        const altRef = rawRef.startsWith('CH') ? rawRef.replace(/^CH/i, 'GNH') : rawRef.replace(/^GNH/i, 'CH');
 
         const [docs1, docs2] = await Promise.all([
             ctx.db.query("prescriptions").withIndex("by_reference", (q) => q.eq("reference_number", rawRef)).collect(),
@@ -596,20 +788,43 @@ export const getQueueVisitTracking = query({
 
         const uniqueUhids = Array.from(new Set(args.uhids.map((u) => (u || "").trim().toUpperCase()).filter(Boolean)));
         for (const uhid of uniqueUhids) {
-            const altRef = uhid.startsWith("CH") ? uhid.replace(/^CH/i, "CRX") : uhid.replace(/^CRX/i, "CH");
+            const altRef = uhid.startsWith("CH") ? uhid.replace(/^CH/i, "GNH") : uhid.replace(/^GNH/i, "CH");
             const refs = altRef === uhid ? [uhid] : [uhid, altRef];
-            const [todayDocs, previousDocs] = await Promise.all([
-                Promise.all(refs.map((ref) => ctx.db
-                    .query("prescriptions")
-                    .withIndex("by_reference_date", (q) => q.eq("reference_number", ref).eq("prescription_date", today))
-                    .order("desc")
-                    .take(1))),
-                Promise.all(refs.map((ref) => ctx.db
+            const patient = await getPatientForReference(ctx, uhid);
+            let cachedLastVisitDate: string | undefined;
+            if (patient?.last_visit_date && patient.last_visit_date < today) {
+                cachedLastVisitDate = patient.last_visit_date;
+            } else if (
+                patient?.last_visit_date === today &&
+                patient.previous_visit_date &&
+                patient.previous_visit_date < today
+            ) {
+                cachedLastVisitDate = patient.previous_visit_date;
+            }
+            const canUseVisitDateCache =
+                patient?.visit_dates_initialized === true &&
+                (!patient.last_visit_date || patient.last_visit_date <= today);
+
+            const todayDocs = await Promise.all(refs.map((ref) => ctx.db
+                .query("prescriptions")
+                .withIndex("by_reference_date", (q) => q.eq("reference_number", ref).eq("prescription_date", today))
+                .order("desc")
+                .take(1)));
+            const previousDocs = canUseVisitDateCache
+                ? []
+                : await Promise.all(refs.map((ref) => ctx.db
                     .query("prescriptions")
                     .withIndex("by_reference_date", (q) => q.eq("reference_number", ref).lt("prescription_date", today))
                     .order("desc")
-                    .take(1))),
-            ]);
+                    .take(1)));
+
+            if (canUseVisitDateCache && cachedLastVisitDate) {
+                const diffDays = calcDaysAgo(cachedLastVisitDate);
+                if (diffDays > 0) {
+                    lastVisitByUhid[uhid] = { date: cachedLastVisitDate, daysAgo: diffDays };
+                }
+            }
+
             const allRx = [...todayDocs.flat(), ...previousDocs.flat()].sort(
                 (a, b) => (b.prescription_date || "").localeCompare(a.prescription_date || "")
             );
@@ -713,12 +928,79 @@ export const getQueueVisitTracking = query({
     },
 });
 
+export const getLastVisitsForPatients = query({
+    args: {
+        items: v.array(
+            v.object({
+                key: v.string(),
+                uhid: v.optional(v.string()),
+                phone: v.optional(v.string()),
+            })
+        ),
+    },
+    handler: async (ctx, args) => {
+        const result: Record<string, { date: string; doctor?: string }> = {};
+        const batch = args.items.slice(0, 50);
+
+        await Promise.all(
+            batch.map(async (item) => {
+                const uhid = (item.uhid || "").trim().toUpperCase();
+                let latestRx: any = null;
+
+                if (uhid) {
+                    const altRef = uhid.startsWith("CH")
+                        ? uhid.replace(/^CH/i, "GNH")
+                        : uhid.replace(/^GNH/i, "CH");
+                    const refs = altRef === uhid ? [uhid] : [uhid, altRef];
+                    const hits = await Promise.all(
+                        refs.map((ref) =>
+                            ctx.db
+                                .query("prescriptions")
+                                .withIndex("by_reference_date", (q) => q.eq("reference_number", ref))
+                                .order("desc")
+                                .take(1)
+                        )
+                    );
+                    const flat = hits.flat().sort((a, b) =>
+                        (b.prescription_date || "").localeCompare(a.prescription_date || "")
+                    );
+                    latestRx = flat[0] || null;
+                }
+
+                if (!latestRx && item.phone) {
+                    const cleanPhone = item.phone.replace(/\D/g, "").slice(-10);
+                    if (cleanPhone.length === 10) {
+                        const byPhone = await ctx.db
+                            .query("prescriptions")
+                            .withIndex("by_phone_date", (q) => q.eq("phone_number", cleanPhone))
+                            .order("desc")
+                            .take(1);
+                        latestRx = byPhone[0] || null;
+                    }
+                }
+
+                if (latestRx) {
+                    const date =
+                        latestRx.prescription_date ||
+                        new Date(latestRx._creationTime).toISOString().split("T")[0];
+                    result[item.key] = {
+                        date,
+                        doctor: latestRx.doctor_name,
+                    };
+                }
+            })
+        );
+
+        return result;
+    },
+});
+
 export const getLatestByPhone = query({
     args: { phone_number: v.string(), name: v.optional(v.string()), reference_number: v.optional(v.string()) },
     handler: async (ctx, args) => {
         const cleanPhone = args.phone_number.replace(/\D/g, '').slice(-10);
         const cleanName = args.name ? args.name.trim().toLowerCase().replace(/^(mr|mrs|ms|miss|dr|smt|shri)\.?\s+/i, "").replace(/[^a-z0-9]/g, "") : "";
-        const targetRef = args.reference_number ? args.reference_number.trim().toUpperCase().replace(/^CH/i, 'CRX') : "";
+        const targetRef = args.reference_number ? args.reference_number.trim().toUpperCase().replace(/^CH/i, 'GNH') : "";
 
         let candidates: any[] = [];
         if (targetRef) {
@@ -730,7 +1012,7 @@ export const getLatestByPhone = query({
         candidates.sort((a, b) => ((b as any).created_at || b._creationTime) - ((a as any).created_at || a._creationTime));
 
         return candidates.find((p) => {
-            const pRef = (p.reference_number || "").trim().toUpperCase().replace(/^CH/i, 'CRX');
+            const pRef = (p.reference_number || "").trim().toUpperCase().replace(/^CH/i, 'GNH');
             if (targetRef && pRef) {
                 return pRef === targetRef;
             }
@@ -748,6 +1030,7 @@ export const getLatestByPhone = query({
 export const remove = mutation({
     args: { id: v.id("prescriptions") },
     handler: async (ctx, args) => {
+        const prescription = await ctx.db.get(args.id);
         // Delete linked crown records if any
         const linkedCrowns = await ctx.db
             .query("crown_cutting_register")
@@ -758,6 +1041,88 @@ export const remove = mutation({
         }
 
         await ctx.db.delete(args.id);
+        await refreshCachedVisitDates(ctx, prescription?.reference_number);
+    },
+});
+
+export const backfillPatientVisitDates = mutation({
+    args: { cursor: v.optional(v.string()) },
+    handler: async (ctx, args) => {
+        const page = await ctx.db.query("patients").order("asc").paginate({
+            numItems: 10,
+            cursor: args.cursor ?? null,
+        });
+        let updated = 0;
+        let withoutHistory = 0;
+
+        for (const patient of page.page) {
+            const [lastVisitDate, previousVisitDate] = await getLatestTwoVisitDates(
+                ctx,
+                patient.reference_number
+            );
+            if (!lastVisitDate) withoutHistory++;
+            if (
+                patient.last_visit_date !== lastVisitDate ||
+                patient.previous_visit_date !== previousVisitDate ||
+                patient.visit_dates_initialized !== true
+            ) {
+                await ctx.db.patch(patient._id, {
+                    last_visit_date: lastVisitDate,
+                    previous_visit_date: previousVisitDate,
+                    visit_dates_initialized: true,
+                });
+                updated++;
+            }
+        }
+
+        return {
+            done: page.isDone,
+            cursor: page.continueCursor,
+            processed: page.page.length,
+            updated,
+            withoutHistory,
+        };
+    },
+});
+
+export const verifyPatientVisitDates = query({
+    args: { cursor: v.optional(v.string()) },
+    handler: async (ctx, args) => {
+        const page = await ctx.db.query("patients").order("asc").paginate({
+            numItems: 10,
+            cursor: args.cursor ?? null,
+        });
+        let uninitialized = 0;
+        let mismatched = 0;
+        let withoutHistory = 0;
+
+        for (const patient of page.page) {
+            if (patient.visit_dates_initialized !== true) {
+                uninitialized++;
+                continue;
+            }
+
+            const [lastVisitDate, previousVisitDate] = await getLatestTwoVisitDates(
+                ctx,
+                patient.reference_number
+            );
+            if (!lastVisitDate) withoutHistory++;
+            if (
+                patient.last_visit_date !== lastVisitDate ||
+                patient.previous_visit_date !== previousVisitDate
+            ) {
+                mismatched++;
+            }
+        }
+
+        return {
+            done: page.isDone,
+            cursor: page.continueCursor,
+            checked: page.page.length,
+            uninitialized,
+            mismatched,
+            withoutHistory,
+        };
     },
 });
 
@@ -905,75 +1270,15 @@ export const cleanErronousCrownCuttingRecords = mutation({
  * when a prescription is created or updated.
  */
 async function markOpdQueueCompletedForPrescription(ctx: any, rxArgs: any) {
-    try {
-        const now = Date.now();
-        const rxDate = rxArgs.prescription_date || (rxArgs.created_at ? String(rxArgs.created_at).split("T")[0] : new Date().toISOString().split("T")[0]);
-        const cleanPhone = (rxArgs.phone_number || "").replace(/\D/g, "").slice(-10);
-        const uhidNorm = (rxArgs.reference_number || "").trim().toUpperCase();
-
-        let matchedInQueue = false;
-
-        // 1. If opd_visit_id is provided, match by queue_id or _id directly
-        if (rxArgs.opd_visit_id) {
-            let item = await ctx.db
-                .query("opd_queue")
-                .withIndex("by_queue_id", (q: any) => q.eq("queue_id", rxArgs.opd_visit_id))
-                .first();
-            if (!item) {
-                try {
-                    item = await ctx.db.get(rxArgs.opd_visit_id as any);
-                } catch {}
-            }
-            if (item) {
-                matchedInQueue = true;
-                if (item.status !== "Completed") {
-                    await ctx.db.patch(item._id, { status: "Completed", updated_at: now });
-                }
-            }
-        }
-
-        // 2. Only if not already matched, query today's queue items via registeredAt index
-        if (!matchedInQueue && (uhidNorm || (cleanPhone && cleanPhone.length === 10))) {
-            const startIso = `${rxDate}T00:00:00.000Z`;
-            const endIso = `${rxDate}T23:59:59.999Z`;
-            const todayQueueItems = await ctx.db
-                .query("opd_queue")
-                .withIndex("by_registered_at", (q: any) =>
-                    q.gte("registeredAt", startIso).lte("registeredAt", endIso)
-                )
-                .collect();
-
-            for (const item of todayQueueItems) {
-                const itemUhid = (item.uhid || "").trim().toUpperCase();
-                const itemPhone = (item.phone || "").replace(/\D/g, "").slice(-10);
-
-                const matchUhid = uhidNorm && itemUhid && itemUhid === uhidNorm;
-                const matchPhone = cleanPhone && cleanPhone.length === 10 && itemPhone === cleanPhone;
-
-                if (matchUhid || matchPhone) {
-                    if (item.status !== "Completed" && item.status !== "Cancelled") {
-                        await ctx.db.patch(item._id, { status: "Completed", updated_at: now });
-                    }
-                }
-            }
-        }
-
-        // 3. If there is an appointment for this phone & date, mark it COMPLETED
-        if (cleanPhone && cleanPhone.length === 10) {
-            const appts = await ctx.db
-                .query("appointments")
-                .withIndex("by_phone", (q: any) => q.eq("phone", cleanPhone))
-                .collect();
-            for (const appt of appts) {
-                const aDate = (appt.date || "").split("T")[0];
-                const aPhone = (appt.phone || "").replace(/\D/g, "").slice(-10);
-                if (aDate === rxDate && aPhone === cleanPhone && appt.status !== "COMPLETED" && appt.status !== "CANCELLED") {
-                    await ctx.db.patch(appt._id, { status: "COMPLETED", updated_at: now });
-                }
-            }
-        }
-    } catch (err) {
-        console.error("Error marking OPD queue completed for prescription:", err);
+    if (!rxArgs.opd_visit_id || !rxArgs.reference_number) return;
+    const item = await ctx.db.query("opd_queue").withIndex("by_queue_id", (q: any) => q.eq("queue_id", rxArgs.opd_visit_id)).first();
+    // Never update other family members or visits based on a shared phone number.
+    if (!item || !item.uhid || item.uhid.trim().toUpperCase() !== rxArgs.reference_number.trim().toUpperCase()) return;
+    if (item.status !== "Completed" && item.status !== "Cancelled") await ctx.db.patch(item._id, { status: "Completed", updated_at: Date.now() });
+    if (item.appointmentId) {
+      const appointmentId = ctx.db.normalizeId("appointments", item.appointmentId);
+      const appointment = appointmentId ? await ctx.db.get(appointmentId) : null;
+      if (appointment && appointment.status !== "COMPLETED" && appointment.status !== "CANCELLED") await ctx.db.patch(appointmentId, { status: "COMPLETED", updated_at: Date.now() });
     }
 }
 
