@@ -237,13 +237,14 @@
 .editable {
   border-collapse: separate;
   border-spacing: 0;
+  border: 1px solid #bac8c0;
   color: #21342c;
 }
 
 .editable :is(th, td) {
   border: 0;
-  border-right: 1px solid #dce6e0;
-  border-bottom: 1px solid #dce6e0;
+  border-right: 1px solid #bac8c0;
+  border-bottom: 1px solid #bac8c0;
   text-align: left;
 }
 
@@ -256,7 +257,7 @@
   z-index: 4;
   top: 0;
   padding: 0.625rem 0.75rem 0.625rem 0.625rem;
-  background: #e7eee9;
+  background: #e1ebe4;
   color: #30473c;
   border-bottom-color: #c9d7cf;
   font-weight: 600;

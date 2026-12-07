@@ -1,3 +1,5 @@
+import { memoryKeyForPair, memoryKeyForValue, saveClinicalMemory } from '@/services/clinicalFieldMemory';
+
 export const COMPLAINT_PAIR_KEY = 'bhalme_custom_complaint_links_v1';
 export const DIAGNOSIS_PAIR_KEY = 'bhalme_custom_diagnosis_links_v1';
 export const TEST_PAIR_KEY = 'bhalme_custom_test_links_v1';
@@ -109,6 +111,7 @@ export function savePair<T extends Record<string, string>>(storageKey: string, n
     ) as T;
     map[key] = cleaned;
     localStorage.setItem(storageKey, JSON.stringify(map));
+    saveClinicalMemory({ memory_key: memoryKeyForPair(storageKey, key), kind: 'pair', section: storageKey, field: 'name', value: key, fields: cleaned });
   } catch {}
 }
 
@@ -138,6 +141,7 @@ export function recordFieldHistory(section: string, field: string, value: string
     );
     all[historyKey] = next;
     localStorage.setItem(FIELD_HISTORY_KEY, JSON.stringify(all));
+    saveClinicalMemory({ memory_key: memoryKeyForValue(section, field, trimmed), kind: 'history', section, field, value: trimmed });
   } catch {}
 }
 

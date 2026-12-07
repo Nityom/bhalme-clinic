@@ -3,8 +3,12 @@
 import { useRef, useState } from 'react';
 import { Check, Edit2, Plus, Trash2 } from 'lucide-react';
 import PrescriptionFieldRow from './PrescriptionFieldRow';
+import { getCustomPairs, getSavedPair, savePair, recordFieldHistory, getFieldSuggestions } from '@/lib/clinicalFieldPairs';
+
+const REFERRAL_PAIR_KEY = 'bhalme_custom_referral_links_v1';
 
 interface Referral {
+  [key: string]: string;
   name: string;
   speciality: string;
   phone: string;
@@ -28,9 +32,12 @@ export default function PrescriptionReferralField({ value, onChange }: {
   const emailInput = useRef<HTMLInputElement>(null);
   const fields = draft ?? EMPTY_REFERRAL;
   const hasReferral = Boolean(value.name.trim());
+  const savedReferrals = getCustomPairs<Referral>(REFERRAL_PAIR_KEY);
+  const doctorSuggestions = getFieldSuggestions('referral', 'doctor_name', [], Object.keys(savedReferrals));
 
   const update = (field: keyof Referral, text: string) => {
-    setDraft((previous) => ({ ...(previous ?? EMPTY_REFERRAL), [field]: text }));
+    const pair = field === 'name' ? getSavedPair<Referral>(REFERRAL_PAIR_KEY, text.replace(/^dr\.?\s+/i, '')) : undefined;
+    setDraft((previous) => ({ ...(previous ?? EMPTY_REFERRAL), ...(pair || {}), [field]: text }));
     setError('');
   };
 
@@ -48,7 +55,10 @@ export default function PrescriptionReferralField({ value, onChange }: {
       return;
     }
 
-    onChange({ name, speciality: fields.speciality, phone: fields.phone.trim(), email: fields.email.trim() });
+    const referral = { name, speciality: fields.speciality, phone: fields.phone.trim(), email: fields.email.trim() };
+    onChange(referral);
+    savePair(REFERRAL_PAIR_KEY, name, referral);
+    recordFieldHistory('referral', 'doctor_name', name);
     setDraft(null);
     setError('');
   };
@@ -83,7 +93,8 @@ export default function PrescriptionReferralField({ value, onChange }: {
           <div className="grid grid-cols-1 items-end gap-2 sm:grid-cols-2 xl:grid-cols-[1.3fr_1fr_1fr_1.3fr_auto]">
             <label className="min-w-0 text-xs font-semibold text-slate-600">
               Doctor Name
-              <input ref={doctorInput} className={fieldClass} value={fields.name} onChange={(event) => update('name', event.target.value)} placeholder="Doctor name" />
+              <input ref={doctorInput} list="rx-referral-doctors" className={fieldClass} value={fields.name} onChange={(event) => update('name', event.target.value)} placeholder="Doctor name" />
+              <datalist id="rx-referral-doctors">{doctorSuggestions.map((name) => <option key={name} value={name} />)}</datalist>
             </label>
             <label className="min-w-0 text-xs font-semibold text-slate-600">
               Speciality

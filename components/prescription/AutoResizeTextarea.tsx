@@ -11,6 +11,7 @@ import React, {
 import { Sparkles, Plus, Check, BookmarkPlus, X } from 'lucide-react';
 import PrescriptionTypingSuggestions from './PrescriptionTypingSuggestions';
 import { usePrescriptionTransliteration } from './usePrescriptionTransliteration';
+import { getFieldSuggestions, recordFieldHistory } from '@/lib/clinicalFieldPairs';
 import {
   CLINICAL_SECTION_PRESETS,
   ClinicalSectionPreset,
@@ -66,6 +67,35 @@ export const AutoResizeTextarea = forwardRef<HTMLTextAreaElement, AutoResizeText
     const [highlightedIndex, setHighlightedIndex] = useState(-1);
     const [toastMessage, setToastMessage] = useState<string | null>(null);
     const [isFocused, setIsFocused] = useState(false);
+    const [recentEntries, setRecentEntries] = useState<string[]>([]);
+    const historyField = sectionKey || props.id || props.name || props.placeholder || 'notes';
+
+    const readHistory = () => {
+      return getFieldSuggestions('prescription_notes', historyField, []);
+    };
+
+    const saveHistory = (text: string) => {
+      const entry = text.trim();
+      if (!entry || entry.length > 500) return;
+      recordFieldHistory('prescription_notes', historyField, entry);
+    };
+
+    useEffect(() => {
+      const entry = String(value || '').trim();
+      if (!entry) return;
+      const timer = setTimeout(() => saveHistory(entry), 1000);
+      return () => clearTimeout(timer);
+    }, [value, historyField]);
+
+    const applyRecentEntry = (entry: string) => {
+      if (onTransliterate) onTransliterate(entry);
+      else if (internalRef.current) {
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set;
+        setter?.call(internalRef.current, entry);
+        internalRef.current.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      setRecentEntries([]);
+    };
 
     // Auto-resize logic
     const adjustHeight = () => {
@@ -272,11 +302,14 @@ export const AutoResizeTextarea = forwardRef<HTMLTextAreaElement, AutoResizeText
           rows={minRows || rows}
           onFocus={(e) => {
             setIsFocused(true);
+            setRecentEntries(readHistory());
             if (sectionKey) loadTemplates();
             if (onFocus) onFocus(e);
           }}
           onBlur={(e) => {
             setIsFocused(false);
+            saveHistory(e.currentTarget.value);
+            setRecentEntries([]);
             typing.dismiss();
             if (onBlur) onBlur(e);
           }}
@@ -295,6 +328,16 @@ export const AutoResizeTextarea = forwardRef<HTMLTextAreaElement, AutoResizeText
         />
 
         <PrescriptionTypingSuggestions {...typing} />
+
+        {!typing.word && isFocused && !showSuggestions && recentEntries.length > 0 && (
+          <div className="absolute left-0 right-0 top-full z-50 mt-1 max-h-48 overflow-y-auto rounded-lg border border-slate-200 bg-white shadow-xl">
+            <div className="border-b border-slate-100 px-3 py-1.5 text-[11px] font-semibold text-slate-500">Recent entries</div>
+            {recentEntries.filter((entry) => !String(value || '').trim() || entry.toLowerCase().includes(String(value).trim().toLowerCase())).slice(0, 6).map((entry) => (
+              <button key={entry} type="button" onMouseDown={(event) => { event.preventDefault(); applyRecentEntry(entry); }}
+                className="block w-full truncate px-3 py-2 text-left text-xs text-slate-700 hover:bg-emerald-50">{entry}</button>
+            ))}
+          </div>
+        )}
 
         {/* Floating Auto-suggestions Dropdown */}
         {!typing.word && showSuggestions && matchingSuggestions.length > 0 && (

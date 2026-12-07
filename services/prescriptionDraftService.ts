@@ -38,6 +38,8 @@ export interface PrescriptionDraftData {
   referralEmail?: string;
   drawingDataUrl?: string;
   treatmentItems?: any[];
+  procedureEntry?: { name: string; price: string; quantity: number; date: string };
+  applyConsultationCharge?: boolean;
   // Vitals
   bpSystolic?: string;
   bpDiastolic?: string;
@@ -91,8 +93,14 @@ export function hasMeaningfulDraftContent(draft: Partial<PrescriptionDraftData>)
   if (draft.drNotes && draft.drNotes.trim().length > 0) return true;
   if (draft.quickNotes && draft.quickNotes.trim().length > 0) return true;
   if (draft.procedureAdvice && draft.procedureAdvice.trim().length > 0) return true;
+  if ([draft.dietExercise, draft.investigationText, draft.pastMedication, draft.systemicExam, draft.generalExam,
+    draft.referralDocName, draft.referralSpeciality, draft.referralPhone, draft.referralEmail, draft.drawingDataUrl]
+    .some((value) => typeof value === 'string' && value.trim().length > 0)) return true;
   if (Array.isArray(draft.testsRequested) && draft.testsRequested.length > 0) return true;
-  if (draft.bpSystolic || draft.bpDiastolic || draft.pulseVal || draft.weightVal || draft.spo2Val || draft.tempVal) return true;
+  if (Array.isArray(draft.treatmentItems) && draft.treatmentItems.length > 0) return true;
+  if (draft.procedureEntry?.name?.trim()) return true;
+  if (draft.followupCount || draft.followupDate || draft.lmpDate || draft.eddDate || draft.gestationalWeeks || draft.gestationalDays) return true;
+  if (draft.bpSystolic || draft.bpDiastolic || draft.pulseVal || draft.heightVal || draft.weightVal || draft.bmiVal || draft.spo2Val || draft.tempVal || draft.waistHipVal) return true;
   return false;
 }
 

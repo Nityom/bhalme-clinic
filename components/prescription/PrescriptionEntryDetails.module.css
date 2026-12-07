@@ -1,11 +1,12 @@
 .grid {
-  --entry-grid-line: #dce1e7;
+  --entry-grid-line: #bac8c0;
   width: 100%;
   table-layout: fixed;
   border-collapse: separate;
   border-spacing: 0;
   border: 1px solid var(--entry-grid-line);
   background: #fff;
+  box-shadow: 0 0 0 1px var(--entry-grid-line);
 }
 
 .grid th,
@@ -16,7 +17,7 @@
 }
 
 .grid thead th {
-  background: #f1f7f3;
+  background: #e8f0ea;
   color: #365345;
   border-color: var(--entry-grid-line);
 }

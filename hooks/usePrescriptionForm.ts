@@ -63,6 +63,7 @@ import { updateBill, getBillByPrescriptionId } from '@/services/bills';
 import { paymentTransactionService } from '@/services/payment-transactions';
 import { calculateMedicineQuantity } from '@/lib/medicineQuantity';
 import { getDoctorProfile, resolveDoctorFeeConfig, hospitalConfig } from '@/config/hospital';
+import type { PrescriptionPrintLanguage } from '@/lib/prescriptionPrintLanguage';
 import { extractDoctorSpecialty } from '@/hooks/useDoctors';
 import { useQuery } from 'convex/react';
 import { opdQueueService } from '@/services/opdQueue';
@@ -324,6 +325,7 @@ export function usePrescriptionForm() {
   // Consultation & Billing State
   const [isNewPatient, setIsNewPatient] = useState(true);
   const [applyConsultationCharge, setApplyConsultationCharge] = useState(true);
+  const [procedureEntry, setProcedureEntry] = useState({ name: '', price: '', quantity: 1, date: '' });
   const [consultationCharge, setConsultationCharge] = useState<number>(() => {
     if (typeof window !== 'undefined') {
       try {
@@ -779,6 +781,8 @@ export function usePrescriptionForm() {
       selectedDoctorName,
       isNewPatient,
       consultationCharge,
+      applyConsultationCharge,
+      procedureEntry,
       complaintsList,
       diagnosesList,
       findingsText,
@@ -831,6 +835,8 @@ export function usePrescriptionForm() {
     selectedDoctorName,
     isNewPatient,
     consultationCharge,
+    applyConsultationCharge,
+    procedureEntry,
     complaintsList,
     diagnosesList,
     findingsText,
@@ -890,6 +896,8 @@ export function usePrescriptionForm() {
     if (draft.selectedDoctorName) setSelectedDoctorName(draft.selectedDoctorName);
     if (draft.isNewPatient !== undefined) setIsNewPatient(draft.isNewPatient);
     if (draft.consultationCharge !== undefined) setConsultationCharge(draft.consultationCharge);
+    if (draft.applyConsultationCharge !== undefined) setApplyConsultationCharge(draft.applyConsultationCharge);
+    if (draft.procedureEntry) setProcedureEntry(draft.procedureEntry);
 
     if (Array.isArray(draft.complaintsList)) setComplaintsList(draft.complaintsList);
     if (Array.isArray(draft.diagnosesList)) setDiagnosesList(draft.diagnosesList);
@@ -965,13 +973,33 @@ export function usePrescriptionForm() {
       drNotes,
       quickNotes,
       procedureAdvice,
+      dietExercise,
+      investigationText,
+      pastMedication,
+      systemicExam,
+      generalExam,
+      referralDocName,
+      referralSpeciality,
+      referralPhone,
+      referralEmail,
+      drawingDataUrl,
+      treatmentItems,
+      followupCount,
+      followupDate: formData.followupDate,
+      lmpDate,
+      eddDate,
+      gestationalWeeks,
+      gestationalDays,
       testsRequested,
       bpSystolic,
       bpDiastolic,
       pulseVal,
+      heightVal,
       weightVal,
+      bmiVal,
       spo2Val,
       tempVal,
+      waistHipVal,
     });
 
     if (!hasContent) return;
@@ -995,6 +1023,8 @@ export function usePrescriptionForm() {
         selectedDoctorName,
         isNewPatient,
         consultationCharge,
+      applyConsultationCharge,
+      procedureEntry,
         complaintsList,
         diagnosesList,
         findingsText,
@@ -1064,6 +1094,8 @@ export function usePrescriptionForm() {
     selectedDoctorName,
     isNewPatient,
     consultationCharge,
+    applyConsultationCharge,
+    procedureEntry,
     complaintsList,
     diagnosesList,
     findingsText,
@@ -1098,6 +1130,7 @@ export function usePrescriptionForm() {
     eddDate,
     gestationalWeeks,
     gestationalDays,
+    showObstetrics,
     todayDate,
   ]);
 
@@ -2262,7 +2295,7 @@ export function usePrescriptionForm() {
   };
 
   // Execute Final Prescription Print (called from Print Confirmation Modal)
-  const executePrintPrescription = async (enabledSections?: Record<string, boolean>) => {
+  const executePrintPrescription = async (enabledSections?: Record<string, boolean>, printLanguage: PrescriptionPrintLanguage = 'en') => {
     // Open the print tab synchronously from the click so the browser does not
     // block it while the new prescription is being saved.
     const printWindow = window.open('about:blank', '_blank');
@@ -2373,7 +2406,7 @@ export function usePrescriptionForm() {
 
     const hasSig = includeSignature && (finalEnabledSections ? finalEnabledSections.signature !== false : true);
     const hasHeaderFooter = finalEnabledSections ? finalEnabledSections.header_footer !== false : true;
-    const printUrl = `/print-prescription?id=${encodeURIComponent(currentId || 'draft')}&autoPrint=true&withSignature=${hasSig ? 'true' : 'false'}&headerFooter=${hasHeaderFooter ? 'true' : 'false'}`;
+    const printUrl = `/print-prescription?id=${encodeURIComponent(currentId || 'draft')}&autoPrint=true&withSignature=${hasSig ? 'true' : 'false'}&headerFooter=${hasHeaderFooter ? 'true' : 'false'}&language=${printLanguage}`;
     if (printWindow) {
       printWindow.location.href = printUrl;
     } else {
@@ -2791,6 +2824,8 @@ export function usePrescriptionForm() {
     setConsultationCharge,
     applyConsultationCharge,
     setApplyConsultationCharge,
+    procedureEntry,
+    setProcedureEntry,
     treatmentDiscount,
     setTreatmentDiscount,
     showPaymentModal,

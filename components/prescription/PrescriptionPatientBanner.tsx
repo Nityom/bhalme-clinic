@@ -272,7 +272,7 @@ export default function PrescriptionPatientBanner({
             {!isNewPatient ? 'Repeat Patient' : '1st Visit'}
           </button>
 
-          {/* Quick Action Pills: Load Template, Save Template, Draft & Mail Rx */}
+          {/* Quick Action Pills: Load Template, Save Template, Draft */}
           {onOpenLoadTemplate && (
             <button
               type="button"
@@ -311,16 +311,7 @@ export default function PrescriptionPatientBanner({
             </button>
           )}
 
-          {onOpenEmailModal && (
-            <button
-              type="button"
-              onClick={onOpenEmailModal}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white hover:bg-emerald-50 text-slate-600 hover:text-emerald-700 transition cursor-pointer shadow-2xs"
-              title="Email Prescription to Patient"
-            >
-              <Mail className="w-4 h-4" />
-            </button>
-          )}
+          {/* Email prescription shortcut is temporarily hidden. */}
         </div>
         </div>
       </div>

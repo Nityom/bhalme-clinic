@@ -5,10 +5,11 @@ import { DosageSchedule, MedicineEntry } from '@/services/prescription';
 import { calculateMedicineQuantity } from '@/lib/medicineQuantity';
 import { getTimingFromDosage } from '@/lib/prescriptionUtils';
 import { DoctorOption } from './PrescriptionDoctorSignatureCard';
-import { resolveDoctorSignature } from '@/lib/doctorSignature';
+import { getBundledDoctorSignature, resolveDoctorSignature } from '@/lib/doctorSignature';
 import { hospitalConfig, getDoctorProfile } from '@/config/hospital';
 import { formatMedicineWhere } from '@/lib/medicineSearch';
 import { extractDoctorSpecialty } from '@/hooks/useDoctors';
+import { transliteratePrescriptionDisplay, transliteratePrescriptionText, type PrescriptionPrintLanguage } from '@/lib/prescriptionPrintLanguage';
 
 interface PrescriptionLivePreviewProps {
   formData: {
@@ -73,6 +74,7 @@ interface PrescriptionLivePreviewProps {
   rxSectionOrder?: string[];
   enabledSections?: Record<string, boolean>;
   isModalPreview?: boolean;
+  displayLanguage?: PrescriptionPrintLanguage;
 }
 
 // Helpers
@@ -125,7 +127,7 @@ const DEFAULT_PRINT_ORDER = [
   'signature',
 ];
 
-export default function PrescriptionLivePreview({
+function PrescriptionLivePreviewContent({
   formData,
   patientReferenceNumber,
   selectedDoctorName,
@@ -168,7 +170,9 @@ export default function PrescriptionLivePreview({
   rxSectionOrder,
   enabledSections,
   isModalPreview = false,
+  displayLanguage = 'en',
 }: PrescriptionLivePreviewProps) {
+  const tx = (text: string) => transliteratePrescriptionText(text, displayLanguage);
   const activeDoc = getDoctorProfile(selectedDoctorName);
   const matchedOptionDoc = availableDoctors.find(
     (d) => d.name.toLowerCase().trim() === (selectedDoctorName || '').toLowerCase().trim()
@@ -295,7 +299,7 @@ export default function PrescriptionLivePreview({
     return (
       <div key="complaints" className="py-1.5 px-2 bg-slate-50/50 rounded border-b border-slate-200 text-xs flex items-baseline gap-2">
         <span className="font-extrabold text-black uppercase text-[10px] tracking-wider shrink-0">
-          Chief Complaints:
+          {tx('Chief Complaints:')}
         </span>
         <span className="font-semibold text-slate-800">{chiefComplaintText}</span>
       </div>
@@ -308,7 +312,7 @@ export default function PrescriptionLivePreview({
     return (
       <div key="history" className="py-1.5 px-2 bg-slate-50/50 rounded border-b border-slate-200 text-xs flex items-baseline gap-2">
         <span className="font-extrabold text-black uppercase text-[10px] tracking-wider shrink-0">
-          Medical History:
+          {tx('Medical History:')}
         </span>
         <span className="font-semibold text-slate-800">{medicalHistoryText}</span>
       </div>
@@ -321,7 +325,7 @@ export default function PrescriptionLivePreview({
     return (
       <div key="findings" className="py-1 px-2 bg-slate-50/50 rounded text-xs flex items-baseline gap-2">
         <span className="font-extrabold text-black uppercase text-[10px] tracking-wider shrink-0">
-          Clinical Examination:
+          {tx('Clinical Examination:')}
         </span>
         <span className="font-semibold text-slate-800">{cleanFindingsText}</span>
       </div>
@@ -333,7 +337,7 @@ export default function PrescriptionLivePreview({
     if (!diagnosisText) return null;
     return (
       <div key="diagnosis" className="py-2 text-xs sm:text-sm border-b border-slate-300">
-        <span className="font-extrabold text-black">Diagnosis: </span>
+        <span className="font-extrabold text-black">{tx('Diagnosis: ')} </span>
         <span className="font-bold text-slate-900 uppercase">
           {diagnosisText}
         </span>
@@ -581,6 +585,11 @@ export default function PrescriptionLivePreview({
               <img
                 src={signatureSrc}
                 alt="Doctor's Signature"
+                onError={(event) => {
+                  const fallback = getBundledDoctorSignature(selectedDoctorName);
+                  if (fallback && !event.currentTarget.src.endsWith(fallback)) event.currentTarget.src = fallback;
+                  else event.currentTarget.style.display = 'none';
+                }}
                 className={`inline-block ${isGyno ? 'h-12 max-w-[140px]' : 'h-14 max-w-[170px]'} object-contain`}
               />
             </div>
@@ -733,9 +742,6 @@ export default function PrescriptionLivePreview({
               </div>
             </div>
             <div className="text-right shrink-0">
-              <div className="text-xs font-extrabold text-slate-900">
-                {selectedDoctorName}
-              </div>
               <div className="text-[10px] font-semibold text-slate-500">
                 {activeSpecialty}
               </div>
@@ -794,4 +800,12 @@ export default function PrescriptionLivePreview({
       </div>
     </div>
   );
+}
+
+export default function PrescriptionLivePreview(props: PrescriptionLivePreviewProps) {
+  const displayProps = React.useMemo(
+    () => transliteratePrescriptionDisplay(props, props.displayLanguage || 'en'),
+    [props, props.displayLanguage],
+  );
+  return <PrescriptionLivePreviewContent {...displayProps} />;
 }

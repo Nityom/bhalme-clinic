@@ -10,14 +10,14 @@ import {
   Info,
   CheckCircle2,
   FileText,
-  Mail,
 } from 'lucide-react';
 import PrescriptionLivePreview from './PrescriptionLivePreview';
+import type { PrescriptionPrintLanguage } from '@/lib/prescriptionPrintLanguage';
 
 interface PrescriptionPrintModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onConfirmPrint: (enabledSections: Record<string, boolean>) => void;
+  onConfirmPrint: (enabledSections: Record<string, boolean>, language: PrescriptionPrintLanguage) => void;
   form: any;
 }
 
@@ -82,6 +82,7 @@ export default function PrescriptionPrintModal({
     }
     return DEFAULT_PRINT_ENABLED_SECTIONS;
   });
+  const [printLanguage, setPrintLanguage] = useState<PrescriptionPrintLanguage>('en');
 
   const enabledSections: Record<string, boolean> = form?.enabledPrintSections || localEnabledSections;
 
@@ -195,6 +196,18 @@ export default function PrescriptionPrintModal({
           <div className="col-span-12 lg:col-span-4 h-full min-h-0 flex flex-col overflow-hidden bg-slate-50">
             {/* Top Toolbar */}
             <div className="p-4 border-b border-slate-200 bg-white/80 shrink-0 space-y-2.5">
+              <fieldset className="rounded-lg border border-slate-200 bg-white p-2">
+                <legend className="px-1 text-xs font-bold text-slate-700">Print language</legend>
+                <div className="flex gap-1.5">
+                  {([['en', 'English'], ['hi', 'Hindi'], ['mr', 'Marathi']] as const).map(([code, label]) => (
+                    <button key={code} type="button" onClick={() => setPrintLanguage(code)} aria-pressed={printLanguage === code}
+                      className={`flex-1 rounded-md px-2 py-1.5 text-xs font-semibold ${printLanguage === code ? 'bg-emerald-700 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {printLanguage !== 'en' && <p className="mt-1.5 text-[10px] text-slate-500">Sound-based Devanagari conversion. Check medicine names and instructions before printing.</p>}
+              </fieldset>
               <div className="flex items-center justify-between">
                 <span className="text-xs font-black uppercase text-slate-800 tracking-wider flex items-center gap-1.5">
                   <SlidersHorizontal className="w-3.5 h-3.5 text-emerald-600" />
@@ -309,26 +322,12 @@ export default function PrescriptionPrintModal({
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => onConfirmPrint(enabledSections)}
+                  onClick={() => onConfirmPrint(enabledSections, printLanguage)}
                   className="flex-1 py-2.5 px-3 sm:px-4 bg-[#7B1828] hover:bg-[#621320] active:scale-[0.99] text-white font-black rounded-xl text-xs sm:text-sm shadow-md transition flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <Printer className="w-4 h-4" />
                   <span>Print Prescription ({selectedCount})</span>
                 </button>
-                {form?.handleOpenEmailModal && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onClose();
-                      form.handleOpenEmailModal();
-                    }}
-                    className="py-2.5 px-3.5 bg-emerald-700 hover:bg-emerald-800 active:scale-[0.99] text-white font-bold rounded-xl text-xs sm:text-sm shadow-md transition flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
-                    title="Send prescription via email to patient"
-                  >
-                    <Mail className="w-4 h-4" />
-                    <span>Email Rx</span>
-                  </button>
-                )}
               </div>
               <button
                 type="button"
@@ -346,7 +345,7 @@ export default function PrescriptionPrintModal({
             <div className="px-4 py-2.5 bg-slate-100 border-b border-slate-300 flex items-center justify-between text-xs font-bold text-slate-700 shrink-0">
               <span className="flex items-center gap-1.5">
                 <FileText className="w-3.5 h-3.5 text-emerald-700" />
-                <span>Live Print Preview (Exact A4 Output Representation)</span>
+                <span>Live Print Preview · {printLanguage === 'en' ? 'English' : printLanguage === 'hi' ? 'Hindi' : 'Marathi'}</span>
               </span>
               <span className="text-[11px] font-semibold text-emerald-700 hidden sm:inline">
                 Scroll down to inspect full sheet • Live updates
@@ -363,7 +362,7 @@ export default function PrescriptionPrintModal({
                   availableDoctors={form.availableDoctors}
                   includeSignature={enabledSections.signature !== false}
                   medicines={form.medicines}
-                  handlePrintablePrescription={() => onConfirmPrint(enabledSections)}
+                  handlePrintablePrescription={() => onConfirmPrint(enabledSections, printLanguage)}
                   loading={false}
                   saving={false}
                   diagnosesList={form.diagnosesList}
@@ -397,6 +396,7 @@ export default function PrescriptionPrintModal({
                   rxSectionOrder={form.rxSectionOrder}
                   enabledSections={enabledSections}
                   isModalPreview={true}
+                  displayLanguage={printLanguage}
                 />
               </div>
             </div>

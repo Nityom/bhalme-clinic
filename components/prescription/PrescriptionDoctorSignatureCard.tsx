@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Printer, Mail, Loader2, BookmarkPlus } from 'lucide-react';
+import { Printer, Loader2, BookmarkPlus } from 'lucide-react';
 import { extractDoctorSpecialty } from '@/hooks/useDoctors';
 
 export interface DoctorOption {
@@ -164,17 +164,7 @@ export default function PrescriptionDoctorSignatureCard({
             </button>
           )}
 
-          {onEmailPrescription && (
-            <button
-              type="button"
-              onClick={onEmailPrescription}
-              disabled={loading || saving}
-              className="svasth-action svasth-action-tertiary disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <Mail className="w-5 h-5" />
-              Email Rx
-            </button>
-          )}
+          {/* Email Rx action is temporarily hidden. */}
         </div>
       </div>
     </>

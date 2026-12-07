@@ -360,6 +360,8 @@ export default function PrescriptionSectionsContainer({ form }: PrescriptionSect
             dentalProcedures={form.dentalProcedures}
             treatmentItems={form.treatmentItems}
             setTreatmentItems={form.setTreatmentItems}
+            procedureEntry={form.procedureEntry}
+            setProcedureEntry={form.setProcedureEntry}
             applyConsultationCharge={form.applyConsultationCharge}
             setApplyConsultationCharge={form.setApplyConsultationCharge}
             consultationCharge={form.consultationCharge}

@@ -17,19 +17,25 @@ import {
 } from '@/components/prescription';
 import { Mail, X } from 'lucide-react';
 import { PrescriptionTypingLanguageProvider } from '@/components/prescription/PrescriptionTypingLanguage';
+import { usePrescriptionFieldSuggestions } from '@/hooks/usePrescriptionFieldSuggestions';
+import { hydrateClinicalFieldMemory } from '@/services/clinicalFieldMemory';
 
 export default function PrescriptionPage() {
   const form = usePrescriptionForm();
+  const prescriptionFormRef = React.useRef<HTMLFormElement>(null);
   const [mounted, setMounted] = React.useState(false);
+  const [memoryReady, setMemoryReady] = React.useState(false);
+  usePrescriptionFieldSuggestions(prescriptionFormRef, memoryReady && !form.isCheckingHistory && !form.showPastDashboard);
 
   React.useEffect(() => {
     setMounted(true);
+    void hydrateClinicalFieldMemory().finally(() => setMemoryReady(true));
   }, []);
 
-  const isLoading = !mounted || form.isCheckingHistory;
+  const isLoading = !mounted || !memoryReady || form.isCheckingHistory;
 
   return (
-    <div className="min-h-screen bg-slate-50/70 p-3 sm:p-5 lg:p-6 space-y-5">
+    <div className="min-h-screen w-full bg-slate-50/70 p-2 sm:p-3 lg:p-4 space-y-5">
       {/* Toast Notification */}
       {form.templateToastMessage && (
         <div role={form.templateToastMessage.startsWith('Failed') ? 'alert' : 'status'} className={`fixed top-5 right-5 z-[100] max-w-md rounded-xl border px-4 py-3 text-sm font-semibold shadow-2xl flex items-center gap-2 ${form.templateToastMessage.startsWith('Failed') ? 'border-red-300 bg-red-50 text-red-900' : 'border-emerald-200 bg-white text-emerald-900'}`}>
@@ -146,7 +152,7 @@ export default function PrescriptionPage() {
             </div>
           )}
           <PrescriptionTypingLanguageProvider>
-            <form onSubmit={form.handleSubmit} onKeyDown={(e) => {
+            <form ref={prescriptionFormRef} onSubmit={form.handleSubmit} onKeyDown={(e) => {
               if (e.key === 'Enter' && e.target instanceof HTMLInputElement) e.preventDefault();
             }} className="space-y-5">
               {/* 1. Patient Info Banner with Visit Controls & Doctor Selection */}

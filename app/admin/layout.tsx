@@ -8,6 +8,7 @@ import { getSession, logout, canAccessPath } from "@/lib/auth";
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
+  const isPrescriptionPage = pathname === "/admin/prescription";
   const [checking, setChecking] = useState(true);
   const [accessDenied, setAccessDenied] = useState(false);
 
@@ -90,8 +91,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   return (
     <div className="min-h-screen w-full flex flex-col bg-slate-50/50 font-sans">
       <AppTopNav />
-      <main className="flex-1 w-full px-4 sm:px-6 md:px-8 lg:px-10 py-6 overflow-x-clip">
-        <div className="w-full max-w-[1600px] mx-auto">
+      <main className={`flex-1 w-full overflow-x-clip ${isPrescriptionPage ? "p-0" : "px-4 sm:px-6 md:px-8 lg:px-10 py-6"}`}>
+        <div className={`w-full ${isPrescriptionPage ? "" : "max-w-[1600px] mx-auto"}`}>
           {children}
         </div>
       </main>

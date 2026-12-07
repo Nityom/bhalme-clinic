@@ -40,6 +40,41 @@ async function syncBillInTransaction(ctx: any, rxId: any, rx: any, billing: { pa
     if (billing.discount > gross) throw new Error("Discount cannot exceed the bill total.");
     const total = Math.round((gross - billing.discount) * 100) / 100;
     const existing = await ctx.db.query("bills").withIndex("by_prescription", (q: any) => q.eq("prescription_id", String(rxId))).first();
+    const visitBill = !existing && rx.opd_visit_id
+        ? await ctx.db.query("bills").withIndex("by_prescription", (q: any) => q.eq("prescription_id", `OPD_VISIT:${rx.opd_visit_id}`)).first()
+        : null;
+    if (visitBill) {
+        const rxReferences = getReferenceAliases(rx.reference_number);
+        if (!getReferenceAliases(visitBill.reference_number).some((reference) => rxReferences.includes(reference)) || visitBill.patient_id !== billing.patient_id) {
+            throw new Error("The visit bill belongs to another patient.");
+        }
+        let savedItems = visitBill.items;
+        if (typeof savedItems === "string") { try { savedItems = JSON.parse(savedItems); } catch { throw new Error("Saved visit bill data is invalid."); } }
+        if (!Array.isArray(savedItems)) throw new Error("Saved visit bill data is invalid.");
+        const baseItems = savedItems.filter((item: any) => item.prescription_source_id !== String(rxId));
+        const mergedItems = [...baseItems];
+        const sameCharge = (a: any, b: any) =>
+            String(a.description || "").trim().toLowerCase() === String(b.description || "").trim().toLowerCase() &&
+            Number(a.quantity) === Number(b.quantity) &&
+            Number(a.unit_price ?? a.unitPrice) === Number(b.unit_price);
+        for (const item of items) {
+            if (mergedItems.some((saved: any) => sameCharge(saved, item))) continue;
+            // The OPD bill owns a consultation fee already entered for this visit.
+            // Preserve its charge even when the prescription form suggests a different fee.
+            if (item.item_type === "consultation" && mergedItems.some((saved: any) => saved.item_type === "consultation" || /consultation/i.test(saved.description || ""))) continue;
+            mergedItems.push({ ...item, id: Math.max(0, ...mergedItems.map((saved: any) => Number(saved.id) || 0)) + 1, prescription_source_id: String(rxId) });
+        }
+        const existingDiscount = Number(visitBill.discount_amount) || 0;
+        const previousRxDiscount = Number(visitBill.prescription_discount) || 0;
+        const discountAmount = Math.round((existingDiscount - previousRxDiscount + billing.discount) * 100) / 100;
+        const mergedGross = Math.round(mergedItems.reduce((sum: number, item: any) => sum + Number(item.total ?? (Number(item.quantity) * Number(item.unit_price) - Number(item.discount || 0))), 0) * 100) / 100;
+        const mergedTotal = Math.round((mergedGross - discountAmount) * 100) / 100;
+        if (!Number.isFinite(mergedTotal) || mergedTotal < 0) throw new Error("Discount cannot exceed the visit bill total.");
+        if (visitBill.paid_amount > mergedTotal) throw new Error("The updated charges are less than payments already recorded. Review the visit bill before saving.");
+        const balance = Math.round((mergedTotal - visitBill.paid_amount) * 100) / 100;
+        await ctx.db.patch(visitBill._id, { items: mergedItems, total_amount: mergedTotal, discount_amount: discountAmount, prescription_discount: billing.discount, balance_amount: balance, payment_status: balance <= 0 ? "PAID" : visitBill.paid_amount > 0 ? "PARTIAL" : "PENDING" });
+        return;
+    }
     if (existing) {
         const rxReferences = getReferenceAliases(rx.reference_number);
         const existingBillMatchesPatient = getReferenceAliases(existing.reference_number).some((reference) => rxReferences.includes(reference));
@@ -65,14 +100,12 @@ async function syncBillInTransaction(ctx: any, rxId: any, rx: any, billing: { pa
             id: Number.isFinite(Number(entry.id)) ? Number(entry.id) : treatments.length + index + 2,
         }));
         items.push(...preservedBillItems);
-        if (existing.paid_amount > total) throw new Error("The updated charges are less than payments already recorded. Review the bill before saving.");
-        const balance = Math.round((total - existing.paid_amount) * 100) / 100;
-        await ctx.db.patch(existing._id, { patient_id: billing.patient_id, reference_number: rx.reference_number, items, total_amount: total, discount_amount: billing.discount, balance_amount: balance, payment_status: balance <= 0 ? "PAID" : existing.paid_amount > 0 ? "PARTIAL" : "PENDING" });
+        const mergedGross = Math.round(items.reduce((sum: number, item: any) => sum + Number(item.total ?? (Number(item.quantity) * Number(item.unit_price) - Number(item.discount || 0))), 0) * 100) / 100;
+        const mergedTotal = Math.round((mergedGross - billing.discount) * 100) / 100;
+        if (existing.paid_amount > mergedTotal) throw new Error("The updated charges are less than payments already recorded. Review the bill before saving.");
+        const balance = Math.round((mergedTotal - existing.paid_amount) * 100) / 100;
+        await ctx.db.patch(existing._id, { patient_id: billing.patient_id, reference_number: rx.reference_number, items, total_amount: mergedTotal, discount_amount: billing.discount, balance_amount: balance, payment_status: balance <= 0 ? "PAID" : existing.paid_amount > 0 ? "PARTIAL" : "PENDING" });
     } else {
-        if (rx.opd_visit_id) {
-            const other = await ctx.db.query("bills").withIndex("by_prescription", (q: any) => q.eq("prescription_id", `OPD_VISIT:${rx.opd_visit_id}`)).first();
-            if (other) throw new Error("A separate bill already exists for this visit. Review it before saving prescription charges.");
-        }
         const prefix = `GNH-INV-${new Date().getFullYear()}-`;
         const bills = await ctx.db.query("bills").collect();
         const seq = bills.reduce((max: number, bill: any) => bill.bill_number?.startsWith(prefix) ? Math.max(max, Number(bill.bill_number.slice(prefix.length)) || 0) : max, 0) + 1;

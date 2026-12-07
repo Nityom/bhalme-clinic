@@ -1,7 +1,7 @@
 'use client';
 
-import { resolveDoctorSignature } from '@/lib/doctorSignature';
-import { useEffect, useState, Suspense } from 'react';
+import { getBundledDoctorSignature, resolveDoctorSignature } from '@/lib/doctorSignature';
+import { useEffect, useMemo, useState, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { getPrescriptionById } from '@/services/prescription';
 import { doctorService } from '@/services/doctors';
@@ -9,6 +9,7 @@ import { calculateMedicineQuantity } from '@/lib/medicineQuantity';
 import { getTimingFromDosage } from '@/lib/prescriptionUtils';
 import { hospitalConfig, getDoctorProfile } from '@/config/hospital';
 import { formatMedicineWhere } from '@/lib/medicineSearch';
+import { transliteratePrescriptionDisplay, transliteratePrescriptionText, type PrescriptionPrintLanguage } from '@/lib/prescriptionPrintLanguage';
 
 interface DosageSchedule {
   dosage: string;
@@ -133,11 +134,15 @@ function PrintPrescriptionContent() {
   const searchParams = useSearchParams();
   const prescriptionId = searchParams.get('prescriptionId') || searchParams.get('id');
   const signatureParam = searchParams.get('signature') || '';
+  const languageParam = searchParams.get('language');
+  const printLanguage: PrescriptionPrintLanguage = languageParam === 'hi' || languageParam === 'mr' ? languageParam : 'en';
   const doctorNameParam = searchParams.get('doctorName') || 'Dr. Nitin Bhalme';
   const includeSigParam = searchParams.get('includeSignature');
   const headerFooterParam = searchParams.get('headerFooter');
 
-  const [prescriptionData, setPrescriptionData] = useState<PrescriptionData | null>(null);
+  const [rawPrescriptionData, setPrescriptionData] = useState<PrescriptionData | null>(null);
+  const prescriptionData = useMemo(() => transliteratePrescriptionDisplay(rawPrescriptionData, printLanguage), [rawPrescriptionData, printLanguage]);
+  const tx = (text: string) => transliteratePrescriptionText(text, printLanguage);
   const [includeSignature, setIncludeSignature] = useState<boolean>(includeSigParam !== 'false');
   const [includeHeaderFooter, setIncludeHeaderFooter] = useState<boolean>(() => {
     if (headerFooterParam !== null) return headerFooterParam !== 'false';
@@ -377,10 +382,20 @@ function PrintPrescriptionContent() {
   // Auto-print when data is loaded
   useEffect(() => {
     if (!loading && prescriptionData) {
-      const timer = setTimeout(() => {
-        window.print();
+      let cancelled = false;
+      const timer = setTimeout(async () => {
+        const signature = document.querySelector<HTMLImageElement>('.sig-img');
+        if (signature && (!signature.complete || signature.naturalWidth === 0)) {
+          await Promise.race([
+            new Promise<void>((resolve) => {
+              signature.addEventListener('load', () => resolve(), { once: true });
+            }),
+            new Promise<void>((resolve) => setTimeout(resolve, 2000)),
+          ]);
+        }
+        if (!cancelled) window.print();
       }, 600);
-      return () => clearTimeout(timer);
+      return () => { cancelled = true; clearTimeout(timer); };
     }
   }, [loading, prescriptionData]);
 
@@ -574,7 +589,7 @@ function PrintPrescriptionContent() {
     return (
       <div key="complaints" className="clinical-strip-section">
         <div className="clinical-strip-row">
-          <span className="clinical-strip-lbl">Chief Complaints:</span>
+          <span className="clinical-strip-lbl">{tx('Chief Complaints:')}</span>
           <span className="clinical-strip-val">{chiefComplaintText}</span>
         </div>
       </div>
@@ -586,7 +601,7 @@ function PrintPrescriptionContent() {
     return (
       <div key="history" className="clinical-strip-section">
         <div className="clinical-strip-row">
-          <span className="clinical-strip-lbl">Medical History:</span>
+          <span className="clinical-strip-lbl">{tx('Medical History:')}</span>
           <span className="clinical-strip-val">{medicalHistoryText}</span>
         </div>
       </div>
@@ -604,7 +619,7 @@ function PrintPrescriptionContent() {
     return (
       <div key="findings" className="clinical-strip-section findings-strip-section" style={{ borderBottom: 'none', paddingBottom: '2px' }}>
         <div className="clinical-strip-row" style={{ alignItems: 'flex-start' }}>
-          <span className="clinical-strip-lbl" style={{ minWidth: '135px' }}>Clinical Examination:</span>
+          <span className="clinical-strip-lbl" style={{ minWidth: '135px' }}>{tx('Clinical Examination:')}</span>
           <div className="clinical-findings-col" style={{ display: 'flex', flexDirection: 'column', gap: '2px', flex: 1 }}>
             {lines.length > 1 ? (
               lines.map((item, idx) => (
@@ -626,7 +641,7 @@ function PrintPrescriptionContent() {
     if (enabledSections.diagnosis === false || !diagnosisText) return null;
     return (
       <div key="diagnosis" className="diagnosis-row">
-        <span className="diagnosis-label">Diagnosis: </span>
+        <span className="diagnosis-label">{tx('Diagnosis: ')} </span>
         <span className="diagnosis-text">{diagnosisText}</span>
       </div>
     );
@@ -911,6 +926,11 @@ function PrintPrescriptionContent() {
             <img
               src={resolvedSignature}
               alt="Doctor Signature"
+              onError={(event) => {
+                const fallback = getBundledDoctorSignature(resolvedDoctorName);
+                if (fallback && !event.currentTarget.src.endsWith(fallback)) event.currentTarget.src = fallback;
+                else event.currentTarget.style.display = 'none';
+              }}
               className={`sig-img ${isGyno ? 'sig-gyno' : ''}`}
             />
           )}

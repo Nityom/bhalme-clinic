@@ -15,6 +15,7 @@ import type * as bills from "../bills.js";
 import type * as clinicArchive from "../clinicArchive.js";
 import type * as clinicArchiveDb from "../clinicArchiveDb.js";
 import type * as clinicArchiveModel from "../clinicArchiveModel.js";
+import type * as clinical_field_memory from "../clinical_field_memory.js";
 import type * as clinical_templates from "../clinical_templates.js";
 import type * as consumables from "../consumables.js";
 import type * as doctors from "../doctors.js";
@@ -53,6 +54,7 @@ declare const fullApi: ApiFromModules<{
   clinicArchive: typeof clinicArchive;
   clinicArchiveDb: typeof clinicArchiveDb;
   clinicArchiveModel: typeof clinicArchiveModel;
+  clinical_field_memory: typeof clinical_field_memory;
   clinical_templates: typeof clinical_templates;
   consumables: typeof consumables;
   doctors: typeof doctors;

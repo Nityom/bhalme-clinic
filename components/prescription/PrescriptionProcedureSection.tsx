@@ -2,6 +2,10 @@
 
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { Sparkles, Trash2 } from 'lucide-react';
+import { getCustomPairs, getSavedPair, savePair } from '@/lib/clinicalFieldPairs';
+
+const PROCEDURE_PAIR_KEY = 'bhalme_custom_procedure_links_v1';
+type ProcedurePair = { [key: string]: string; price: string; quantity: string; date: string };
 
 export interface TreatmentItem {
   id: number;
@@ -22,6 +26,8 @@ interface PrescriptionProcedureSectionProps {
   dentalProcedures: ProcedureOption[];
   treatmentItems: TreatmentItem[];
   setTreatmentItems: React.Dispatch<React.SetStateAction<TreatmentItem[]>>;
+  procedureEntry: { name: string; price: string; quantity: number; date: string };
+  setProcedureEntry: React.Dispatch<React.SetStateAction<{ name: string; price: string; quantity: number; date: string }>>;
   applyConsultationCharge: boolean;
   setApplyConsultationCharge: (val: boolean) => void;
   consultationCharge: number;
@@ -36,6 +42,8 @@ export default function PrescriptionProcedureSection({
   dentalProcedures,
   treatmentItems,
   setTreatmentItems,
+  procedureEntry,
+  setProcedureEntry,
   applyConsultationCharge,
   setApplyConsultationCharge,
   consultationCharge,
@@ -45,10 +53,14 @@ export default function PrescriptionProcedureSection({
   saveProcedureToCatalog,
   defaultDate = new Date().toISOString().slice(0, 10),
 }: PrescriptionProcedureSectionProps) {
-  const [selectedTreatmentName, setSelectedTreatmentName] = useState('');
-  const [selectedTreatmentPrice, setSelectedTreatmentPrice] = useState('');
-  const [selectedTreatmentQty, setSelectedTreatmentQty] = useState(1);
-  const [selectedTreatmentDate, setSelectedTreatmentDate] = useState('');
+  const selectedTreatmentName = procedureEntry.name;
+  const selectedTreatmentPrice = procedureEntry.price;
+  const selectedTreatmentQty = procedureEntry.quantity;
+  const selectedTreatmentDate = procedureEntry.date;
+  const setSelectedTreatmentName = (name: string) => setProcedureEntry((previous) => ({ ...previous, name }));
+  const setSelectedTreatmentPrice = (price: string) => setProcedureEntry((previous) => ({ ...previous, price }));
+  const setSelectedTreatmentQty = (quantity: number) => setProcedureEntry((previous) => ({ ...previous, quantity }));
+  const setSelectedTreatmentDate = (date: string) => setProcedureEntry((previous) => ({ ...previous, date }));
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [highlightedIdx, setHighlightedIdx] = useState(-1);
   const priceAutoFilledRef = useRef(false);
@@ -74,7 +86,10 @@ export default function PrescriptionProcedureSection({
 
   const procedureSuggestions = useMemo(() => {
     const q = selectedTreatmentName.trim().toLowerCase();
-    const sorted = [...dentalProcedures].sort((a, b) => {
+    const savedPairs = getCustomPairs<ProcedurePair>(PROCEDURE_PAIR_KEY);
+    const known = new Set(dentalProcedures.map((procedure) => procedure.name.toLowerCase()));
+    const pairOptions = Object.entries(savedPairs).filter(([name]) => !known.has(name)).map(([name, pair]) => ({ id: `saved-${name}`, name, price: Number(pair.price) || 0 }));
+    const sorted = [...dentalProcedures, ...pairOptions].sort((a, b) => {
       if (!q) return a.name.localeCompare(b.name);
       const aStarts = a.name.toLowerCase().startsWith(q) ? 0 : 1;
       const bStarts = b.name.toLowerCase().startsWith(q) ? 0 : 1;
@@ -83,9 +98,23 @@ export default function PrescriptionProcedureSection({
     return (q ? sorted.filter((p) => p.name.toLowerCase().includes(q)) : sorted).slice(0, 30);
   }, [dentalProcedures, selectedTreatmentName]);
 
+  useEffect(() => {
+    const name = selectedTreatmentName.trim();
+    const price = selectedTreatmentPrice.trim();
+    if (!name || !price || !Number.isFinite(Number(price)) || Number(price) < 0) return;
+    const timer = setTimeout(() => {
+      saveProcedureToCatalog(name, Number(price));
+      savePair(PROCEDURE_PAIR_KEY, name, { price, quantity: String(selectedTreatmentQty), date: selectedTreatmentDate || defaultDate });
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [selectedTreatmentName, selectedTreatmentPrice, selectedTreatmentQty, selectedTreatmentDate, defaultDate, saveProcedureToCatalog]);
+
   const handleSelectSuggestion = (proc: ProcedureOption) => {
     setSelectedTreatmentName(proc.name);
-    setSelectedTreatmentPrice(String(proc.price));
+    const pair = getSavedPair<ProcedurePair>(PROCEDURE_PAIR_KEY, proc.name);
+    setSelectedTreatmentPrice(pair?.price ?? String(proc.price));
+    if (pair?.quantity) setSelectedTreatmentQty(Math.max(1, Number(pair.quantity) || 1));
+    if (pair?.date) setSelectedTreatmentDate(pair.date);
     priceAutoFilledRef.current = true;
     setShowSuggestions(false);
     setHighlightedIdx(-1);
@@ -116,10 +145,9 @@ export default function PrescriptionProcedureSection({
 
     setTreatmentItems((previous) => [...previous, newItem]);
     saveProcedureToCatalog(nameTrimmed, priceNum);
+    savePair(PROCEDURE_PAIR_KEY, nameTrimmed, { price: String(priceNum), quantity: String(qtyNum), date: selectedTreatmentDate || defaultDate });
 
-    setSelectedTreatmentName('');
-    setSelectedTreatmentPrice('');
-    setSelectedTreatmentQty(1);
+    setProcedureEntry({ name: '', price: '', quantity: 1, date: '' });
     priceAutoFilledRef.current = false;
     setShowSuggestions(false);
     setHighlightedIdx(-1);
@@ -142,7 +170,7 @@ export default function PrescriptionProcedureSection({
                 setConsultationCharge(isNewPatient ? 400 : 200);
               }
             }}
-            className="mt-0.5 h-5 w-5 accent-emerald-600 cursor-pointer"
+            className="mt-1 h-5 w-5 shrink-0 accent-emerald-600 cursor-pointer"
           />
           <div>
             <div className="flex flex-wrap items-center gap-2">
@@ -223,8 +251,11 @@ export default function PrescriptionProcedureSection({
               const matched = dentalProcedures.find(
                 (p) => p.name.toLowerCase() === val.trim().toLowerCase()
               );
-              if (matched && (!selectedTreatmentPrice.trim() || priceAutoFilledRef.current)) {
-                setSelectedTreatmentPrice(String(matched.price));
+              const pair = getSavedPair<ProcedurePair>(PROCEDURE_PAIR_KEY, val);
+              if ((pair || matched) && (!selectedTreatmentPrice.trim() || priceAutoFilledRef.current)) {
+                setSelectedTreatmentPrice(pair?.price ?? String(matched?.price ?? ''));
+                if (pair?.quantity) setSelectedTreatmentQty(Math.max(1, Number(pair.quantity) || 1));
+                if (pair?.date) setSelectedTreatmentDate(pair.date);
                 priceAutoFilledRef.current = true;
               } else if (!val.trim() && priceAutoFilledRef.current) {
                 setSelectedTreatmentPrice('');

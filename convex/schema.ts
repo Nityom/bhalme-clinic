@@ -148,6 +148,7 @@ export default defineSchema({
     notes: v.optional(v.string()),
     discount_percent: v.optional(v.number()),
     discount_amount: v.optional(v.number()),
+    prescription_discount: v.optional(v.number()),
   })
     .index("by_prescription", ["prescription_id"])
     .index("by_patient", ["patient_id"])
@@ -776,5 +777,15 @@ export default defineSchema({
   })
     .index("by_template_id", ["template_id"])
     .index("by_category", ["category"]),
+
+  clinical_field_memory: defineTable({
+    memory_key: v.string(),
+    kind: v.union(v.literal("history"), v.literal("pair")),
+    section: v.string(),
+    field: v.string(),
+    value: v.string(),
+    fields: v.optional(v.record(v.string(), v.string())),
+    updated_at: v.number(),
+  }).index("by_memory_key", ["memory_key"]),
 });
 
