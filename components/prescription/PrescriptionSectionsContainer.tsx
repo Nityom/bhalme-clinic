@@ -75,7 +75,7 @@ export const RX_SECTION_TITLES: Record<PrescriptionSectionKey, string> = {
   medicines: 'Prescribed Medicines',
   clinical_notes: 'Advice, Diet & Investigations',
   next_visit: 'Follow-up / Next Visit Date',
-  history: 'Medical & Surgical History',
+  history: 'History & Allergies',
   quick_notes: 'Quick Notes',
   doctor_notes: 'Dr Notes · Private',
   procedure: 'Procedure Done',
@@ -433,21 +433,10 @@ export default function PrescriptionSectionsContainer({ form }: PrescriptionSect
       case 'drawing_board':
         return (
           <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
-            <div className="flex items-center justify-end gap-2 mb-2">
-              <SectionTemplatePicker
-                sectionKey="drawing_board"
-                sectionTitle="Drawing Board"
-                currentValue={form.drawingDataUrl}
-                onApplyPreset={(val) => form.setDrawingDataUrl(val)}
-                align="right"
-              />
-              <span className="text-xs text-slate-400 hidden sm:inline">
-                Sketch clinical diagrams or annotate anatomical regions
-              </span>
-            </div>
             <HealthPlixDrawingBoard
               onChange={form.setDrawingDataUrl}
               value={form.drawingDataUrl}
+              category={doctorCategory}
               storageKey={
                 form.prescriptionId ? `bhalme_drawing_${form.prescriptionId}` : form.opdVisitId ? `bhalme_drawing_visit_${form.opdVisitId}` : anonymousDrawingKey.current
               }

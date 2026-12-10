@@ -616,7 +616,7 @@ export default function AppointmentsPage() {
             department: dept,
             priority: 'Normal',
             visitType: isExistingPatient ? 'Routine Follow-up' : 'Appointment',
-            status: 'Waiting', // DIRECTLY IN WAITING!
+            status: 'Arrived',
             vitals: {},
             consultationFee: feeAmount,
             paymentMode: resolvedPaymentMode,
@@ -664,7 +664,7 @@ export default function AppointmentsPage() {
         if (raw) {
           const list: OPDQueueItem[] = JSON.parse(raw);
           const queueItem = list.find((q) => q.appointmentId === String(id));
-          if (queueItem && queueItem.status === "Waiting") {
+          if (queueItem && (queueItem.status === "Booked" || queueItem.status === "Arrived")) {
             const filtered = list.filter((q) => q.id !== queueItem.id);
             localStorage.setItem("bhalme_opd_queue_v1", JSON.stringify(filtered));
             await removeOpdQueueMutation({ queue_id: queueItem.id });

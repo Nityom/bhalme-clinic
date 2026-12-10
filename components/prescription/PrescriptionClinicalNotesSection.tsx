@@ -636,14 +636,14 @@ export default function PrescriptionClinicalNotesSection({
           <span>*</span> Medicine can be purchased from any medical store and in a generic form also
         </p>
       </PrescriptionFieldRow>
-      <PrescriptionFieldRow title="Tests Requested" htmlFor="rx-test-name">
-        <PrescriptionEntryDetails rows={testsRequested} name="name" label="Tests Requested"
+      <PrescriptionFieldRow title="Investigation Advice" htmlFor="rx-test-name">
+        <PrescriptionEntryDetails rows={testsRequested} name="name" label="Investigation Advice"
           columns={[{ key: 'by_when', label: 'By When', suggestions: testByWhenSuggestions }]}
           actions={<>
             <div className="flex items-center gap-1 text-slate-400 shrink-0">
               <SectionTemplatePicker
                 sectionKey="tests_requested"
-                sectionTitle="Tests Requested"
+                sectionTitle="Investigation Advice"
                 currentValue={
                   testsRequested.length > 0
                     ? testsRequested.map((t) => ({ name: t.name, by_when: t.by_when }))
@@ -653,7 +653,7 @@ export default function PrescriptionClinicalNotesSection({
                 }
                 category={docCategory}
                 align="right"
-                currentPreview={<PrescriptionEntryDetails rows={testsRequested} name="name" label="Tests Requested"
+                currentPreview={<PrescriptionEntryDetails rows={testsRequested} name="name" label="Investigation Advice"
                   columns={[{ key: 'by_when', label: 'By When' }]} />}
                 onApplyPreset={(val) => {
                   const parsed = parseTestsFromTemplate(val);
@@ -662,14 +662,14 @@ export default function PrescriptionClinicalNotesSection({
               />
               <button
                 type="button"
-                title="Restore Previous Prescription Tests"
+                title="Restore Previous Investigation Advice"
                 className="p-1 rounded hover:bg-slate-100 hover:text-emerald-700 transition cursor-pointer"
                 onClick={() => onRestorePreviousNote ? onRestorePreviousNote("tests_requested") : setTestsRequested([])}
               >
                 <Undo2 className="w-3.5 h-3.5" />
               </button>
             </div>
-            <button type="button" onClick={() => setTestsRequested([])} title="Clear all tests" aria-label="Clear all tests"
+            <button type="button" onClick={() => setTestsRequested([])} title="Clear investigation advice" aria-label="Clear investigation advice"
               className="rounded p-1 text-slate-500 hover:bg-rose-50 hover:text-rose-700"><Trash2 className="size-3.5" /></button>
           </>}
           addEntry={<div className="relative flex min-w-0 items-center">
@@ -715,7 +715,7 @@ export default function PrescriptionClinicalNotesSection({
                     }
                   }
                 }}
-                placeholder="Add test"
+                placeholder="Add investigation advice"
                 className="h-9 w-full min-w-0 bg-transparent border-0 px-2 text-sm text-slate-800 outline-none placeholder:text-slate-500"
               />
 
@@ -723,7 +723,7 @@ export default function PrescriptionClinicalNotesSection({
               <button
                 type="button"
                 onClick={() => handleAddTest()}
-                title="Add test"
+                title="Add investigation"
                 disabled={!newTestName.trim()}
                 className="mr-1 rounded px-1.5 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-50 disabled:hidden"
               >
@@ -798,6 +798,7 @@ export default function PrescriptionClinicalNotesSection({
       </PrescriptionFieldRow>
       <PrescriptionReferralField
         value={{ name: referralDocName, speciality: referralSpeciality, phone: referralPhone, email: referralEmail }}
+        onRestore={onRestorePreviousNote ? () => onRestorePreviousNote('referral') : undefined}
         onChange={({ name, speciality, phone, email }) => {
           setReferralDocName(name);
           setReferralSpeciality(speciality);

@@ -1,6 +1,7 @@
 import { ConvexHttpClient } from 'convex/browser';
 // @ts-ignore
 import { api } from '@/convex/_generated/api';
+import { DRAWING_BOARD_PRESETS } from '@/lib/drawingTemplates';
 
 const convexUrl = process.env.NEXT_PUBLIC_CONVEX_URL;
 const convexClient = convexUrl ? new ConvexHttpClient(convexUrl) : null;
@@ -28,7 +29,7 @@ export const CLINICAL_SECTION_PRESETS: Record<string, ClinicalSectionPreset[]> =
   general_examinations: [],
   systemic_examinations: [],
   past_medications: [],
-  drawing_board: [],
+  drawing_board: DRAWING_BOARD_PRESETS,
   medicines: [],
 };
 
@@ -112,9 +113,9 @@ export const SECTION_METADATA: Record<string, ClinicalSectionMeta> = {
   },
   tests_requested: {
     key: 'tests_requested',
-    title: 'Lab & Imaging Tests',
+    title: 'Investigation Advice',
     category: 'Investigations',
-    description: 'Requested blood tests, X-Rays, MRI',
+    description: 'Requested blood tests, scans, and investigation advice',
     dataType: 'tests',
   },
   diet_exercise: {

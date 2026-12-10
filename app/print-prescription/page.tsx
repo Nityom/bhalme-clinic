@@ -10,6 +10,7 @@ import { getTimingFromDosage } from '@/lib/prescriptionUtils';
 import { hospitalConfig, getDoctorProfile } from '@/config/hospital';
 import { formatMedicineWhere } from '@/lib/medicineSearch';
 import { transliteratePrescriptionDisplay, transliteratePrescriptionText, type PrescriptionPrintLanguage } from '@/lib/prescriptionPrintLanguage';
+import { formatHistoryParts, formatReferralEntryDisplay, parseReferralsFromLegacyFields, serializeReferralsToLegacyFields } from '@/lib/clinicalStructuredText';
 
 interface DosageSchedule {
   dosage: string;
@@ -319,7 +320,12 @@ function PrintPrescriptionContent() {
           reference_number: data.reference_number || data.referenceNumber || '',
           prescription_date: data.prescription_date || data.date || new Date().toISOString(),
           chief_complaint: data.chief_complaint || data.cc || '',
-          medical_history: data.medical_history || data.mh || '',
+          medical_history: data.medical_history || data.mh || formatHistoryParts({
+            pastMedical: data.past_medical_history || '',
+            allergies: data.allergies || '',
+            personal: data.personal_history || '',
+            family: data.family_history || '',
+          }) || '',
           findings: data.findings || data.clinical_findings || data.oral_exam_notes || '',
           investigation: data.investigation || '',
           diagnosis: data.diagnosis || data.de || '',
@@ -334,10 +340,28 @@ function PrintPrescriptionContent() {
           notes: data.notes || data.dr_notes || data.drNotes || '',
           diet_exercise: data.diet_exercise || data.dietExercise || '',
           referral_doctor: data.referral_doctor || data.referralDoctor || '',
-          referral_doc_name: data.referral_doc_name || '',
-          referral_speciality: data.referral_speciality || '',
-          referral_phone: data.referral_phone || '',
-          referral_email: data.referral_email || '',
+          ...(Array.isArray(data.referrals) && data.referrals.length > 0
+            ? (() => {
+                const s = serializeReferralsToLegacyFields(data.referrals.map((r: any) => ({
+                  name: r?.name || '',
+                  speciality: r?.speciality || '',
+                  reason: r?.reason || '',
+                  phone: r?.phone || '',
+                  email: r?.email || '',
+                })));
+                return {
+                  referral_doc_name: s.name,
+                  referral_speciality: s.speciality,
+                  referral_phone: s.phone,
+                  referral_email: s.email,
+                };
+              })()
+            : {
+                referral_doc_name: data.referral_doc_name || '',
+                referral_speciality: data.referral_speciality || '',
+                referral_phone: data.referral_phone || '',
+                referral_email: data.referral_email || '',
+              }),
           past_medication: data.past_medication || '',
           systemic_exam: data.systemic_exam || '',
           general_exam: data.general_exam || '',
@@ -602,7 +626,7 @@ function PrintPrescriptionContent() {
       <div key="history" className="clinical-strip-section">
         <div className="clinical-strip-row">
           <span className="clinical-strip-lbl">{tx('Medical History:')}</span>
-          <span className="clinical-strip-val">{medicalHistoryText}</span>
+          <span className="clinical-strip-val" style={{ whiteSpace: 'pre-line' }}>{medicalHistoryText}</span>
         </div>
       </div>
     );
@@ -859,7 +883,7 @@ function PrintPrescriptionContent() {
         )}
         {prescriptionData.investigation && (
           <div className="marathi-item" style={{ marginTop: '6px' }}>
-            <span className="marathi-label">चाचणी / Investigations &amp; Tests:</span>
+            <span className="marathi-label">चाचणी / Investigation Advice:</span>
             <span style={{ fontWeight: 700, color: '#000000' }}>{investigationDisplay}</span>
           </div>
         )}
@@ -887,17 +911,23 @@ function PrintPrescriptionContent() {
             <span>{prescriptionData.general_exam}</span>
           </div>
         )}
-        {(prescriptionData.referral_doc_name || prescriptionData.referral_doctor) && (
-          <div className="marathi-item" style={{ marginTop: '5px' }}>
-            <span className="marathi-label">Referred To:</span>
-            <span>{[
-              prescriptionData.referral_doc_name ? `Dr. ${prescriptionData.referral_doc_name}` : prescriptionData.referral_doctor,
-              prescriptionData.referral_speciality ? `(${prescriptionData.referral_speciality})` : '',
-              prescriptionData.referral_phone,
-              prescriptionData.referral_email,
-            ].filter(Boolean).join(' · ')}</span>
-          </div>
-        )}
+        {(() => {
+          const parsedRefs = parseReferralsFromLegacyFields({
+            name: prescriptionData.referral_doc_name || prescriptionData.referral_doctor,
+            speciality: prescriptionData.referral_speciality,
+            phone: prescriptionData.referral_phone,
+            email: prescriptionData.referral_email,
+          });
+          if (parsedRefs.length === 0) return null;
+          return (
+            <div className="marathi-item" style={{ marginTop: '5px' }}>
+              <span className="marathi-label">Referred To:</span>
+              <span style={{ whiteSpace: 'pre-line' }}>
+                {parsedRefs.map(formatReferralEntryDisplay).join('\n')}
+              </span>
+            </div>
+          );
+        })()}
       </div>
     );
   };

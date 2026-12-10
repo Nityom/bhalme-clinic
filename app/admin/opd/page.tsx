@@ -44,6 +44,7 @@ import { getBillByPrescriptionId } from "@/services/bills";
 import { formatDate } from "@/lib/utils";
 import { isShillpaDoctor } from "@/lib/doctorColors";
 import { printTokenSlip } from "@/lib/printTokenSlip";
+import { normalizeOpdStatus, type OPDQueueStatus } from "@/services/opdQueue";
 
 interface OPDQueueItem {
   id: string;
@@ -63,7 +64,7 @@ interface OPDQueueItem {
   department: string;
   priority: "Normal" | "Urgent" | "Emergency";
   visitType: "New Registration" | "Routine Follow-up" | "Post-Op Review" | "Emergency" | "Appointment";
-  status: "Waiting" | "Ready" | "In Consultation" | "Completed" | "Cancelled";
+  status: OPDQueueStatus;
   vitals: {
     bp?: string;
     pulse?: string;
@@ -234,8 +235,9 @@ const getElapsedWaitTime = (
   timeStr?: string,
   status?: string
 ): string | null => {
-  // Only show wait duration for patients currently waiting in the queue
-  if (status !== "Waiting" && status !== "Ready") {
+  const normStatus = normalizeOpdStatus(status);
+  // Only show wait duration for patients booked or arrived in the queue
+  if (normStatus !== "Booked" && normStatus !== "Arrived") {
     return null;
   }
 
@@ -747,7 +749,7 @@ export default function OPDManagementPage() {
 
             let changed = rawDeduped.length !== parsed.length;
             const updated = rawDeduped.map((item: any) => {
-              const status = item.status || "Waiting";
+              const status = normalizeOpdStatus(item.status);
               if (status !== item.status) changed = true;
               return { ...item, status };
             });
@@ -821,7 +823,7 @@ export default function OPDManagementPage() {
         department: item.department || "",
         priority: item.priority || "Normal",
         visitType: item.visitType || "New Registration",
-        status: item.status || "Waiting",
+        status: normalizeOpdStatus(item.status),
         vitals: item.vitals || {},
         consultationFee: item.consultationFee,
         paymentMode: item.paymentMode,
@@ -1044,7 +1046,7 @@ export default function OPDManagementPage() {
             bmi: calculatedBMI || existingInToday.vitals?.bmi,
             temperature: formData.temperature.trim() || existingInToday.vitals?.temperature,
           },
-          status: existingInToday.status === "Cancelled" ? "Waiting" : existingInToday.status,
+          status: existingInToday.status === "Cancelled" ? "Arrived" : normalizeOpdStatus(existingInToday.status),
         };
         const updatedQueue = freshQueue.map((q) => (q.id === existingInToday.id ? updatedItem : q));
         await upsertOpdQueueMutation(updatedItem);
@@ -1118,7 +1120,7 @@ export default function OPDManagementPage() {
         department: formData.department,
         priority: formData.priority,
         visitType: formData.visitType,
-        status: "Waiting",
+        status: "Arrived",
         vitals: {
           bp: formData.bp.trim() || undefined,
           pulse: formData.pulse.trim() || undefined,
@@ -1206,7 +1208,7 @@ export default function OPDManagementPage() {
   };
 
   // Status changer for queue items
-  const updateStatus = async (id: string, newStatus: "Waiting" | "Ready" | "In Consultation" | "Completed" | "Cancelled") => {
+  const updateStatus = async (id: string, newStatus: OPDQueueStatus) => {
     const updated = queue.map((item) => (item.id === id ? { ...item, status: newStatus } : item));
     saveQueue(updated);
     try {
@@ -1328,7 +1330,7 @@ export default function OPDManagementPage() {
         department: dept,
         priority: "Normal",
         visitType: existingPt ? "Routine Follow-up" : "Appointment",
-        status: "Waiting",
+        status: "Arrived",
         vitals: {
           bp: customVitals?.bp?.trim() || undefined,
           pulse: customVitals?.pulse?.trim() || undefined,
@@ -1392,9 +1394,9 @@ export default function OPDManagementPage() {
       params.append("hasHistory", "true");
     }
 
-    // Mark as In Consultation if currently waiting and creating a new rx
-    if (item.status === "Waiting" || item.status === "Ready") {
-      updateStatus(item.id, "In Consultation");
+    // Mark as Consultation if currently booked/arrived and creating a new rx
+    if (item.status === "Booked" || item.status === "Arrived") {
+      updateStatus(item.id, "Consultation");
     }
 
     router.push(`/admin/prescription?${params.toString()}`);
@@ -1437,8 +1439,8 @@ export default function OPDManagementPage() {
   const todayQueueSummary = useMemo(() => {
     const todayItems = deduplicateOpdQueue(queue).filter((item) => getItemLocalDate(item.registeredAt) === todayStr);
     return {
-      waiting: todayItems.filter((item) => item.status === "Waiting" || item.status === "Ready").length,
-      inConsultation: todayItems.filter((item) => item.status === "In Consultation").length,
+      waiting: todayItems.filter((item) => item.status === "Booked" || item.status === "Arrived").length,
+      inConsultation: todayItems.filter((item) => item.status === "Consultation").length,
       completed: todayItems.filter((item) => item.status === "Completed").length,
       cancelled: todayItems.filter((item) => item.status === "Cancelled").length,
     };
@@ -1513,7 +1515,7 @@ export default function OPDManagementPage() {
           (item.id && prescriptionByVisitId.get(item.id)) ||
           (uhidNorm && prescriptionByUhid.get(uhidNorm)) ||
           (phoneNorm && (prescriptionByPhone.get(`${phoneNorm}_${itemCleanName}`) || prescriptionByPhone.get(phoneNorm)));
-        if (linkedRx && item.status !== "In Consultation") {
+        if (linkedRx && item.status !== "Consultation") {
           const rxDate = linkedRx.prescription_date || (linkedRx.created_at ? String(linkedRx.created_at).split("T")[0] : "");
           if (rxDate === queueItemDate) return false;
         }
@@ -1535,7 +1537,7 @@ export default function OPDManagementPage() {
 
     return [...list].sort((a, b) => {
       const rank = (status: OPDQueueItem["status"]) =>
-        status === "Waiting" ? 0 : status === "Completed" || status === "Cancelled" ? 2 : 1;
+        status === "Booked" || status === "Arrived" ? 0 : status === "Completed" || status === "Cancelled" ? 2 : 1;
       const statusOrder = rank(a.status) - rank(b.status);
       if (statusOrder !== 0) return statusOrder;
 
@@ -1567,7 +1569,7 @@ export default function OPDManagementPage() {
   useEffect(() => {
     if (selectedQueueDate !== todayStr || !queue || queue.length === 0) return;
     for (const item of queue) {
-      if (item.status === "Waiting" || item.status === "Ready") {
+      if (item.status === "Booked" || item.status === "Arrived") {
         const uhidNorm = (item.uhid || "").trim().toUpperCase();
         const phoneNorm = (item.phone || "").replace(/\D/g, "").slice(-10);
         const itemCleanName = (item.name || "").trim().toLowerCase();
@@ -1630,7 +1632,7 @@ export default function OPDManagementPage() {
           return false;
         }
       }
-      if (item.status !== "Waiting" && item.status !== "Ready" && item.status !== "In Consultation") {
+      if (item.status !== "Booked" && item.status !== "Arrived" && item.status !== "Consultation") {
         return false;
       }
       const uhidNorm = (item.uhid || "").trim().toUpperCase();
@@ -1641,7 +1643,7 @@ export default function OPDManagementPage() {
         (item.id && prescriptionByVisitId.get(item.id)) ||
         (uhidNorm && prescriptionByUhid.get(uhidNorm)) ||
         (phoneNorm && (prescriptionByPhone.get(`${phoneNorm}_${itemCleanName}`) || prescriptionByPhone.get(phoneNorm)));
-      if (linkedRx && item.status !== "In Consultation") {
+      if (linkedRx && item.status !== "Consultation") {
         const rxDate = linkedRx.prescription_date || (linkedRx.created_at ? String(linkedRx.created_at).split("T")[0] : "");
         if (rxDate === queueItemDate) return false;
       }
@@ -1843,8 +1845,9 @@ export default function OPDManagementPage() {
                   className="p-1.5 border border-slate-300 rounded-lg text-xs bg-white focus:outline-none"
                 >
                   <option value="All">All Status</option>
-                  <option value="Waiting">Waiting</option>
-                  <option value="In Consultation">In Consultation</option>
+                  <option value="Booked">Booked</option>
+                  <option value="Arrived">Arrived</option>
+                  <option value="Consultation">Consultation</option>
                   <option value="Completed">Completed</option>
                   <option value="Cancelled">Cancelled</option>
                 </select>
@@ -2013,13 +2016,15 @@ export default function OPDManagementPage() {
                       const dueAmountDisplay = visitPayment ? visitPayment.due : 0;
                       const paymentModeLabel = item.paymentMode;
                       const statusStyle =
-                        effectiveStatus === "Waiting"
-                          ? "bg-amber-50 text-amber-800 border-amber-100"
+                        effectiveStatus === "Booked"
+                          ? "bg-sky-50 text-sky-800 border-sky-200"
+                          : effectiveStatus === "Arrived"
+                          ? "bg-amber-50 text-amber-800 border-amber-200"
                           : effectiveStatus === "Completed"
                           ? "bg-slate-100 text-slate-700 border-slate-200"
                           : effectiveStatus === "Cancelled"
                           ? "bg-rose-50 text-rose-700 border-rose-200"
-                          : "bg-emerald-50 text-emerald-800 border-emerald-100";
+                          : "bg-emerald-50 text-emerald-800 border-emerald-200";
 
                       const lastVisitInfo =
                         (uhidNorm && patientLastVisitMap.get(uhidNorm)) ||
@@ -2144,7 +2149,7 @@ export default function OPDManagementPage() {
                             </span>
                           )}
                         </td>
-                        <td className="px-4 py-4">{activeTab === "billingQueue" ? <span className={`inline-flex rounded-full border px-3 py-2 text-xs font-semibold ${statusStyle}`}>● Completed</span> : <select aria-label={`Status for ${item.name}`} value={effectiveStatus} onChange={(e) => updateStatus(item.id, e.target.value as any)} className={`max-w-[165px] rounded-full border px-3 py-2 text-xs font-semibold outline-none ${statusStyle}`}><option value="Waiting">● Waiting</option><option value="Ready">● Ready</option><option value="In Consultation">● In consultation</option><option value="Completed">● Completed</option><option value="Cancelled">● Cancelled</option></select>}</td>
+                        <td className="px-4 py-4">{activeTab === "billingQueue" ? <span className={`inline-flex rounded-full border px-3 py-2 text-xs font-semibold ${statusStyle}`}>● Completed</span> : <select aria-label={`Status for ${item.name}`} value={effectiveStatus} onChange={(e) => updateStatus(item.id, e.target.value as OPDQueueStatus)} className={`max-w-[165px] rounded-full border px-3 py-2 text-xs font-semibold outline-none ${statusStyle}`}><option value="Booked">● Booked</option><option value="Arrived">● Arrived</option><option value="Consultation">● Consultation</option><option value="Completed">● Completed</option><option value="Cancelled">● Cancelled</option></select>}</td>
                         <td className="px-5 py-3.5"><div className="flex items-center justify-end gap-1.5">
                           <div className="flex flex-col items-center gap-1"><button type="button" onClick={() => startBilling(item)} title={isPaid ? "Open paid bill" : "Open billing"} className={`inline-flex h-9 items-center gap-1 rounded-lg border px-3 text-xs font-semibold transition ${isPaid ? "border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100" : "border-[#dce9df] bg-white text-[#4d8063] hover:bg-[#f1f8f2]"}`}>{isPaid ? <CheckCircle2 className="h-4 w-4" /> : <Receipt className="h-4 w-4"/>}{isPaid ? "Paid" : "Bill"}</button>{isPartial && <span className="inline-flex whitespace-nowrap items-center gap-1 text-[11px] font-semibold text-amber-700">Part paid</span>}</div>
                           <button type="button" onClick={() => startPrescription(item, linkedRx?._id || linkedRx?.id, !!lastVisitInfo)} title={hasPrescription ? "View prescription" : "Create prescription"} className="inline-flex h-9 items-center gap-1 rounded-lg bg-[#176e56] px-3 text-xs font-semibold text-white transition hover:bg-[#155944]"><FileText className="h-4 w-4"/>Prescription</button>

@@ -7,6 +7,31 @@ const convexClient = new ConvexHttpClient(convexUrl);
 
 const STORAGE_KEY = "bhalme_opd_queue_v1";
 
+export type OPDQueueStatus = "Booked" | "Arrived" | "Consultation" | "Completed" | "Cancelled";
+
+export const normalizeOpdStatus = (raw?: string): OPDQueueStatus => {
+  switch ((raw || "").trim()) {
+    case "Booked":
+      return "Booked";
+    case "Arrived":
+    case "Waiting":
+    case "Ready":
+      return "Arrived";
+    case "Consultation":
+    case "Consulation":
+    case "In Consultation":
+    case "On-going":
+      return "Consultation";
+    case "Completed":
+    case "Reviewed":
+      return "Completed";
+    case "Cancelled":
+      return "Cancelled";
+    default:
+      return "Arrived";
+  }
+};
+
 export interface OPDQueueItem {
   id: string;
   token: string;
@@ -25,7 +50,7 @@ export interface OPDQueueItem {
   department: string;
   priority: "Normal" | "Urgent" | "Emergency";
   visitType: "New Registration" | "Routine Follow-up" | "Post-Op Review" | "Emergency" | "Appointment";
-  status: "Waiting" | "Ready" | "In Consultation" | "Completed" | "Cancelled";
+  status: OPDQueueStatus;
   vitals: {
     bp?: string;
     pulse?: string;
@@ -70,7 +95,7 @@ export const opdQueueService = {
           department: item.department || "",
           priority: item.priority || "Normal",
           visitType: item.visitType || "New Registration",
-          status: item.status || "Waiting",
+          status: normalizeOpdStatus(item.status),
           vitals: item.vitals || {},
           consultationFee: item.consultationFee,
           paymentMode: item.paymentMode,
@@ -152,7 +177,7 @@ export const opdQueueService = {
     }
   },
 
-  async updateStatus(queue_id: string, status: "Waiting" | "Ready" | "In Consultation" | "Completed" | "Cancelled"): Promise<boolean> {
+  async updateStatus(queue_id: string, status: OPDQueueStatus): Promise<boolean> {
     // 1. Update local storage immediately
     if (typeof window !== "undefined") {
       try {

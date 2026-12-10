@@ -2,6 +2,12 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useRouter } from 'next/navigation';
+import {
+  formatHistoryParts,
+  parseHistoryParts,
+  parseReferralsFromLegacyFields,
+  serializeReferralsToLegacyFields,
+} from '@/lib/clinicalStructuredText';
 import { getAllMedicines, Medicine } from '@/services/medicine';
 import { MASTER_MEDICINE_CATALOG, findMasterMedicine } from '@/services/defaultMedicinesCatalog';
 import {
@@ -415,7 +421,7 @@ export function usePrescriptionForm() {
         const doctor = selectedDoctorName.trim().toLowerCase();
         const next = queue
           .filter((item: any) =>
-            item.status === 'Ready' &&
+            (item.status === 'Arrived' || item.status === 'Ready') &&
             item.id !== opdVisitId &&
             (item.doctor || '').trim().toLowerCase() === doctor &&
             (!targetDate || localDateKey(item.registeredAt) === targetDate)
@@ -889,6 +895,7 @@ export function usePrescriptionForm() {
       date: draft.date || prev.date,
       followupDate: draft.followupDate || prev.followupDate,
       advice: draft.advice !== undefined ? draft.advice : prev.advice,
+      mh: draft.medicalHistory !== undefined ? draft.medicalHistory : prev.mh,
       de: (draft.diagnosesList && draft.diagnosesList[0]?.diagnosis) || prev.de,
       cc: (draft.complaintsList && draft.complaintsList[0]?.complaint) || prev.cc,
     }));
@@ -969,6 +976,7 @@ export function usePrescriptionForm() {
       complaintsList,
       diagnosesList,
       advice: formData.advice,
+      medicalHistory: formData.mh,
       findingsText,
       drNotes,
       quickNotes,
@@ -1030,6 +1038,7 @@ export function usePrescriptionForm() {
         findingsText,
         medicines,
         advice: formData.advice || '',
+        medicalHistory: formData.mh || '',
         procedureAdvice,
         drNotes,
         quickNotes,
@@ -1309,10 +1318,40 @@ export function usePrescriptionForm() {
     setTestsRequested(visit.tests_requested ?? []);
     setInvestigationText(visit.investigation_notes ?? visit.investigations ?? visit.investigation ?? '');
     setProcedureAdvice(visit.procedure_advice ?? '');
-    setReferralDocName(visit.referral_doc_name ?? '');
-    setReferralSpeciality(visit.referral_speciality ?? '');
-    setReferralPhone(visit.referral_phone ?? '');
-    setReferralEmail(visit.referral_email ?? '');
+    const resolveHistory = (visit: any) => {
+      if (visit.medical_history?.trim()) return visit.medical_history;
+      if (visit.past_medical_history || visit.allergies || visit.personal_history || visit.family_history) {
+        return formatHistoryParts({
+          pastMedical: visit.past_medical_history || '',
+          allergies: visit.allergies || '',
+          personal: visit.personal_history || '',
+          family: visit.family_history || '',
+        });
+      }
+      return '';
+    };
+    const serializedReferrals = Array.isArray(visit.referrals) && visit.referrals.length > 0
+      ? serializeReferralsToLegacyFields(visit.referrals.map((r) => ({
+          name: r.name || '',
+          speciality: r.speciality || '',
+          reason: r.reason || '',
+          phone: r.phone || '',
+          email: r.email || '',
+        })))
+      : {
+          name: visit.referral_doc_name ?? '',
+          speciality: visit.referral_speciality ?? '',
+          phone: visit.referral_phone ?? '',
+          email: visit.referral_email ?? '',
+        };
+    setReferralDocName(serializedReferrals.name);
+    setReferralSpeciality(serializedReferrals.speciality);
+    setReferralPhone(serializedReferrals.phone);
+    setReferralEmail(serializedReferrals.email);
+    const hydratedMh = resolveHistory(visit);
+    if (hydratedMh) {
+      setFormData((prev) => ({ ...prev, mh: hydratedMh }));
+    }
     setDietExercise(visit.diet_exercise ?? '');
     setPastMedication(visit.past_medication ?? visit.past_medications ?? '');
     setSystemicExam(visit.systemic_exam ?? visit.systemic_examinations ?? '');
@@ -1447,7 +1486,12 @@ export function usePrescriptionForm() {
         de: targetVisit.diagnosis || '',
         cc: targetVisit.chief_complaint || '',
         investigation: '',
-        mh: targetVisit.medical_history || '',
+        mh: targetVisit.medical_history || formatHistoryParts({
+          pastMedical: targetVisit.past_medical_history || '',
+          allergies: targetVisit.allergies || '',
+          personal: targetVisit.personal_history || '',
+          family: targetVisit.family_history || '',
+        }) || '',
         advice: targetVisit.advice || '',
       }));
 
@@ -1625,16 +1669,25 @@ export function usePrescriptionForm() {
     const canonicalKeys: Record<string, string> = {
       investigations: 'investigation_notes', general_examinations: 'general_exam',
       systemic_examinations: 'systemic_exam', past_medications: 'past_medication',
+      referral: 'referral_doc_name',
     };
     const val = prev[canonicalKeys[fieldKey] ?? fieldKey] ?? prev[fieldKey] ??
-      (fieldKey === 'investigations' ? prev.investigation : undefined);
+      (fieldKey === 'investigations' ? prev.investigation : fieldKey === 'referral' ? prev.referral_doctor : undefined);
     if (!val) {
       showTemplateToast(`No previous ${fieldKey.replace('_', ' ')} found in past records.`);
       return;
     }
     switch (fieldKey) {
       case 'medical_history':
-        setFormData((f) => ({ ...f, mh: val }));
+        setFormData((f) => ({
+          ...f,
+          mh: val || formatHistoryParts({
+            pastMedical: prev.past_medical_history || '',
+            allergies: prev.allergies || '',
+            personal: prev.personal_history || '',
+            family: prev.family_history || '',
+          }),
+        }));
         break;
       case 'advice':
         setFormData((f) => ({ ...f, advice: val }));
@@ -1664,6 +1717,20 @@ export function usePrescriptionForm() {
         break;
       case 'past_medications':
         setPastMedication(val);
+        break;
+      case 'referral':
+        if (Array.isArray(prev.referrals) && prev.referrals.length > 0) {
+          const serialized = serializeReferralsToLegacyFields(prev.referrals);
+          setReferralDocName(serialized.name);
+          setReferralSpeciality(serialized.speciality);
+          setReferralPhone(serialized.phone);
+          setReferralEmail(serialized.email);
+        } else {
+          setReferralDocName(prev.referral_doc_name || '');
+          setReferralSpeciality(prev.referral_speciality || '');
+          setReferralPhone(prev.referral_phone || '');
+          setReferralEmail(prev.referral_email || '');
+        }
         break;
       default:
         break;
@@ -1958,6 +2025,13 @@ export function usePrescriptionForm() {
         ...testsRequested.map((t) => `${t.name}${t.by_when && t.by_when !== 'Next Visit' ? ` (By: ${t.by_when})` : ''}`),
       ].filter(Boolean).join(', ');
       const allFindings = findingsText;
+      const historyParts = parseHistoryParts(formData.mh);
+      const parsedReferrals = parseReferralsFromLegacyFields({
+        name: referralDocName,
+        speciality: referralSpeciality,
+        phone: referralPhone,
+        email: referralEmail,
+      });
 
       const prescriptionData: Prescription = {
         patient_name: formData.patientName,
@@ -1969,6 +2043,10 @@ export function usePrescriptionForm() {
         prescription_date: formData.date,
         chief_complaint: allComplaints,
         medical_history: formData.mh,
+        past_medical_history: historyParts.pastMedical || undefined,
+        allergies: historyParts.allergies || undefined,
+        personal_history: historyParts.personal || undefined,
+        family_history: historyParts.family || undefined,
         investigation: allInvestigations,
         diagnosis: allDiagnoses,
         findings: allFindings || undefined,
@@ -1986,8 +2064,16 @@ export function usePrescriptionForm() {
         investigation_notes: investigationText || formData.investigation || '',
         referral_doc_name: referralDocName,
         referral_speciality: referralSpeciality,
+        referral_reason: parsedReferrals.map((r) => r.reason).filter(Boolean).join('; ') || undefined,
         referral_phone: referralPhone,
         referral_email: referralEmail,
+        referrals: parsedReferrals.map((r) => ({
+          name: r.name,
+          speciality: r.speciality || undefined,
+          reason: r.reason || undefined,
+          phone: r.phone || undefined,
+          email: r.email || undefined,
+        })),
         diet_exercise: dietExercise,
         past_medication: pastMedication,
         systemic_exam: systemicExam,
@@ -2104,21 +2190,21 @@ export function usePrescriptionForm() {
 
       const queue = JSON.parse(localStorage.getItem('bhalme_opd_queue_v1') || '[]');
       const target = Array.isArray(queue)
-        ? queue.find((item: any) => item.id === nextReadyPatient.id && item.status === 'Ready')
+        ? queue.find((item: any) => item.id === nextReadyPatient.id && (item.status === 'Arrived' || item.status === 'Ready'))
         : null;
       if (!target) {
         setNextReadyPatient(null);
-        alert('That patient is no longer marked Ready. Refresh the OPD queue and try again.');
+        alert('That patient is no longer arrived/ready. Refresh the OPD queue and try again.');
         return;
       }
 
       const updatedQueue = queue.map((item: any) =>
-        item.id === target.id ? { ...item, status: 'In Consultation' } : item
+        item.id === target.id ? { ...item, status: 'Consultation' } : item
       );
       localStorage.setItem('bhalme_opd_queue_v1', JSON.stringify(updatedQueue));
       window.dispatchEvent(new Event('storage'));
       window.dispatchEvent(new CustomEvent('bhalme_queue_updated'));
-      opdQueueService.updateStatus(target.id, 'In Consultation').catch(() => {});
+      opdQueueService.updateStatus(target.id, 'Consultation').catch(() => {});
 
       const params = new URLSearchParams({
         patientName: target.name || '',
@@ -2598,7 +2684,12 @@ export function usePrescriptionForm() {
               phoneNumber: existing.phone_number || '',
               date: isEditingVisit ? (existing.prescription_date || todayDate) : todayDate,
               cc: existing.chief_complaint || '',
-              mh: existing.medical_history || '',
+              mh: existing.medical_history || formatHistoryParts({
+                pastMedical: existing.past_medical_history || '',
+                allergies: existing.allergies || '',
+                personal: existing.personal_history || '',
+                family: existing.family_history || '',
+              }) || '',
               investigation: '',
               de: existing.diagnosis || '',
               advice: existing.advice || '',

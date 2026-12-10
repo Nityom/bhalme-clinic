@@ -192,20 +192,22 @@ export const upsert = mutation({
         const targetDate = (args.registeredAt || "").split("T")[0];
 
         if (cleanPhone.length === 10) {
-          const recentPlaceholders = await ctx.db
-            .query("opd_queue")
-            .withIndex("by_status", (q) => q.eq("status", "Waiting"))
-            .order("desc")
-            .take(20);
+          for (const pendingStatus of ["Booked", "Arrived", "Waiting"]) {
+            const recentPlaceholders = await ctx.db
+              .query("opd_queue")
+              .withIndex("by_status", (q) => q.eq("status", pendingStatus))
+              .order("desc")
+              .take(20);
 
-          for (const item of recentPlaceholders) {
-            if (!item.queue_id || !item.queue_id.startsWith("appointment_")) continue;
-            const pPhone = (item.phone || "").replace(/\D/g, "").slice(-10);
-            const pName = (item.name || "").trim().toLowerCase();
-            const pDate = (item.registeredAt || "").split("T")[0];
+            for (const item of recentPlaceholders) {
+              if (!item.queue_id || !item.queue_id.startsWith("appointment_")) continue;
+              const pPhone = (item.phone || "").replace(/\D/g, "").slice(-10);
+              const pName = (item.name || "").trim().toLowerCase();
+              const pDate = (item.registeredAt || "").split("T")[0];
 
-            if (pPhone === cleanPhone && (cleanName === pName || pDate === targetDate)) {
-              await ctx.db.delete(item._id);
+              if (pPhone === cleanPhone && (cleanName === pName || pDate === targetDate)) {
+                await ctx.db.delete(item._id);
+              }
             }
           }
         }
@@ -389,7 +391,7 @@ export const syncLocalItems = mutation({
           department: item.department || "General",
           priority: item.priority || "Normal",
           visitType: item.visitType || "New Registration",
-          status: item.status || "Waiting",
+          status: item.status || "Arrived",
           vitals: item.vitals,
           consultationFee: item.consultationFee,
           paymentMode: item.paymentMode,
@@ -483,6 +485,32 @@ export const checkInAppointment = mutation({
     if (placeholder) await ctx.db.delete(placeholder._id);
     await ctx.db.patch(appointmentId, { status: 'CONFIRMED', updated_at: Date.now() });
     return { queue_id: id, token, already: false };
+  },
+});
+
+const STATUS_MIGRATION_MAP: Record<string, string> = {
+  Waiting: "Arrived",
+  Ready: "Arrived",
+  "In Consultation": "Consultation",
+  Consulation: "Consultation",
+  "On-going": "Consultation",
+  Reviewed: "Completed",
+};
+
+export const migrateStatuses = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const items = await ctx.db.query("opd_queue").collect();
+    let updated = 0;
+    const now = Date.now();
+    for (const item of items) {
+      const nextStatus = STATUS_MIGRATION_MAP[(item.status || "").trim()];
+      if (nextStatus && nextStatus !== item.status) {
+        await ctx.db.patch(item._id, { status: nextStatus, updated_at: now });
+        updated++;
+      }
+    }
+    return { scanned: items.length, updated };
   },
 });
 

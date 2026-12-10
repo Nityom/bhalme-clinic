@@ -20,6 +20,7 @@ export interface PrescriptionDraftData {
   findingsText: string;
   medicines: any[];
   advice: string;
+  medicalHistory?: string;
   procedureAdvice: string;
   drNotes: string;
   quickNotes: string;
@@ -89,6 +90,7 @@ export function hasMeaningfulDraftContent(draft: Partial<PrescriptionDraftData>)
   if (Array.isArray(draft.diagnosesList) && draft.diagnosesList.some((d) => d && (d.diagnosis || d.name))) return true;
   if (Array.isArray(draft.complaintsList) && draft.complaintsList.some((c) => c && (c.complaint || c.name))) return true;
   if (draft.advice && draft.advice.trim().length > 0) return true;
+  if (draft.medicalHistory && draft.medicalHistory.trim().length > 0) return true;
   if (draft.findingsText && draft.findingsText.trim().length > 0) return true;
   if (draft.drNotes && draft.drNotes.trim().length > 0) return true;
   if (draft.quickNotes && draft.quickNotes.trim().length > 0) return true;

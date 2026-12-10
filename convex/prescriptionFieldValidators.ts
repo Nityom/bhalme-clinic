@@ -13,4 +13,16 @@ export const prescriptionEntryFields = {
   }))),
   investigation_notes: v.optional(v.string()),
   procedure_advice: v.optional(v.string()),
+  past_medical_history: v.optional(v.string()),
+  allergies: v.optional(v.string()),
+  personal_history: v.optional(v.string()),
+  family_history: v.optional(v.string()),
+  referral_reason: v.optional(v.string()),
+  referrals: v.optional(v.array(v.object({
+    name: v.string(),
+    speciality: v.optional(v.string()),
+    reason: v.optional(v.string()),
+    phone: v.optional(v.string()),
+    email: v.optional(v.string()),
+  }))),
 };

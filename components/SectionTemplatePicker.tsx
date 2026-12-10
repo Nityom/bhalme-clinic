@@ -42,7 +42,8 @@ export default function SectionTemplatePicker({
   category,
 }: SectionTemplatePickerProps) {
   const [isOpen, setIsOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<'saved' | 'presets'>('saved');
+  const presets = CLINICAL_SECTION_PRESETS[sectionKey] || [];
+  const [activeTab, setActiveTab] = useState<'saved' | 'presets'>(presets.length > 0 ? 'presets' : 'saved');
   const [searchQuery, setSearchQuery] = useState('');
   const [newTemplateName, setNewTemplateName] = useState('');
   const [directContentInput, setDirectContentInput] = useState('');
@@ -68,8 +69,6 @@ export default function SectionTemplatePicker({
       }
     }
   }, [isOpen, align]);
-
-  const presets = CLINICAL_SECTION_PRESETS[sectionKey] || [];
 
   const loadSavedTemplates = React.useCallback(() => {
     const list = getSectionCustomTemplates(sectionKey);
@@ -338,10 +337,15 @@ export default function SectionTemplatePicker({
                 <span>Save</span>
               </button>
             </div>
+            {!isCurrentValueEmpty() && typeof currentValue === 'string' && currentValue.startsWith('data:image/') && (
+              <div className="mt-2 rounded border border-emerald-200 bg-white p-1.5 flex items-center justify-center">
+                <img src={currentValue} alt={sectionTitle} className="max-h-24 object-contain rounded" />
+              </div>
+            )}
             {!isCurrentValueEmpty() && currentPreview && (
               <div className="mt-2 max-h-36 overflow-auto" aria-label="Template contents">{currentPreview}</div>
             )}
-            {isCurrentValueEmpty() && (
+            {isCurrentValueEmpty() && sectionKey !== 'drawing_board' && (
               <div className="mt-1.5">
                 <textarea
                   value={directContentInput}
@@ -354,67 +358,130 @@ export default function SectionTemplatePicker({
             )}
           </div>
 
+          {/* Saved vs Presets Switcher */}
+          {presets.length > 0 && (
+            <div className="mb-2 flex rounded-lg bg-slate-100 p-0.5 text-[11px] font-semibold">
+              <button
+                type="button"
+                onClick={() => setActiveTab('presets')}
+                className={`flex-1 rounded-md py-1 transition cursor-pointer ${activeTab === 'presets' ? 'bg-white text-emerald-800 shadow-2xs' : 'text-slate-600 hover:text-slate-900'}`}
+              >
+                Presets ({filteredPresets.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('saved')}
+                className={`flex-1 rounded-md py-1 transition cursor-pointer ${activeTab === 'saved' ? 'bg-white text-emerald-800 shadow-2xs' : 'text-slate-600 hover:text-slate-900'}`}
+              >
+                Saved ({filteredSaved.length})
+              </button>
+            </div>
+          )}
+
           {/* Template List */}
           <div className="max-h-56 overflow-y-auto space-y-1.5 pr-0.5 scrollbar-thin">
-            {searchQuery.trim() && filteredSaved.length === 0 && (
-              <div className="p-3 bg-amber-50/90 border border-amber-200 rounded-lg text-center space-y-2 my-1">
-                <p className="text-[11px] text-amber-900 font-semibold">
-                  No template found matching <span className="underline decoration-amber-400 font-bold">"{searchQuery.trim()}"</span>
-                </p>
-                <button
-                  type="button"
-                  onClick={() => handleQuickSaveWithName(searchQuery.trim())}
-                  className="w-full py-1.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-lg transition shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Save current {sectionTitle} as "{searchQuery.trim()}"</span>
-                </button>
-              </div>
-            )}
-
-            {filteredSaved.length > 0 ? (
-              filteredSaved.map((saved) => (
-                <div
-                  key={saved.id}
-                  className="p-2 border border-slate-100 hover:border-emerald-300 rounded-lg bg-slate-50/60 hover:bg-emerald-50/40 transition flex items-center justify-between gap-2 group"
-                >
+            {presets.length > 0 && activeTab === 'presets' ? (
+              filteredPresets.length > 0 ? (
+                filteredPresets.map((preset) => (
                   <div
-                    onClick={() => handleApply(saved)}
-                    title={`Click to apply ${saved.name}`}
-                    className="flex-1 cursor-pointer min-w-0"
+                    key={preset.id}
+                    onClick={(e) => handleApply(preset, e)}
+                    title={`Click to apply ${preset.name}`}
+                    className="p-2 border border-slate-100 hover:border-emerald-300 rounded-lg bg-slate-50/60 hover:bg-emerald-50/40 transition flex items-center gap-2.5 cursor-pointer group"
                   >
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="font-bold text-slate-800 text-[11px] group-hover:text-emerald-900 block truncate">
-                        {cleanTemplateName(saved.name)}
-                      </span>
-                      {saved.category && (
-                        <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 whitespace-nowrap">
-                          {saved.category}
+                    {typeof preset.data === 'string' && preset.data.startsWith('data:image/') && (
+                      <img src={preset.data} alt={preset.name} className="h-10 w-14 shrink-0 rounded border border-slate-200 bg-white object-contain" />
+                    )}
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-bold text-slate-800 text-[11px] group-hover:text-emerald-900 block truncate">
+                          {preset.name}
                         </span>
+                        {preset.category && (
+                          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 whitespace-nowrap">
+                            {preset.category}
+                          </span>
+                        )}
+                      </div>
+                      {preset.description && (
+                        <p className="text-[10px] text-slate-500 mt-0.5 line-clamp-1">{preset.description}</p>
                       )}
                     </div>
-                    {saved.description && (
-                      <p className="text-[10px] text-slate-500 mt-0.5 line-clamp-1">{saved.description}</p>
-                    )}
                   </div>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleDeleteSaved(saved.id, saved.name);
-                    }}
-                    title={`Delete template "${saved.name}"`}
-                    className="text-slate-300 hover:text-rose-600 p-1 rounded transition cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                ))
+              ) : (
+                <div className="py-4 text-center text-slate-400 italic text-[11px]">
+                  No preset templates match your search.
                 </div>
-              ))
-            ) : !searchQuery.trim() ? (
-              <div className="py-4 text-center text-slate-400 italic text-[11px]">
-                No templates saved yet. Fill out {sectionTitle} and save above to store in database.
-              </div>
-            ) : null}
+              )
+            ) : (
+              <>
+                {searchQuery.trim() && filteredSaved.length === 0 && (
+                  <div className="p-3 bg-amber-50/90 border border-amber-200 rounded-lg text-center space-y-2 my-1">
+                    <p className="text-[11px] text-amber-900 font-semibold">
+                      No template found matching <span className="underline decoration-amber-400 font-bold">"{searchQuery.trim()}"</span>
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => handleQuickSaveWithName(searchQuery.trim())}
+                      className="w-full py-1.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-lg transition shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Save current {sectionTitle} as "{searchQuery.trim()}"</span>
+                    </button>
+                  </div>
+                )}
+
+                {filteredSaved.length > 0 ? (
+                  filteredSaved.map((saved) => (
+                    <div
+                      key={saved.id}
+                      className="p-2 border border-slate-100 hover:border-emerald-300 rounded-lg bg-slate-50/60 hover:bg-emerald-50/40 transition flex items-center justify-between gap-2 group"
+                    >
+                      <div
+                        onClick={() => handleApply(saved)}
+                        title={`Click to apply ${saved.name}`}
+                        className="flex flex-1 items-center gap-2 cursor-pointer min-w-0"
+                      >
+                        {typeof saved.data === 'string' && saved.data.startsWith('data:image/') && (
+                          <img src={saved.data} alt={saved.name} className="h-9 w-12 shrink-0 rounded border border-slate-200 bg-white object-contain" />
+                        )}
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="font-bold text-slate-800 text-[11px] group-hover:text-emerald-900 block truncate">
+                              {cleanTemplateName(saved.name)}
+                            </span>
+                            {saved.category && (
+                              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 whitespace-nowrap">
+                                {saved.category}
+                              </span>
+                            )}
+                          </div>
+                          {saved.description && (
+                            <p className="text-[10px] text-slate-500 mt-0.5 line-clamp-1">{saved.description}</p>
+                          )}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDeleteSaved(saved.id, saved.name);
+                        }}
+                        title={`Delete template "${saved.name}"`}
+                        className="text-slate-300 hover:text-rose-600 p-1 rounded transition cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))
+                ) : !searchQuery.trim() ? (
+                  <div className="py-4 text-center text-slate-400 italic text-[11px]">
+                    No templates saved yet. Fill out {sectionTitle} and save above to store in database.
+                  </div>
+                ) : null}
+              </>
+            )}
           </div>
         </div>
       )}

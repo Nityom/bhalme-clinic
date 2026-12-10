@@ -82,6 +82,10 @@ export interface Prescription {
   email?: string;
   chief_complaint?: string;
   medical_history?: string;
+  past_medical_history?: string;
+  allergies?: string;
+  personal_history?: string;
+  family_history?: string;
   investigation?: string;
   diagnosis?: string;
   treatment_plan?: any; // can be string[] (legacy) or TreatmentPlanItem[]
@@ -96,8 +100,10 @@ export interface Prescription {
   procedure_advice?: string;
   referral_doc_name?: string;
   referral_speciality?: string;
+  referral_reason?: string;
   referral_phone?: string;
   referral_email?: string;
+  referrals?: { name: string; speciality?: string; reason?: string; phone?: string; email?: string }[];
   diet_exercise?: string;
   past_medication?: string;
   systemic_exam?: string;

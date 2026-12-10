@@ -79,7 +79,7 @@ const sectionGrids = {
       { key: 'date', label: 'Date', type: 'date' }],
   },
   tests_requested: {
-    label: 'Tests Requested', name: 'name',
+    label: 'Investigation Advice', name: 'name',
     columns: [{ key: 'by_when', label: 'By When' }],
   },
 } as const;
@@ -510,7 +510,7 @@ export default function TemplatesManagementPage() {
     { key: 'complaints', title: 'Complaints', count: sectionTemplates.filter((s) => s.sectionKey === 'complaints').length },
     { key: 'findings', title: 'Findings', count: sectionTemplates.filter((s) => s.sectionKey === 'findings').length },
     { key: 'advice', title: 'Advice', count: sectionTemplates.filter((s) => s.sectionKey === 'advice').length },
-    { key: 'tests_requested', title: 'Tests Requested', count: sectionTemplates.filter((s) => s.sectionKey === 'tests_requested').length },
+    { key: 'tests_requested', title: 'Investigation Advice', count: sectionTemplates.filter((s) => s.sectionKey === 'tests_requested').length },
     { key: 'quick_notes', title: 'Quick Notes', count: sectionTemplates.filter((s) => s.sectionKey === 'quick_notes').length },
     { key: 'dr_notes', title: 'Dr Notes (Private)', count: sectionTemplates.filter((s) => s.sectionKey === 'dr_notes').length },
     { key: 'diet_exercise', title: 'Diet & Exercise', count: sectionTemplates.filter((s) => s.sectionKey === 'diet_exercise').length },
@@ -825,14 +825,22 @@ export default function TemplatesManagementPage() {
 
             {/* Content Preview */}
             <div className="p-5 flex-1 bg-slate-50/40 text-xs">
-              {typeof item.data === 'string' ? (
+              {typeof item.data === 'string' && item.data.startsWith('data:image/') ? (
+                <div className="rounded-lg border border-slate-200 bg-white p-2 flex items-center justify-center">
+                  <img
+                    src={item.data}
+                    alt={item.name}
+                    className="max-h-36 w-full object-contain rounded"
+                  />
+                </div>
+              ) : typeof item.data === 'string' ? (
                 <p className="text-slate-600 line-clamp-4 whitespace-pre-line leading-relaxed text-[11px]">
                   {item.data}
                 </p>
               ) : Array.isArray(item.data) ? (
                 <div className="space-y-1.5">
                   <span className="font-bold text-slate-500 uppercase text-[10px] block mb-1">
-                    {item.sectionKey === 'medicines' ? 'Medicines' : item.sectionKey === 'tests_requested' ? 'Tests' : 'Items'} ({item.data.length}):
+                    {item.sectionKey === 'medicines' ? 'Medicines' : item.sectionKey === 'tests_requested' ? 'Investigations' : 'Items'} ({item.data.length}):
                   </span>
                   {item.data.slice(0, 3).map((sub: any, i: number) => (
                     <div
@@ -970,12 +978,12 @@ export default function TemplatesManagementPage() {
                     ? sectionFormKey === 'medicines'
                       ? 'Edit Medicine Set Template'
                       : sectionFormKey === 'tests_requested'
-                      ? 'Edit Tests Requested Template'
+                      ? 'Edit Investigation Advice Template'
                       : 'Edit Section Template'
                     : sectionFormKey === 'medicines'
                     ? 'Create Medicine Set Template'
                     : sectionFormKey === 'tests_requested'
-                    ? 'Create Tests Requested Template'
+                    ? 'Create Investigation Advice Template'
                     : 'Create Clinical Section Template'}
                 </h3>
               </div>
@@ -1076,7 +1084,7 @@ export default function TemplatesManagementPage() {
                   onRemove={(id) => setSectionGridRows((rows) => rows.filter((row) => row.id !== id))}
                   addEntry={<button type="button" className="w-full px-2 py-2 text-left text-slate-600 hover:bg-emerald-50"
                     onClick={() => setSectionGridRows((rows) => [...rows, { id: crypto.randomUUID(), [sectionGrid.name]: '' }])}>
-                    {sectionFormKey === 'tests_requested' ? 'Add test' : sectionFormKey === 'diagnosis' ? 'Add diagnosis' : 'Add complaint'}
+                    {sectionFormKey === 'tests_requested' ? 'Add investigation' : sectionFormKey === 'diagnosis' ? 'Add diagnosis' : 'Add complaint'}
                   </button>} />
               ) : (
                 <div>

@@ -76,6 +76,22 @@ export const DEFAULT_FIELD_SUGGESTIONS = {
       'Next follow-up',
     ],
   },
+  history: {
+    allergies: ['NKDA (No Known Drug Allergy)', 'Penicillin allergy', 'Sulfa drugs', 'NSAIDs', 'Dust allergy', 'Seasonal allergy'],
+    personal: ['Non-smoker, Non-alcoholic', 'Vegetarian diet', 'Mixed diet', 'Smoker', 'Alcohol intake', 'Normal sleep & appetite'],
+    pastMedical: ['Hypertension', 'Type 2 Diabetes Mellitus', 'Thyroid disorder', 'Asthma', 'PCOS', 'No significant past history'],
+    family: ['No significant family history', 'Diabetes in family', 'Hypertension in family', 'Atopy / Asthma in family'],
+  },
+  referral: {
+    reason: [
+      'Further evaluation & specialist opinion',
+      'Surgical opinion / management',
+      'Obstetric / Gynaecology evaluation',
+      'Dermatology / Histopathology correlation',
+      'Physiotherapy & rehabilitation',
+      'Emergency stabilization',
+    ],
+  },
 } as const;
 
 function normalizeKey(name: string): string {

@@ -10,6 +10,7 @@ import { hospitalConfig, getDoctorProfile } from '@/config/hospital';
 import { formatMedicineWhere } from '@/lib/medicineSearch';
 import { extractDoctorSpecialty } from '@/hooks/useDoctors';
 import { transliteratePrescriptionDisplay, transliteratePrescriptionText, type PrescriptionPrintLanguage } from '@/lib/prescriptionPrintLanguage';
+import { formatReferralEntryDisplay, parseReferralsFromLegacyFields } from '@/lib/clinicalStructuredText';
 
 interface PrescriptionLivePreviewProps {
   formData: {
@@ -199,8 +200,14 @@ function PrescriptionLivePreviewContent({
       : '')
   )?.trim();
 
-  const referralText = referralDocName
-    ? `${referralDocName}${referralSpeciality ? ` (${referralSpeciality})` : ''}${referralPhone ? ` - ${referralPhone}` : ''}${referralEmail ? ` · ${referralEmail}` : ''}`
+  const parsedReferrals = parseReferralsFromLegacyFields({
+    name: referralDocName,
+    speciality: referralSpeciality,
+    phone: referralPhone,
+    email: referralEmail,
+  });
+  const referralText = parsedReferrals.length > 0
+    ? parsedReferrals.map(formatReferralEntryDisplay).join('\n')
     : '';
 
   const bpVal = (
@@ -314,7 +321,7 @@ function PrescriptionLivePreviewContent({
         <span className="font-extrabold text-black uppercase text-[10px] tracking-wider shrink-0">
           {tx('Medical History:')}
         </span>
-        <span className="font-semibold text-slate-800">{medicalHistoryText}</span>
+        <span className="font-semibold text-slate-800 whitespace-pre-line">{medicalHistoryText}</span>
       </div>
     );
   };
@@ -515,7 +522,7 @@ function PrescriptionLivePreviewContent({
         )}
         {allInvestigations && (
           <div className="text-slate-900 font-bold mt-1">
-            <span className="font-extrabold mr-1.5">चाचणी / Investigations &amp; Tests:</span>
+            <span className="font-extrabold mr-1.5">चाचणी / Investigation Advice:</span>
             <span className="font-semibold text-slate-800">{investigationDisplay}</span>
           </div>
         )}
@@ -528,7 +535,7 @@ function PrescriptionLivePreviewContent({
         {referralText && (
           <div className="text-slate-900 font-bold mt-1">
             <span className="font-extrabold mr-1.5">Referred To:</span>
-            <span className="font-normal text-slate-800">{referralText}</span>
+            <span className="font-normal text-slate-800 whitespace-pre-line">{referralText}</span>
           </div>
         )}
         {pastMedication && (
