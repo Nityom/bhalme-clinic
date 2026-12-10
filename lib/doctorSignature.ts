@@ -2,7 +2,7 @@ import { hospitalConfig } from '@/config/hospital';
 
 export function getBundledDoctorSignature(doctorName?: string): string {
   const normalized = (doctorName || '').trim().toLowerCase();
-  if (/minal|swati|shillpa|shilpa/i.test(normalized)) return '/sign1_web.png';
+  if (/minal|swati|shillpa|shilpa/i.test(normalized)) return '/sign1.png';
   if (/nitin/i.test(normalized)) return '/sign.png';
   return '';
 }

@@ -78,7 +78,7 @@ export function AppTopNav() {
           setProfileInitials(session.email.substring(0, 2).toUpperCase());
         }
       }
-    } catch (_) {}
+    } catch (_) { }
   }, []);
 
   const navItems: TopNavItem[] = [
@@ -186,7 +186,7 @@ export function AppTopNav() {
               type="button"
               onClick={handleLogout}
               className="px-2.5 py-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition text-xs font-medium flex items-center gap-1.5 cursor-pointer border border-transparent hover:border-rose-200"
-              title="Sign out of Gandhi Hospital HMS"
+              title="Sign out of Bhalme Clinic"
             >
               <LogOut className="w-4 h-4" />
               <span className="hidden md:inline">Logout</span>
@@ -217,11 +217,10 @@ export function AppTopNav() {
                   key={item.id}
                   type="button"
                   onClick={() => router.push(item.url)}
-                  className={`px-3 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 whitespace-nowrap cursor-pointer ${
-                    active
+                  className={`px-3 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 whitespace-nowrap cursor-pointer ${active
                       ? 'bg-emerald-700 text-white shadow-2xs'
                       : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/70'
-                  }`}
+                    }`}
                 >
                   <Icon className={`w-3.5 h-3.5 ${active ? 'text-white' : 'text-slate-500'}`} />
                   <span>{item.title}</span>
@@ -246,11 +245,10 @@ export function AppTopNav() {
                   setMobileMenuOpen(false);
                   router.push(item.url);
                 }}
-                className={`w-full px-3 py-2.5 rounded-xl text-xs font-bold transition flex items-center gap-3 text-left ${
-                  active
+                className={`w-full px-3 py-2.5 rounded-xl text-xs font-bold transition flex items-center gap-3 text-left ${active
                     ? 'bg-emerald-50 text-emerald-800 border border-emerald-200 font-extrabold'
                     : 'text-slate-600 hover:bg-slate-50'
-                }`}
+                  }`}
               >
                 <Icon className={`w-4 h-4 ${active ? 'text-emerald-700' : 'text-slate-400'}`} />
                 <span>{item.title}</span>
