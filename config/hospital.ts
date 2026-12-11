@@ -186,6 +186,32 @@ export interface LiveDoctorFeeRecord {
   followup_validity_days?: number;
 }
 
+const DOCTOR_FEE_CACHE_KEY = 'bhalme_live_doctor_fees_v1';
+
+export function cacheLiveDoctorFees(liveDoctors?: LiveDoctorFeeRecord[]) {
+  if (typeof window === 'undefined' || !liveDoctors || liveDoctors.length === 0) return;
+  try {
+    const slim = liveDoctors.map((d) => ({
+      name: d.name,
+      first_visit_fee: d.first_visit_fee,
+      followup_fee: d.followup_fee,
+      followup_validity_days: d.followup_validity_days,
+    }));
+    localStorage.setItem(DOCTOR_FEE_CACHE_KEY, JSON.stringify(slim));
+  } catch {}
+}
+
+export function getCachedLiveDoctorFees(): LiveDoctorFeeRecord[] | undefined {
+  if (typeof window === 'undefined') return undefined;
+  try {
+    const raw = localStorage.getItem(DOCTOR_FEE_CACHE_KEY);
+    const parsed = raw ? JSON.parse(raw) : null;
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Resolve live fee settings from Convex doctors list, falling back to hospitalConfig defaults */
 export function resolveDoctorFeeConfig(
   doctorName?: string,
@@ -198,10 +224,11 @@ export function resolveDoctorFeeConfig(
     followupValidityDays: 30,
   };
 
-  if (!liveDoctors || liveDoctors.length === 0) return fallback;
+  const effectiveDoctors = liveDoctors && liveDoctors.length > 0 ? liveDoctors : getCachedLiveDoctorFees();
+  if (!effectiveDoctors || effectiveDoctors.length === 0) return fallback;
 
   const targetName = (doctorName || doc?.name || '').toLowerCase().trim();
-  const matched = liveDoctors.find((d) => {
+  const matched = effectiveDoctors.find((d) => {
     const candidate = (d.name || '').toLowerCase().trim();
     return candidate === targetName || candidate.includes(targetName) || targetName.includes(candidate);
   });

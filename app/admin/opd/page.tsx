@@ -42,6 +42,7 @@ import PatientSearchInput from "@/components/PatientSearchInput";
 import { getPrescriptionsByPatient } from "@/services/prescription";
 import { getBillByPrescriptionId } from "@/services/bills";
 import { formatDate } from "@/lib/utils";
+import { cacheLiveDoctorFees } from "@/config/hospital";
 import { isShillpaDoctor } from "@/lib/doctorColors";
 import { printTokenSlip } from "@/lib/printTokenSlip";
 import { normalizeOpdStatus, type OPDQueueStatus } from "@/services/opdQueue";
@@ -426,6 +427,12 @@ export default function OPDManagementPage() {
       ? { searchTerm: debouncedDirectorySearch.trim(), limit: 50 }
       : "skip"
   );
+  const liveDoctors = useQuery(api.doctors.list, {});
+  useEffect(() => {
+    if (liveDoctors && liveDoctors.length > 0) {
+      cacheLiveDoctorFees(liveDoctors);
+    }
+  }, [liveDoctors]);
   const allBills = useQuery(api.bills.list, { startDate: todayStr });
   const updateAppointmentMutation = useMutation(api.appointments.update);
 
@@ -2413,7 +2420,7 @@ export default function OPDManagementPage() {
         </div>
       )}
 
-      {registrationOpen && <div role="dialog" aria-modal="true" aria-label={registrationMode === "walkin" ? "Register patient" : "Book appointment"} className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(15,23,42,0.5)] p-3 sm:p-5"><div className="max-h-[95vh] w-full max-w-3xl overflow-y-auto"><PatientRegistrationForm key={registrationMode} mode={registrationMode} patients={directoryPatients} initialPatient={registrationPatient} initialDoctor={selectedDoctorFilter} onCancel={() => setRegistrationOpen(false)} onWalkIn={async (values, patient) => { const registeredItem = await handleRegisterPatient(values, patient); if (!registeredItem) return; setRegistrationOpen(false); setLastPrintedTokenItem(registeredItem); void printTokenSlip(registeredItem); }} onBooked={() => { setSuccessNotification("Appointment booked successfully."); setRegistrationOpen(false); setActiveTab("appointments"); }} /></div></div>}
+      {registrationOpen && <div role="dialog" aria-modal="true" aria-label={registrationMode === "walkin" ? "Register patient" : "Book appointment"} className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(15,23,42,0.5)] p-3 sm:p-5"><div className="max-h-[95vh] w-full max-w-3xl overflow-y-auto"><PatientRegistrationForm key={registrationMode} mode={registrationMode} patients={directoryPatients} doctors={liveDoctors} initialPatient={registrationPatient} initialDoctor={selectedDoctorFilter} onCancel={() => setRegistrationOpen(false)} onWalkIn={async (values, patient) => { const registeredItem = await handleRegisterPatient(values, patient); if (!registeredItem) return; setRegistrationOpen(false); setLastPrintedTokenItem(registeredItem); void printTokenSlip(registeredItem); }} onBooked={() => { setSuccessNotification("Appointment booked successfully."); setRegistrationOpen(false); setActiveTab("appointments"); }} /></div></div>}
 
       {/* TAB 3: PATIENT DIRECTORY */}
       {activeTab === "directory" && (

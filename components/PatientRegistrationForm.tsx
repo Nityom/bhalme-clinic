@@ -3,7 +3,7 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { useMutation, useQuery } from 'convex/react';
 import { api } from '@/convex/_generated/api';
-import { hospitalConfig, resolveDoctorFeeConfig } from '@/config/hospital';
+import { cacheLiveDoctorFees, hospitalConfig, LiveDoctorFeeRecord, resolveDoctorFeeConfig } from '@/config/hospital';
 import { isShillpaDoctor, isVipeenDoctor } from '@/lib/doctorColors';
 import { getOrCreatePatient } from '@/services/patients';
 import type { Patient } from '@/types/patient';
@@ -33,14 +33,15 @@ const resolveDoctorName = (rawDoctor?: string) => {
   return null;
 };
 
-export default function PatientRegistrationForm({ mode, patients, initialPatient, initialDoctor, onCancel, onWalkIn, onBooked }: {
-  mode: 'walkin' | 'appointment'; patients: Patient[]; initialPatient?: Patient | null; initialDoctor?: string;
+export default function PatientRegistrationForm({ mode, patients, doctors: doctorsProp, initialPatient, initialDoctor, onCancel, onWalkIn, onBooked }: {
+  mode: 'walkin' | 'appointment'; patients: Patient[]; doctors?: LiveDoctorFeeRecord[]; initialPatient?: Patient | null; initialDoctor?: string;
   onCancel: () => void; onWalkIn?: (values: RegistrationValues, patient: Patient | null) => Promise<void>; onBooked?: () => void;
 }) {
   const firstDoctor = initialDoctor && initialDoctor !== 'All' ? initialDoctor : hospitalConfig.doctors[0].name;
   const defaultSex = (doctor: string) => isGynaeDoctor(hospitalConfig.doctors.find(d => d.name === doctor)) ? 'Female' : 'Male';
-  const doctors = useQuery(api.doctors.list, mode === 'walkin' ? {} : 'skip');
-  const initialFee = resolveDoctorFeeConfig(firstDoctor).firstVisit;
+  const queriedDoctors = useQuery(api.doctors.list, mode === 'walkin' && doctorsProp === undefined ? {} : 'skip');
+  const doctors = doctorsProp ?? queriedDoctors;
+  const initialFee = resolveDoctorFeeConfig(firstDoctor, doctors).firstVisit;
   const [values, setValues] = useState<RegistrationValues>({
     name: initialPatient?.name || '',
     phone: initialPatient?.phone_number || '',
@@ -74,6 +75,12 @@ export default function PatientRegistrationForm({ mode, patients, initialPatient
       : 'skip'
   );
   const feeConfig = resolveDoctorFeeConfig(values.doctor, doctors);
+
+  useEffect(() => {
+    if (doctors && doctors.length > 0) {
+      cacheLiveDoctorFees(doctors);
+    }
+  }, [doctors]);
   const lastVisitDate = patientLookupKey ? lastVisits?.[patientLookupKey]?.date : undefined;
   const isFollowupWithinValidity = (() => {
     if (!lastVisitDate) return false;

@@ -1,9 +1,9 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { useQuery } from 'convex/react';
 import { api } from '@/convex/_generated/api';
-import { hospitalConfig, resolveDoctorFeeConfig } from '@/config/hospital';
+import { cacheLiveDoctorFees, hospitalConfig, resolveDoctorFeeConfig } from '@/config/hospital';
 
 export interface ResolvedDoctor {
   id: string;
@@ -54,6 +54,12 @@ export function useDoctors(options?: { includeInactive?: boolean }) {
   const rawDoctors = useQuery(api.doctors.list, {
     status: includeInactive ? 'ALL' : 'ACTIVE',
   });
+
+  useEffect(() => {
+    if (rawDoctors && rawDoctors.length > 0) {
+      cacheLiveDoctorFees(rawDoctors);
+    }
+  }, [rawDoctors]);
 
   const doctors = useMemo<ResolvedDoctor[]>(() => {
     if (rawDoctors && rawDoctors.length > 0) {
