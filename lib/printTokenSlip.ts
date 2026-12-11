@@ -87,7 +87,8 @@ function buildTokenSlipHtml(data: TokenSlipData, origin: string): string {
       width: 100%;
       max-width: 76mm;
       margin: 0 auto;
-      padding: 0 1mm;
+      /* Keep the header below the printer's leading non-printable area. */
+      padding: 4mm 1mm 0;
     }
     .header {
       display: grid;
