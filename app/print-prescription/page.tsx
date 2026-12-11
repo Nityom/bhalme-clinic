@@ -1,5 +1,6 @@
 'use client';
 
+import { normalizePatientReference } from "@/convex/patientReference";
 import { getBundledDoctorSignature, resolveDoctorSignature } from '@/lib/doctorSignature';
 import { useEffect, useMemo, useState, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
@@ -473,11 +474,11 @@ function PrintPrescriptionContent() {
   }
   const patientNameFormatted = `${salutationPrefix}${rawPatientName.toUpperCase()}`;
 
-  let refNumber = (prescriptionData.reference_number || '').replace(/^CH/i, 'CRX');
-  if (prescriptionData.patient_name?.toLowerCase() === 'testing' && (refNumber === 'CRX0001' || !refNumber)) {
-    refNumber = 'CRX0002';
-  } else if (refNumber === 'CRX0002' && prescriptionData.patient_name?.toLowerCase() !== 'testing') {
-    refNumber = 'CRX0003';
+  let refNumber = normalizePatientReference(prescriptionData.reference_number || '');
+  if (prescriptionData.patient_name?.toLowerCase() === 'testing' && (refNumber === 'BNH0001' || !refNumber)) {
+    refNumber = 'BNH0002';
+  } else if (refNumber === 'BNH0002' && prescriptionData.patient_name?.toLowerCase() !== 'testing') {
+    refNumber = 'BNH0003';
   }
   if (!refNumber) refNumber = '00000';
   const rawAge = prescriptionData.age ? String(prescriptionData.age).trim() : '';

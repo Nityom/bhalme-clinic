@@ -1,5 +1,6 @@
 "use client";
 
+import { normalizePatientReference } from "@/convex/patientReference";
 import { useState } from "react";
 import { Card } from "./ui/card";
 import { Button } from "./ui/button";
@@ -208,7 +209,7 @@ export function BillHistoryWithPayments({
 
                           {bill.reference_number && (
                             <span className="font-mono text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">
-                              {bill.reference_number.replace(/^CH/i, 'CRX')}
+                              {normalizePatientReference(bill.reference_number)}
                             </span>
                           )}
 

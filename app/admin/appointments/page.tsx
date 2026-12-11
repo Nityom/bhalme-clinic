@@ -1,5 +1,6 @@
 'use client';
 
+import { normalizePatientReference } from "@/convex/patientReference";
 import React, { useState, useMemo, useCallback } from 'react';
 import { useQuery, useMutation } from 'convex/react';
 import { api } from '@/convex/_generated/api';
@@ -199,25 +200,6 @@ export default function AppointmentsPage() {
       .filter(a => {
         if (selectedDoctorFilter === 'ALL') return true;
         return (a.doctor_name || '').toLowerCase() === selectedDoctorFilter.toLowerCase();
-      })
-      .map(a => {
-        const aName = (a.name || '').toLowerCase();
-        const aPhone = (a.phone || '').replace(/\D/g, '').slice(-10);
-        const isSamikshaVarnerkar =
-          aPhone === '9665651439' ||
-          aPhone === '966561439' ||
-          (aName.includes('samiksha') && (aName.includes('varnerkar') || aName.includes('saurangpate')));
-        if (isSamikshaVarnerkar) {
-          return {
-            ...a,
-            name: 'samiksha varnerkar',
-            phone: '9665651439',
-            age: 21,
-            doctor_name: 'Dr. Minal Bhalme',
-            address: 'waigao',
-          };
-        }
-        return a;
       });
 
     // Deduplicate appointments on the same date for the same doctor by phone/name
@@ -557,7 +539,7 @@ export default function AppointmentsPage() {
               if (pt && (!pt.name || pt.name.trim().toLowerCase() === patientName.toLowerCase())) {
                 isExistingPatient = true;
                 patientId = pt.id;
-                uhid = (pt.reference_number || '').replace(/^CH/i, 'GNH');
+                uhid = normalizePatientReference(pt.reference_number || '');
               } else {
                 const newPt = await getOrCreatePatient({
                   name: patientName,
@@ -568,7 +550,7 @@ export default function AppointmentsPage() {
                 });
                 if (newPt) {
                   patientId = newPt.id;
-                  uhid = (newPt.reference_number || '').replace(/^CH/i, 'GNH');
+                  uhid = normalizePatientReference(newPt.reference_number || '');
                 }
               }
             } catch (err) {
@@ -576,7 +558,7 @@ export default function AppointmentsPage() {
             }
           }
           if (!uhid) {
-            uhid = `GNH0001`;
+            uhid = `BNH0001`;
           }
 
           // 2. Calculate next token number for this doctor

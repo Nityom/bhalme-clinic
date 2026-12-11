@@ -1,4 +1,5 @@
-import { mutation, query, MutationCtx } from "./_generated/server";
+import { getPatientReferenceAliases, normalizePatientReference, PATIENT_REFERENCE_PREFIX, patientReferenceSearchPattern } from "./patientReference";
+import { internalMutation, mutation, query, MutationCtx } from "./_generated/server";
 import { Id } from "./_generated/dataModel";
 import { v } from "convex/values";
 import { paginationOptsValidator } from "convex/server";
@@ -138,7 +139,7 @@ export const create = mutation({
             nextNumber = maxExisting + 1;
             await ctx.db.insert("reference_counter", { counter_id: 1, current_number: nextNumber });
         }
-        const reference_number = `GNH${String(nextNumber).padStart(4, "0")}`;  
+        const reference_number = `${PATIENT_REFERENCE_PREFIX}${String(nextNumber).padStart(4, "0")}`;  
 
         const newPatientId = await ctx.db.insert("patients", {
             reference_number,
@@ -177,27 +178,7 @@ export const getNextReferenceNumber = query({
             }
         }
         const next = Math.max(maxExisting, counter?.current_number ?? 0) + 1;
-        return `GNH${String(next).padStart(4, "0")}`;
-    },
-});
-
-export const __KEEP_MIGRATE_GNH__ = mutation({
-    args: {},
-    handler: async (ctx) => {
-        const patients = await ctx.db.query("patients").collect();
-        for (const p of patients) {
-            if (p.reference_number && p.reference_number.startsWith("CH")) {
-                const newRef = p.reference_number.replace(/^CH/i, "GNH");
-                await ctx.db.patch(p._id, {
-                    reference_number: newRef,
-                    name_lower: normalizeNameForIndex(p.name),
-                    identity_hash: computeIdentityHash(p.phone_number, p.name),
-                    search_terms: undefined,
-                });
-                await syncPatientSearch(ctx, p._id, buildSearchTerms(p.name, p.phone_number, newRef));
-            }
-        }
-        return true;
+        return `${PATIENT_REFERENCE_PREFIX}${String(next).padStart(4, "0")}`;
     },
 });
 
@@ -366,32 +347,12 @@ export const getById = query({
 export const getByReference = query({
     args: { reference_number: v.string() },
     handler: async (ctx, args) => {
-        const exact = await ctx.db
-            .query("patients")
-            .withIndex("by_reference", (q) => q.eq("reference_number", args.reference_number))
-            .first();
-        if (exact) return stripInternalPatientFields(exact);
-
-        const normalized = args.reference_number.trim().toUpperCase().replace(/^CH/i, 'GNH');
-        const alt1 = await ctx.db
-            .query("patients")
-            .withIndex("by_reference", (q) => q.eq("reference_number", normalized))
-            .first();
-        if (alt1) return stripInternalPatientFields(alt1);
-
-        const chAlt = normalized.replace(/^GNH/i, 'CH');
-        const alt2 = await ctx.db
-            .query("patients")
-            .withIndex("by_reference", (q) => q.eq("reference_number", chAlt))
-            .first();
-        if (alt2) return stripInternalPatientFields(alt2);
-
-        const all = await ctx.db.query("patients").order("desc").take(100);
-        const found = all.find((p) => {
-            const pRef = (p.reference_number || "").trim().toUpperCase().replace(/^CH/i, 'GNH');
-            return pRef === normalized;
-        }) || null;
-        return stripInternalPatientFields(found);
+        for (const reference of getPatientReferenceAliases(args.reference_number)) {
+            const match = await ctx.db.query("patients")
+                .withIndex("by_reference", (q) => q.eq("reference_number", reference)).first();
+            if (match) return stripInternalPatientFields(match);
+        }
+        return null;
     },
 });
 
@@ -409,7 +370,7 @@ export const getPhoneRefMap = query({
                     .withIndex("by_phone", (q) => q.eq("phone_number", phone))
                     .first();
                 if (match?.reference_number) {
-                    result[phone] = match.reference_number.replace(/^CH/i, "GNH");
+                    result[phone] = normalizePatientReference(match.reference_number);
                 }
             })
         );
@@ -453,10 +414,7 @@ export const search = query({
                     const uhid = (row.reference_number || "").trim().toUpperCase();
                     let latestRx: any = null;
                     if (uhid) {
-                        const altRef = uhid.startsWith("CH")
-                            ? uhid.replace(/^CH/i, "GNH")
-                            : uhid.replace(/^GNH/i, "CH");
-                        const refs = altRef === uhid ? [uhid] : [uhid, altRef];
+                        const refs = getPatientReferenceAliases(uhid);
                         const hits = await Promise.all(
                             refs.map((ref) =>
                                 ctx.db
@@ -514,34 +472,24 @@ export const search = query({
         };
 
         const upper = rawTerm.toUpperCase();
-        const isExplicitRef = /^(GNH|CH)\d+$/.test(upper);
-        // 1. B+ tree exact & prefix range lookup for reference numbers (GNH / CH)
-        if (upper.startsWith("GNH") || upper.startsWith("CH")) {
-            const byRef = await ctx.db
-                .query("patients")
-                .withIndex("by_reference", (q) => q.eq("reference_number", upper))
-                .first();
-            if (byRef) addRows([byRef]);
-
-            if (results.length < limit) {
-                const altRef = upper.startsWith("CH") ? upper.replace(/^CH/i, "GNH") : upper.replace(/^GNH/i, "CH");
-                const altMatch = await ctx.db
-                    .query("patients")
-                    .withIndex("by_reference", (q) => q.eq("reference_number", altRef))
-                    .first();
-                if (altMatch) addRows([altMatch]);
+        if (patientReferenceSearchPattern.test(upper)) {
+            const references = getPatientReferenceAliases(upper);
+            for (const reference of references) {
+                const match = await ctx.db.query("patients")
+                    .withIndex("by_reference", (q) => q.eq("reference_number", reference)).first();
+                if (match) addRows([match]);
+                if (results.length >= limit) break;
             }
+            if (/\d$/.test(upper) && results.length > 0) return await attachLastVisits(results);
 
-            if (results.length < limit && /^(GNH|CH)\d*$/.test(upper)) {
-                const prefixMatches = await ctx.db
-                    .query("patients")
+            for (const reference of references) {
+                if (results.length >= limit) break;
+                const prefixMatches = await ctx.db.query("patients")
                     .withIndex("by_reference", (q) =>
-                        q.gte("reference_number", upper).lt("reference_number", `${upper}\uffff`)
-                    )
-                    .take(limit);
+                        q.gte("reference_number", reference).lt("reference_number", `${reference}\uffff`)
+                    ).take(limit);
                 addRows(prefixMatches);
             }
-            if (isExplicitRef && results.length > 0) return await attachLastVisits(results);
         }
 
         // 2. B+ tree exact & prefix range lookup for phone numbers
@@ -665,145 +613,15 @@ export const remove = mutation({
     },
 });
 
-export const mergeSamikshaToGNH0069 = mutation({
-    args: {},
-    handler: async (ctx) => {
-        const isSamikshaMatch = (name?: string, phone?: string, ref?: string) => {
-            const n = (name || "").toLowerCase();
-            const p = (phone || "").replace(/\D/g, "");
-            const r = (ref || "").trim().toUpperCase();
-            return (
-                (n.includes("samiksha") && (n.includes("varnerkar") || n.includes("saurangpate"))) ||
-                p === "9665651439" ||
-                p === "966561439" ||
-                r === "GNH0069" ||
-                r === "GNH4469" ||
-                r === "GNH7494"
-            );
-        };
-
-        // 1. Merge Patients table
-        const allPatients = await ctx.db.query("patients").collect();
-        const samikshaMatches = allPatients.filter((p) =>
-            isSamikshaMatch(p.name, p.phone_number, p.reference_number)
-        );
-
-        let targetPatientId: any = null;
-        if (samikshaMatches.length > 0) {
-            // Pick GNH0069 doc if present, else first match
-            const primaryDoc = samikshaMatches.find(p => p.reference_number === "GNH0069") || samikshaMatches[0];
-            targetPatientId = primaryDoc._id;
-            await ctx.db.patch(targetPatientId, {
-                reference_number: "GNH0069",
-                name: "samiksha varnerkar",
-                age: "21",
-                sex: "Female",
-                phone_number: "9665651439",
-                address: "waigao",
-            });
-            for (const doc of samikshaMatches) {
-                if (doc._id !== targetPatientId) {
-                    await ctx.db.delete(doc._id);
-                }
-            }
-        } else {
-            targetPatientId = await ctx.db.insert("patients", {
-                reference_number: "GNH0069",
-                name: "samiksha varnerkar",
-                age: "21",
-                sex: "Female",
-                phone_number: "9665651439",
-                address: "waigao",
-            });
-        }
-
-        // 2. Update all Prescriptions
-        const allRx = await ctx.db.query("prescriptions").collect();
-        const rxMatches = allRx.filter((r) =>
-            isSamikshaMatch(r.patient_name, r.phone_number, r.reference_number)
-        );
-        for (const rx of rxMatches) {
-            await ctx.db.patch(rx._id, {
-                patient_name: "samiksha varnerkar",
-                reference_number: "GNH0069",
-                phone_number: "9665651439",
-                age: "21",
-                sex: "Female",
-            });
-        }
-
-        // 3. Update all Bills
-        const allBills = await ctx.db.query("bills").collect();
-        const billMatches = allBills.filter((b) =>
-            isSamikshaMatch(undefined, undefined, b.reference_number) || b.patient_id === targetPatientId
-        );
-        for (const bill of billMatches) {
-            await ctx.db.patch(bill._id, {
-                reference_number: "GNH0069",
-                patient_id: targetPatientId,
-            });
-        }
-
-        // 4. Update and Deduplicate Appointments
-        const allAppts = await ctx.db.query("appointments").collect();
-        const apptMatches = allAppts.filter((a) =>
-            isSamikshaMatch(a.name, a.phone)
-        );
-        // Group appointments by date
-        const apptByDate = new Map<string, any[]>();
-        for (const a of apptMatches) {
-            const d = a.date || "nodate";
-            if (!apptByDate.has(d)) apptByDate.set(d, []);
-            apptByDate.get(d)!.push(a);
-        }
-        for (const [_, items] of apptByDate.entries()) {
-            if (items.length > 0) {
-                await ctx.db.patch(items[0]._id, {
-                    name: "samiksha varnerkar",
-                    phone: "9665651439",
-                    address: "waigao",
-                    age: 21,
-                    doctor_name: "Dr. Minal Bhalme",
-                });
-                for (let i = 1; i < items.length; i++) {
-                    await ctx.db.delete(items[i]._id);
-                }
-            }
-        }
-
-        // 5. Update / Merge any opd_queue items
-        const allOpd = await ctx.db.query("opd_queue").collect();
-        const opdMatches = allOpd.filter((o) =>
-            isSamikshaMatch(o.name, o.phone, o.uhid)
-        );
-        if (opdMatches.length > 0) {
-            await ctx.db.patch(opdMatches[0]._id, {
-                name: "samiksha varnerkar",
-                uhid: "GNH0069",
-                phone: "9665651439",
-                age: "21",
-                sex: "Female",
-                address: "waigao",
-                doctor: "Dr. Minal Bhalme",
-                department: "Obstetrics & Gynaecology",
-            });
-            for (let i = 1; i < opdMatches.length; i++) {
-                await ctx.db.delete(opdMatches[i]._id);
-            }
-        }
-
-        return targetPatientId;
-    },
-});
-
 export const repairLaxmiAndKajal = mutation({
     args: {},
     handler: async (ctx) => {
-        // 1. Ensure Laxmi Meshram is GNH0170
+        // 1. Ensure Laxmi Meshram is BNH0170
         const patient170 = await ctx.db
             .query("patients")
-            .withIndex("by_reference", (q) => q.eq("reference_number", "GNH0170"))
-            .first();
+            .withIndex("by_reference", (q) => q.eq("reference_number", "BNH0170"))
+            .first() ?? await ctx.db.query("patients")
+            .withIndex("by_reference", (q) => q.eq("reference_number", "GNH0170")).first();
 
         let laxmiId = patient170?._id;
         if (patient170) {
@@ -813,7 +631,7 @@ export const repairLaxmiAndKajal = mutation({
                 sex: "Female",
                 phone_number: "9322782585",
                 address: "pulgaon",
-                reference_number: "GNH0170",
+                reference_number: "BNH0170",
             });
         } else {
             laxmiId = await ctx.db.insert("patients", {
@@ -822,15 +640,16 @@ export const repairLaxmiAndKajal = mutation({
                 sex: "Female",
                 phone_number: "9322782585",
                 address: "pulgaon",
-                reference_number: "GNH0170",
+                reference_number: "BNH0170",
             });
         }
 
-        // 2. Ensure Kajal Meshram is GNH0188
+        // 2. Ensure Kajal Meshram is BNH0188
         const patient188 = await ctx.db
             .query("patients")
-            .withIndex("by_reference", (q) => q.eq("reference_number", "GNH0188"))
-            .first();
+            .withIndex("by_reference", (q) => q.eq("reference_number", "BNH0188"))
+            .first() ?? await ctx.db.query("patients")
+            .withIndex("by_reference", (q) => q.eq("reference_number", "GNH0188")).first();
 
         let kajalId = patient188?._id;
         if (patient188) {
@@ -840,7 +659,7 @@ export const repairLaxmiAndKajal = mutation({
                 sex: "Female",
                 phone_number: "9322782585",
                 address: "pulgaon",
-                reference_number: "GNH0188",
+                reference_number: "BNH0188",
             });
         } else {
             kajalId = await ctx.db.insert("patients", {
@@ -849,7 +668,7 @@ export const repairLaxmiAndKajal = mutation({
                 sex: "Female",
                 phone_number: "9322782585",
                 address: "pulgaon",
-                reference_number: "GNH0188",
+                reference_number: "BNH0188",
             });
         }
 
@@ -875,13 +694,13 @@ export const repairLaxmiAndKajal = mutation({
                 if (cleanName.includes("laxmi")) {
                     await ctx.db.patch(item._id, {
                         name: "laxmi meshram",
-                        uhid: "GNH0170",
+                        uhid: "BNH0170",
                         patientId: laxmiId,
                     });
                 } else if (cleanName.includes("kajal")) {
                     await ctx.db.patch(item._id, {
                         name: "kajal meshram",
-                        uhid: "GNH0188",
+                        uhid: "BNH0188",
                         patientId: kajalId,
                     });
                 }

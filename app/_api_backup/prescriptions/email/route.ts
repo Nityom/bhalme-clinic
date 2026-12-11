@@ -1,3 +1,4 @@
+import { normalizePatientReference } from "@/convex/patientReference";
 import { NextRequest, NextResponse } from 'next/server';
 import { Configuration, SendApi, AccountApi } from 'hostinger-mail-api-sdk';
 import nodemailer from 'nodemailer';
@@ -149,7 +150,7 @@ function buildHtmlTemplate(
 ) {
   const docName = data.doctorName || (isGynae ? 'Dr. Rajesh Gandhi' : 'Dr. Rajesh Gandhi');
   const v = data.vitals || {};
-  const patientRefClean = data.referenceNumber ? data.referenceNumber.replace(/^CH/i, 'CRX') : 'CRX';
+  const patientRefClean = data.referenceNumber ? normalizePatientReference(data.referenceNumber) : 'BNH';
 
   // Obstetrics & Antenatal Record: Strictly rendered ONLY for Dr. Rajesh Gandhi (isGynae)
   const hasObstetrics = isGynae && Boolean(v.lmp || v.edd || v.gestational_age);
@@ -466,7 +467,7 @@ async function generatePrescriptionPdf(
 
   // 4. Patient Bar: Ref No : MR./MS. PATIENT (Age, Gender) - Ph: ...  |  Date: ...
   y -= 14;
-  const pRefClean = data.referenceNumber ? sanitizePdfText(data.referenceNumber.replace(/^CH/i, 'CRX')) : 'CRX0001';
+  const pRefClean = data.referenceNumber ? sanitizePdfText(normalizePatientReference(data.referenceNumber)) : 'BNH0001';
   const pName = sanitizePdfText(data.patientName).toUpperCase();
   const pAge = data.age ? `${data.age} Y` : '-';
   const pGender = data.gender ? sanitizePdfText(data.gender) : '';
@@ -938,7 +939,7 @@ export async function POST(req: NextRequest) {
       : 'M.B.B.S., Dip.Ortho., DNB Ortho - Consulting Orthopaedic and Joint Replacement Surgeon';
     const senderDisplayName = `${docName} (Gandhi Hospital)`;
 
-    const patientRefClean = body.referenceNumber ? body.referenceNumber.replace(/^CH/i, 'CRX') : 'CRX';
+    const patientRefClean = body.referenceNumber ? normalizePatientReference(body.referenceNumber) : 'BNH';
     const subject = `Prescription: ${body.patientName} (${patientRefClean}) - Gandhi Hospital`;
 
     // 1. Load Optimized Lightweight Logos for Email HTML (Keeps HTML < 50 KB, preventing Gmail [Message clipped])

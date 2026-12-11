@@ -1,5 +1,6 @@
 "use client";
 
+import { normalizePatientReference } from "@/convex/patientReference";
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { 
@@ -161,7 +162,7 @@ export default function SalesReportPage() {
 
       for (const bill of filteredBills) {
         // Disregard any test or mock entries
-        if (bill.patient_name === 'Ramesh Sharma' && bill.reference_number === 'GNH0001') {
+        if (bill.patient_name === 'Ramesh Sharma' && bill.reference_number === 'BNH0001') {
           continue;
         }
 
@@ -182,7 +183,7 @@ export default function SalesReportPage() {
           ));
 
         const dept: 'OPD' | 'IPD' = isIpdBill ? 'IPD' : 'OPD';
-        const uhid = (bill.reference_number || bill.patient_id || 'UNKNOWN').replace(/^CH/i, 'GNH');
+        const uhid = normalizePatientReference(bill.reference_number || bill.patient_id || 'UNKNOWN');
         const docName = resolveDoctorName(doctorNames, bill.doctor_name, bill.notes);
         const key = `${dept}_${uhid}_${docName}`;
 
@@ -225,7 +226,7 @@ export default function SalesReportPage() {
                   continue;
                 }
 
-                const uhid = (adm.uhid || adm.id).replace(/^CH/i, 'GNH');
+                const uhid = normalizePatientReference(adm.uhid || adm.id);
                 const docName = resolveDoctorName(doctorNames, adm.consultantDoctor);
                 const ipdKey = `IPD_${uhid}_${docName}`;
 

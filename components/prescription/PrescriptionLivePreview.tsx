@@ -676,7 +676,7 @@ function PrescriptionLivePreviewContent({
           {/* Patient Bar */}
           <div className="flex flex-wrap justify-between items-center py-2 text-xs sm:text-sm font-bold text-black border-b border-[#e1c8b2]">
             <div className="flex-1 min-w-[240px]">
-              <span>{formData.reference_number || patientReferenceNumber || 'CRX0001'}</span>
+              <span>{formData.reference_number || patientReferenceNumber || 'BNH0001'}</span>
               {formData.token ? (
                 <span className="ml-1 px-1.5 py-0.5 bg-amber-50 text-[#c02222] rounded border border-[#e1c8b2] text-[10px] font-black">
                   Token #{formData.token}

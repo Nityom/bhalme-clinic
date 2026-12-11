@@ -1,5 +1,6 @@
 'use client';
 
+import { normalizePatientReference } from "@/convex/patientReference";
 import { useState, useEffect, useMemo } from 'react';
 import { billService, Bill } from '@/services/bills';
 import { BillHistoryWithPayments } from '@/components/BillHistoryWithPayments';
@@ -341,7 +342,7 @@ export default function InstallmentsPage() {
                           <div className="font-extrabold text-slate-900">{bill.patient_name || 'Patient'}</div>
                           {bill.reference_number && (
                             <span className="font-mono text-[10px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-1.5 py-0.2 rounded mt-0.5 inline-block">
-                              {bill.reference_number.replace(/^CH/i, 'CRX')}
+                              {normalizePatientReference(bill.reference_number)}
                             </span>
                           )}
                         </td>

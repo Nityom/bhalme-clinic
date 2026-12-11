@@ -1,5 +1,6 @@
 "use node";
 
+import { normalizePatientReference } from "./patientReference";
 import { action } from "./_generated/server";
 import { v } from "convex/values";
 import { PDFDocument, StandardFonts, rgb, PDFFont, PDFPage } from "pdf-lib";
@@ -126,7 +127,7 @@ function buildHtmlTemplate(
 ) {
   const docName = data.doctorName || (isGynae ? "Dr. Minal Bhalme" : "Dr. Nitin Bhalme");
   const v = data.vitals || {};
-  const patientRefClean = data.referenceNumber ? data.referenceNumber.replace(/^CH/i, "CRX") : "CRX";
+  const patientRefClean = data.referenceNumber ? normalizePatientReference(data.referenceNumber) : "BNH";
 
   const hasObstetrics = isGynae && Boolean(v.lmp || v.edd || v.gestational_age);
   const obsDetails: string[] = [];
@@ -428,7 +429,7 @@ async function generatePrescriptionPdf(
 
   // Patient Bar
   y -= 14;
-  const pRefClean = data.referenceNumber ? sanitizePdfText(data.referenceNumber.replace(/^CH/i, "CRX")) : "CRX0001";
+  const pRefClean = data.referenceNumber ? sanitizePdfText(normalizePatientReference(data.referenceNumber)) : "BNH0001";
   const pName = sanitizePdfText(data.patientName).toUpperCase();
   const pAge = data.age ? `${data.age} Y` : "-";
   const pGender = data.gender ? sanitizePdfText(data.gender) : "";
@@ -897,8 +898,8 @@ export const sendPrescriptionEmail = action({
     const senderDisplayName = `${docName} (Bhalme Clinic)`;
 
     const patientRefClean = args.referenceNumber
-      ? args.referenceNumber.replace(/^CH/i, "CRX")
-      : "CRX";
+      ? normalizePatientReference(args.referenceNumber)
+      : "BNH";
     const subject = `Prescription: ${args.patientName} (${patientRefClean}) - Bhalme Clinic`;
 
     const html = buildHtmlTemplate(args, doctorEmail, doctorTitle, isGynae);

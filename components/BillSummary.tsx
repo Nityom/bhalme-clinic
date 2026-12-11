@@ -1,5 +1,6 @@
 'use client';
 
+import { normalizePatientReference } from "@/convex/patientReference";
 import React, { useState, useEffect } from "react";
 import { formatDate } from "@/lib/utils";
 import { Card } from "./ui/card";
@@ -182,7 +183,7 @@ export function BillSummary({ bill, onBillUpdated }: BillSummaryProps) {
             <h5 className="font-bold text-slate-800 text-sm">Bill Summary</h5>
             {bill.reference_number && (
               <span className="text-[10px] font-mono text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.2 rounded font-semibold">
-                {bill.reference_number.replace(/^CH/i, 'CRX')}
+                {normalizePatientReference(bill.reference_number)}
               </span>
             )}
           </div>

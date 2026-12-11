@@ -1,5 +1,6 @@
 'use client';
 
+import { normalizePatientReference } from "@/convex/patientReference";
 import React, { useState } from 'react';
 import { Mail, Send, X, CheckCircle2, AlertCircle, Loader2, FileText, User } from 'lucide-react';
 import { useAction } from 'convex/react';
@@ -155,7 +156,7 @@ export default function PrescriptionEmailModal({
               <div className="flex items-center justify-between text-xs">
                 <span className="text-slate-500 font-semibold">UHID / Ref:</span>
                 <span className="font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded text-[11px]">
-                  {data.referenceNumber.replace(/^CH/i, 'GNH')}
+                  {normalizePatientReference(data.referenceNumber)}
                 </span>
               </div>
             )}

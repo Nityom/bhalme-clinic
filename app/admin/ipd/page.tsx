@@ -1,5 +1,6 @@
 "use client";
 
+import { normalizePatientReference } from "@/convex/patientReference";
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -575,7 +576,7 @@ export default function IPDManagementPage() {
         id: `appointment_${appointment._id}`,
         appointmentId: String(appointment._id),
         token: "APPT",
-        uhid: String(patient?.reference_number || "").replace(/^CH/i, "GNH"),
+        uhid: normalizePatientReference(String(patient?.reference_number || "")),
         patientId: patient?._id,
         name: String(appointment.name),
         age: appointment.age !== undefined && appointment.age !== null ? String(appointment.age) : "—",
@@ -665,7 +666,7 @@ export default function IPDManagementPage() {
           setExistingPatientFound(found);
           setNewAdmissionForm((prev) => ({
             ...prev,
-            uhid: (found.reference_number || "GNH0001").replace(/^CH/i, "GNH"),
+            uhid: normalizePatientReference(found.reference_number || "BNH0001"),
             name: found.name || prev.name,
             age: found.age ? String(found.age) : prev.age,
             sex: (found.sex as any) || prev.sex,
@@ -948,7 +949,7 @@ export default function IPDManagementPage() {
 
   // ── OPD PATIENT SELECTOR HANDLER ───────────────────────────
   const handleSelectOpdPatient = (opdPt: any) => {
-    const targetUhid = (opdPt.uhid || "GNH0001").replace(/^CH/i, "GNH");
+    const targetUhid = normalizePatientReference(opdPt.uhid || "BNH0001");
     setNewAdmissionForm((prev) => ({
       ...prev,
       uhid: targetUhid,
@@ -1306,7 +1307,7 @@ export default function IPDManagementPage() {
     setSubmittingAdmission(true);
     try {
       // 1. Sync or create patient in Convex
-      let uhid = newAdmissionForm.uhid.trim() || "GNH0001";
+      let uhid = newAdmissionForm.uhid.trim() || "BNH0001";
       let patientId: string | undefined;
 
       try {
@@ -1322,10 +1323,10 @@ export default function IPDManagementPage() {
 
         patientId = res ? String(res) : undefined;
         if (existingPatientFound?.reference_number) {
-          uhid = existingPatientFound.reference_number.replace(/^CH/i, "GNH");
+          uhid = normalizePatientReference(existingPatientFound.reference_number);
         } else if (patientId) {
           const pt = await getPatientById(patientId);
-          if (pt?.reference_number) uhid = pt.reference_number.replace(/^CH/i, "GNH");
+          if (pt?.reference_number) uhid = normalizePatientReference(pt.reference_number);
         }
       } catch (e) {
         console.warn("Could not sync patient with Convex directly:", e);

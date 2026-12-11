@@ -1,5 +1,6 @@
 "use client";
 
+import { normalizePatientReference } from "@/convex/patientReference";
 import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -638,7 +639,7 @@ export default function OPDManagementPage() {
     age: Number(p.age) || 0,
     sex: p.sex,
     phone_number: p.phone_number,
-    reference_number: (p.reference_number || "").replace(/^CH/i, "GNH"),
+    reference_number: normalizePatientReference(p.reference_number || ""),
     address: p.address,
     email: p.email,
     whatsapp_number: p.whatsapp_number,
@@ -968,17 +969,17 @@ export default function OPDManagementPage() {
         patientId = res ? String(res) : undefined;
         // Check if patient reference exists in database
         if (existingPatientFound?.reference_number) {
-          uhid = existingPatientFound.reference_number.replace(/^CH/i, "GNH");
+          uhid = normalizePatientReference(existingPatientFound.reference_number);
         } else if (patientId) {
           const pt = await getPatientById(patientId);
           if (pt?.reference_number) {
-            uhid = pt.reference_number.replace(/^CH/i, "GNH");
+            uhid = normalizePatientReference(pt.reference_number);
           }
         }
         if (!uhid) {
           const pt = await getPatientByPhoneNumber(cleanPhone, formData.name.trim());
           if (pt?.reference_number) {
-            uhid = pt.reference_number.replace(/^CH/i, "GNH");
+            uhid = normalizePatientReference(pt.reference_number);
           } else {
             uhid = await getNextPatientReference();
           }
@@ -1294,7 +1295,7 @@ export default function OPDManagementPage() {
       const pt = await getPatientByPhoneNumber(appt.phone?.trim() || "", appt.name?.trim()) || await getOrCreatePatient({ name: appt.name.trim(), phone_number: appt.phone.trim(), age: Number(customVitals?.age || appt.age) || 0, sex: customVitals?.sex || (isShillpaDoctor(appt.doctor_name) ? "Female" : "Male"), address: appt.address || undefined });
       const existingPt = pt;
       const patientId = pt.id;
-      const uhid = (pt.reference_number || "").replace(/^CH/i, "GNH");
+      const uhid = normalizePatientReference(pt.reference_number || "");
 
       let freshQueue = queue;
       try {
@@ -1994,8 +1995,8 @@ export default function OPDManagementPage() {
                         const candidate =
                           prescriptionByPhone.get(`${phoneNorm}_${itemCleanName}`) ||
                           prescriptionByPhone.get(phoneNorm);
-                        const candidateRef = (candidate?.reference_number || "").trim().toUpperCase().replace(/^CH/, "GNH");
-                        const queueRef = uhidNorm.replace(/^CH/, "GNH");
+                        const candidateRef = normalizePatientReference((candidate?.reference_number || "").trim().toUpperCase());
+                        const queueRef = normalizePatientReference(uhidNorm);
                         const sameReference = candidateRef && queueRef && candidateRef === queueRef;
                         const sameFullName = candidate?.patient_name && withoutTitle(candidate.patient_name) === withoutTitle(item.name || "");
                         if (candidate && isNameCompatible(candidate.patient_name) && (sameReference || sameFullName) && (!candidate.reference_number || !uhidNorm || candidate.reference_number.trim().toUpperCase() === uhidNorm)) {

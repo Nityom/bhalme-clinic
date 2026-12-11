@@ -1,5 +1,6 @@
 'use client';
 
+import { normalizePatientReference } from "@/convex/patientReference";
 import React, { useState, useMemo, useEffect } from 'react';
 import Link from 'next/link';
 import { formatFollowup } from '@/lib/prescriptionUtils';
@@ -129,12 +130,12 @@ export default function PrescriptionPastVisitsDashboard({
   };
   // Sort past visits newest first and strictly ensure visits belong to this specific patient
   const sortedVisits = useMemo(() => {
-    const targetRef = patientReference ? patientReference.trim().toUpperCase().replace(/^CH/i, 'GNH') : null;
+    const targetRef = patientReference ? normalizePatientReference(patientReference.trim().toUpperCase()) : null;
     const cleanPhone = (patientPhone || '').replace(/\D/g, '').slice(-10);
     const targetNormName = patientName ? patientName.toLowerCase().replace(/^(mr|mrs|ms|miss|dr|smt|shri)\.?\s+/i, '').replace(/[^a-z0-9]/g, '') : '';
 
     const filtered = pastVisits.filter((v: any) => {
-      const vRef = v.reference_number ? v.reference_number.trim().toUpperCase().replace(/^CH/i, 'GNH') : null;
+      const vRef = v.reference_number ? normalizePatientReference(v.reference_number.trim().toUpperCase()) : null;
       const vPhone = (v.phone_number || '').replace(/\D/g, '').slice(-10);
       const vNormName = v.patient_name ? v.patient_name.toLowerCase().replace(/^(mr|mrs|ms|miss|dr|smt|shri)\.?\s+/i, '').replace(/[^a-z0-9]/g, '') : '';
 

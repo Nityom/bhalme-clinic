@@ -1,5 +1,6 @@
 "use client";
 
+import { normalizePatientReference } from "@/convex/patientReference";
 import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -167,11 +168,11 @@ export default function HospitalBillingPage({ initialParams, embedded = false }:
       const qPhone = params.get("phoneNumber") || params.get("phone");
       let qUhid = params.get("uhid") || params.get("reference_number") || params.get("reference");
       if (qUhid) {
-        qUhid = qUhid.replace(/^CH/i, "GNH");
-        if (qName?.toLowerCase() === "testing" && (qUhid === "GNH0001" || qUhid === "CH0001")) {
-          qUhid = "GNH0002";
-        } else if (qUhid === "GNH0002" && qName?.toLowerCase() !== "testing") {
-          qUhid = "GNH0003";
+        qUhid = normalizePatientReference(qUhid);
+        if (qName?.toLowerCase() === "testing" && (qUhid === "BNH0001" || qUhid === "CH0001")) {
+          qUhid = "BNH0002";
+        } else if (qUhid === "BNH0002" && qName?.toLowerCase() !== "testing") {
+          qUhid = "BNH0003";
         }
       }
       const qAge = params.get("age");
@@ -460,7 +461,7 @@ export default function HospitalBillingPage({ initialParams, embedded = false }:
       try {
         const found = await getPatientByPhoneNumber(cleanPhone, opdPatient.name?.trim());
         if (found) {
-          const uhidClean = (found.reference_number || "GNH0001").replace(/^CH/i, "GNH");
+          const uhidClean = normalizePatientReference(found.reference_number || "BNH0001");
           const feeConfig = resolveDoctorFeeConfig(activeDoctor, liveDoctors);
           let isFollowUp = false;
           try {

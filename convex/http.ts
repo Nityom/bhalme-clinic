@@ -1,3 +1,4 @@
+import { normalizePatientReference } from "./patientReference";
 import { httpRouter } from "convex/server";
 import { httpAction } from "./_generated/server";
 import { api } from "./_generated/api";
@@ -179,8 +180,8 @@ http.route({
     const patientNameFormatted = `${salutationPrefix}${rawPatientName.toUpperCase()}`;
 
     // Reference number
-    let refNumber = (rx.reference_number || "").replace(/^CH/i, "CRX");
-    if (!refNumber) refNumber = "CRX0000";
+    let refNumber = normalizePatientReference(rx.reference_number || "");
+    if (!refNumber) refNumber = "BNH0000";
 
     const rawAge = rx.age ? String(rx.age).trim() : "";
     const ageDisplay = rawAge && rawAge !== "-" && rawAge !== "0" && rawAge !== "null" && rawAge !== "undefined"

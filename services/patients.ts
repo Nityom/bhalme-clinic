@@ -1,3 +1,4 @@
+import { normalizePatientReference } from "@/convex/patientReference";
 import { ConvexHttpClient } from "convex/browser";
 // @ts-ignore
 import { api } from "@/convex/_generated/api";
@@ -13,19 +14,15 @@ const formatPatient = (p: any): Patient => ({
     ...p,
     id: p._id,
     age: Number(p.age),
-    reference_number: (p.reference_number || '').replace(/^CH/i, 'GNH'),
+    reference_number: normalizePatientReference(p.reference_number || ''),
 });
-
-export const migratePatientsToGNH = async () => {
-    // Prefix migration handled cleanly during read mapping
-};
 
 export const getNextPatientReference = async (): Promise<string> => {
     try {
         const next = await convex.query(api.patients.getNextReferenceNumber, {});
-        return next || 'GNH0003';
+        return normalizePatientReference(next || "") || 'BNH0003';
     } catch (e) {
-        return 'GNH0003';
+        return 'BNH0003';
     }
 };
 

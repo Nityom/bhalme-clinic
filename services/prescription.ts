@@ -1,4 +1,5 @@
 // services/prescription.ts
+import { normalizePatientReference } from "@/convex/patientReference";
 import { ConvexHttpClient } from "convex/browser";
 // @ts-ignore
 import { api } from "@/convex/_generated/api";
@@ -251,7 +252,7 @@ export const getAllPrescriptionsForPatient = async (
   patientName?: string | null
 ): Promise<Prescription[]> => {
   try {
-    const targetRef = referenceNumber ? referenceNumber.trim().toUpperCase().replace(/^CH/i, 'GNH') : null;
+    const targetRef = referenceNumber ? normalizePatientReference(referenceNumber.trim().toUpperCase()) : null;
     const cleanPhone = (phoneNumber || '').replace(/\D/g, '').slice(-10);
     const targetNormName = normalizePatientName(patientName);
 
@@ -272,7 +273,7 @@ export const getAllPrescriptionsForPatient = async (
         const existingIds = new Set(results.map((r: any) => String(r._id || r.id)));
         for (const item of byPhone) {
           const id = String(item._id);
-          const itemRef = (item.reference_number || '').trim().toUpperCase().replace(/^CH/i, 'GNH');
+          const itemRef = normalizePatientReference((item.reference_number || '').trim().toUpperCase());
           const itemName = normalizePatientName(item.patient_name);
           // A shared phone or similar name is not sufficient to cross patient IDs.
           const identityMatches = targetRef

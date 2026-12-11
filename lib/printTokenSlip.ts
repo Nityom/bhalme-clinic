@@ -1,3 +1,4 @@
+import { normalizePatientReference } from "@/convex/patientReference";
 import { hospitalConfig } from "@/config/hospital";
 import { formatDate } from "@/lib/utils";
 
@@ -32,7 +33,11 @@ function escapeHtml(value: string): string {
 function buildTokenSlipHtml(data: TokenSlipData, origin: string): string {
   const logoSrc = new URL(hospitalConfig.branding.logoUrl || "/bhalme_logo.svg", origin).toString();
   const clinicName = hospitalConfig.name || "Bhalme Clinic";
-  const clinicAddress = hospitalConfig.address?.fullFormatted || "";
+  const fullAddress = hospitalConfig.address?.fullFormatted || "";
+  const addressPrefix = `${clinicName}, `;
+  const clinicAddress = fullAddress.startsWith(addressPrefix)
+    ? fullAddress.slice(addressPrefix.length)
+    : fullAddress;
   const clinicPhone = hospitalConfig.contacts?.mobile || hospitalConfig.contacts?.phones?.[0] || "";
 
   const displayDate = formatDate(data.registeredAt || new Date());
@@ -53,6 +58,7 @@ function buildTokenSlipHtml(data: TokenSlipData, origin: string): string {
   const ageSexDisplay = ageSexParts.join(" / ");
 
   const tokenText = data.token.startsWith("#") ? data.token : `#${data.token}`;
+  const printedUhid = normalizePatientReference(data.uhid || "");
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -61,134 +67,118 @@ function buildTokenSlipHtml(data: TokenSlipData, origin: string): string {
   <title>Token ${escapeHtml(tokenText)} - ${escapeHtml(data.name)}</title>
   <style>
     @page {
-      size: A4 portrait;
-      margin: 12mm;
+      size: auto;
+      margin: 2mm;
     }
     * {
       box-sizing: border-box;
-      -webkit-print-color-adjust: exact !important;
-      print-color-adjust: exact !important;
     }
     html, body {
       margin: 0;
       padding: 0;
       width: 100%;
       background: #ffffff;
-      color: #0f172a;
+      color: #000;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      line-height: 1.12;
+      overflow-wrap: anywhere;
     }
     .slip {
       width: 100%;
-      max-width: 115mm;
+      max-width: 76mm;
       margin: 0 auto;
-      border: 2px solid #0f172a;
-      border-radius: 10px;
-      padding: 7mm 9mm;
-      background: #ffffff;
+      padding: 0 1mm;
     }
     .header {
-      text-align: center;
-      border-bottom: 1.5px dashed #94a3b8;
-      padding-bottom: 4.5mm;
-      margin-bottom: 5mm;
+      display: grid;
+      grid-template-columns: 9mm minmax(0, 1fr);
+      align-items: center;
+      gap: 1.5mm;
+      margin-bottom: 1mm;
     }
     .logo {
       display: block;
-      height: 24mm;
-      width: auto;
-      margin: 0 auto 2mm auto;
+      width: 9mm;
+      height: 9mm;
       object-fit: contain;
     }
     .clinic-name {
       margin: 0;
-      font-size: 18px;
-      font-weight: 900;
-      letter-spacing: 0.05em;
+      font-size: 11pt;
+      font-weight: 800;
       text-transform: uppercase;
-      color: #0f172a;
     }
     .clinic-meta {
-      margin: 1mm 0 0 0;
-      font-size: 10.5px;
-      font-weight: 600;
-      line-height: 1.35;
-      color: #334155;
+      margin: 0.4mm 0 0;
+      font-size: 8pt;
     }
     .token-box {
-      text-align: center;
-      background: #f1f5f9;
-      border: 2px solid #0f172a;
-      border-radius: 10px;
-      padding: 4.5mm 4mm;
-      margin-bottom: 5mm;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 2mm;
+      border: 1px solid #000;
+      border-radius: 1.5mm;
+      padding: 0.65mm 1mm;
+      margin-bottom: 1mm;
+      break-inside: avoid;
     }
     .token-label {
-      font-size: 11px;
-      font-weight: 800;
-      letter-spacing: 0.14em;
+      max-width: 22mm;
+      font-size: 8pt;
+      font-weight: 700;
       text-transform: uppercase;
-      color: #334155;
-      margin-bottom: 1mm;
     }
     .token-value {
-      font-size: 54px;
-      font-weight: 900;
+      font-size: 24pt;
+      font-weight: 800;
       line-height: 1;
-      color: #0f172a;
       font-variant-numeric: tabular-nums;
     }
     .patient-box {
       text-align: center;
-      padding-bottom: 4.5mm;
-      margin-bottom: 4.5mm;
-      border-bottom: 1.5px dashed #94a3b8;
+      margin-bottom: 1mm;
+      break-inside: avoid;
     }
     .field-label {
-      font-size: 10.5px;
-      font-weight: 800;
-      letter-spacing: 0.12em;
+      font-size: 8pt;
+      font-weight: 700;
       text-transform: uppercase;
-      color: #475569;
     }
     .patient-name {
-      margin-top: 1.5mm;
-      font-size: 22px;
-      font-weight: 900;
-      line-height: 1.2;
-      color: #0f172a;
-      word-break: break-word;
+      font-size: 10pt;
+      font-weight: 800;
     }
     .details {
       width: 100%;
+      table-layout: fixed;
       border-collapse: collapse;
-      font-size: 12px;
-      margin-bottom: 4.5mm;
+      font-size: 8pt;
+      margin-bottom: 1mm;
+    }
+    .details tr {
+      break-inside: avoid;
     }
     .details td {
-      padding: 1.5mm 0;
+      padding: 0.25mm 0;
       vertical-align: top;
-      border-bottom: 1px solid #e2e8f0;
-    }
-    .details tr:last-child td {
-      border-bottom: none;
     }
     .details td.k {
-      color: #475569;
-      font-weight: 700;
-      width: 36%;
+      padding-right: 1mm;
+      width: 38%;
     }
     .details td.v {
-      color: #0f172a;
-      font-weight: 800;
+      font-weight: 700;
       text-align: right;
     }
+    .details .uhid {
+      word-break: break-all;
+    }
     .footer {
-      border-top: 1px solid #cbd5e1;
-      padding-top: 3mm;
+      border-top: 1px dashed #000;
+      padding-top: 0.75mm;
       text-align: center;
-      font-size: 10.5px;
-      font-weight: 600;
-      color: #334155;
+      font-size: 7.5pt;
     }
   </style>
 </head>
@@ -196,9 +186,11 @@ function buildTokenSlipHtml(data: TokenSlipData, origin: string): string {
   <div class="slip">
     <div class="header">
       <img src="${escapeHtml(logoSrc)}" alt="${escapeHtml(clinicName)} logo" class="logo" />
-      <h1 class="clinic-name">${escapeHtml(clinicName)}</h1>
-      ${clinicAddress ? `<p class="clinic-meta">${escapeHtml(clinicAddress)}</p>` : ""}
-      ${clinicPhone ? `<p class="clinic-meta">Ph: ${escapeHtml(clinicPhone)}</p>` : ""}
+      <div>
+        <h1 class="clinic-name">${escapeHtml(clinicName)}</h1>
+        ${clinicAddress ? `<p class="clinic-meta">${escapeHtml(clinicAddress)}</p>` : ""}
+        ${clinicPhone ? `<p class="clinic-meta">Ph: ${escapeHtml(clinicPhone)}</p>` : ""}
+      </div>
     </div>
 
     <div class="token-box">
@@ -213,13 +205,13 @@ function buildTokenSlipHtml(data: TokenSlipData, origin: string): string {
 
     <table class="details">
       ${data.doctor ? `<tr><td class="k">Doctor</td><td class="v">${escapeHtml(data.doctor)}</td></tr>` : ""}
-      ${data.uhid ? `<tr><td class="k">UHID</td><td class="v">${escapeHtml(data.uhid)}</td></tr>` : ""}
+      ${printedUhid ? `<tr><td class="k">UHID</td><td class="v uhid">${escapeHtml(printedUhid)}</td></tr>` : ""}
       ${ageSexDisplay ? `<tr><td class="k">Age / Gender</td><td class="v">${escapeHtml(ageSexDisplay)}</td></tr>` : ""}
       ${typeof data.consultationFee === "number" && data.consultationFee > 0 ? `<tr><td class="k">Fee Paid</td><td class="v">₹${escapeHtml(data.consultationFee.toLocaleString("en-IN"))}${data.paymentMode ? ` (${escapeHtml(data.paymentMode)})` : ""}</td></tr>` : data.paymentMode === "Free / Exempt" ? `<tr><td class="k">Fee</td><td class="v">Free / Exempt</td></tr>` : ""}
       <tr><td class="k">Date &amp; Time</td><td class="v">${escapeHtml(displayDate)} ${escapeHtml(displayTime)}</td></tr>
     </table>
 
-    <div class="footer">Please wait for your token number to be called.</div>
+    <div class="footer">Please wait for your token to be called.</div>
   </div>
 </body>
 </html>`;

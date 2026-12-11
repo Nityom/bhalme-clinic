@@ -1,8 +1,9 @@
 'use client';
 
+import { normalizePatientReference } from "@/convex/patientReference";
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { getAllPrescriptions, Prescription as PrescriptionType, deletePrescription } from '@/services/prescription';
-import { deletePatient, getPatients, migratePatientsToGNH, updatePatient, createPatient, getPatientByPhoneNumber } from '@/services/patients';
+import { deletePatient, getPatients, updatePatient, createPatient, getPatientByPhoneNumber } from '@/services/patients';
 import { getAll as getAllBills } from '@/services/bills';
 import { Patient } from '@/types/patient';
 import { PatientSearchIndex } from '@/lib/patientSearchIndex';
@@ -106,7 +107,7 @@ const ViewPatients = () => {
       email: (patient as any).email || '',
       age: patient.age,
       gender: patient.sex,
-      referenceNumber: (patient.reference_number || targetRx.reference_number || '').replace(/^CH/i, 'GNH'),
+      referenceNumber: normalizePatientReference(patient.reference_number || targetRx.reference_number || ''),
       doctorName: targetRx.doctor_name || 'Dr. Nitin Bhalme',
       prescriptionDate: targetRx.prescription_date || targetRx.date,
       chiefComplaint: targetRx.chief_complaint || targetRx.cc,
@@ -267,28 +268,9 @@ const ViewPatients = () => {
 
       // Group prescriptions by UHID, falling back to phone + name combination
       prescriptionsWithBills.forEach(prescription => {
-        let cleanPhone = (prescription.phone_number || '').replace(/\D/g, '').slice(-10);
-        let rxName = (prescription.patient_name || '').trim();
-        let refNum = (prescription.reference_number || '').replace(/^CH/i, 'GNH').trim();
-
-        const isSamiksha =
-          cleanPhone === '9665651439' ||
-          cleanPhone === '966561439' ||
-          refNum === 'GNH0069' ||
-          refNum === 'GNH4469' ||
-          refNum === 'GNH7494' ||
-          (rxName.toLowerCase().includes('samiksha') && (rxName.toLowerCase().includes('varnerkar') || rxName.toLowerCase().includes('saurangpate')));
-
-        if (isSamiksha) {
-          cleanPhone = '9665651439';
-          rxName = 'samiksha varnerkar';
-          refNum = 'GNH0069';
-          prescription.patient_name = 'samiksha varnerkar';
-          prescription.phone_number = '9665651439';
-          prescription.reference_number = 'GNH0069';
-          prescription.sex = 'Female';
-          prescription.age = '21';
-        }
+        const cleanPhone = (prescription.phone_number || '').replace(/\D/g, '').slice(-10);
+        const rxName = (prescription.patient_name || '').trim();
+        const refNum = normalizePatientReference(prescription.reference_number || '').trim();
 
         const key = refNum
           ? `ref:${refNum}`
@@ -310,15 +292,15 @@ const ViewPatients = () => {
 
           const parsedAge = parseInt(prescription.age, 10);
           const fallbackAge = existingPatient?.age ? parseInt(String(existingPatient.age), 10) : 0;
-          const validAge = !isNaN(parsedAge) && parsedAge > 0 ? parsedAge : (!isNaN(fallbackAge) && fallbackAge > 0 ? fallbackAge : (isSamiksha ? 21 : 0));
+          const validAge = !isNaN(parsedAge) && parsedAge > 0 ? parsedAge : (!isNaN(fallbackAge) && fallbackAge > 0 ? fallbackAge : 0);
 
           patientMap.set(key, {
             id: existingPatient?.id || 'TMP-' + Math.random().toString(36).substring(2, 7), // Use DB ID if exists, or create a temporary ID
-            reference_number: existingPatient?.reference_number?.replace(/^CH/i, 'GNH') || refNum,
+            reference_number: normalizePatientReference(existingPatient?.reference_number ?? "") || refNum,
             name: rxName,
             phone_number: cleanPhone || 'Unknown',
             age: validAge,
-            sex: prescription.sex || existingPatient?.sex || (isSamiksha ? 'Female' : 'Male'),
+            sex: prescription.sex || existingPatient?.sex || 'Male',
             latestVisit: prescription.prescription_date,
             totalVisits: 1,
             prescriptions: [prescription],
@@ -345,7 +327,7 @@ const ViewPatients = () => {
               if (!existingPatient) existingPatient = dbPatientIndex.getByPhoneAndName(cleanPhone, rxName);
               if (existingPatient) {
                 patient.id = existingPatient.id;
-                patient.reference_number = existingPatient.reference_number?.replace(/^CH/i, 'GNH');
+                patient.reference_number = normalizePatientReference(existingPatient.reference_number ?? "");
                 patient.created_at = existingPatient.created_at;
                 patient.updated_at = existingPatient.updated_at;
               }
@@ -358,23 +340,9 @@ const ViewPatients = () => {
 
       // Also include any registered patients from database that do not have prescriptions yet
       dbPatients.forEach((dbp) => {
-        let cleanPhone = (dbp.phone_number || '').replace(/\D/g, '').slice(-10);
-        let ptName = (dbp.name || '').trim();
-        let refNum = (dbp.reference_number || '').replace(/^CH/i, 'GNH').trim();
-
-        const isSamiksha =
-          cleanPhone === '9665651439' ||
-          cleanPhone === '966561439' ||
-          refNum === 'GNH0069' ||
-          refNum === 'GNH4469' ||
-          refNum === 'GNH7494' ||
-          (ptName.toLowerCase().includes('samiksha') && (ptName.toLowerCase().includes('varnerkar') || ptName.toLowerCase().includes('saurangpate')));
-
-        if (isSamiksha) {
-          cleanPhone = '9665651439';
-          ptName = 'samiksha varnerkar';
-          refNum = 'GNH0069';
-        }
+        const cleanPhone = (dbp.phone_number || '').replace(/\D/g, '').slice(-10);
+        const ptName = (dbp.name || '').trim();
+        const refNum = normalizePatientReference(dbp.reference_number || '').trim();
 
         const key = refNum
           ? `ref:${refNum}`
@@ -383,16 +351,16 @@ const ViewPatients = () => {
               : `name:${ptName.toLowerCase()}`);
 
         const parsedAge = parseInt(String(dbp.age || ''), 10);
-        const validAge = !isNaN(parsedAge) && parsedAge > 0 ? parsedAge : (isSamiksha ? 21 : 0);
+        const validAge = !isNaN(parsedAge) && parsedAge > 0 ? parsedAge : 0;
 
         if (!patientMap.has(key)) {
           patientMap.set(key, {
             id: dbp.id,
-            reference_number: refNum || dbp.reference_number?.replace(/^CH/i, 'GNH'),
+            reference_number: refNum || normalizePatientReference(dbp.reference_number ?? ""),
             name: ptName,
             phone_number: cleanPhone || '—',
             age: validAge,
-            sex: (isSamiksha ? 'Female' : (dbp.sex || 'Female')),
+            sex: dbp.sex || 'Female',
             latestVisit: '',
             totalVisits: 0,
             prescriptions: [],
@@ -954,7 +922,7 @@ const ViewPatients = () => {
                         {/* Reference No */}
                         <td className="px-3.5 py-3 whitespace-nowrap">
                           <span className="font-mono text-xs font-black text-slate-900 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
-                            {(patient.reference_number || '-').replace(/^CH/i, 'GNH')}
+                            {normalizePatientReference(patient.reference_number || '-')}
                           </span>
                         </td>
 
@@ -1026,7 +994,7 @@ const ViewPatients = () => {
                             </button>
 
                             <Link
-                              href={`/admin/prescription?patientName=${encodeURIComponent(patient.name)}&phoneNumber=${encodeURIComponent(patient.phone_number)}&phone=${encodeURIComponent(patient.phone_number)}&reference_number=${encodeURIComponent((patient.reference_number || '').replace(/^CH/i, 'GNH'))}&uhid=${encodeURIComponent((patient.reference_number || '').replace(/^CH/i, 'GNH'))}&age=${patient.age}&sex=${patient.sex}&doctorName=${encodeURIComponent(latestDoc)}&medicalHistory=${encodeURIComponent(patient.prescriptions[0]?.medical_history || '')}`}
+                              href={`/admin/prescription?patientName=${encodeURIComponent(patient.name)}&phoneNumber=${encodeURIComponent(patient.phone_number)}&phone=${encodeURIComponent(patient.phone_number)}&reference_number=${encodeURIComponent(normalizePatientReference(patient.reference_number || ''))}&uhid=${encodeURIComponent(normalizePatientReference(patient.reference_number || ''))}&age=${patient.age}&sex=${patient.sex}&doctorName=${encodeURIComponent(latestDoc)}&medicalHistory=${encodeURIComponent(patient.prescriptions[0]?.medical_history || '')}`}
                             >
                               <button
                                 type="button"
@@ -1410,7 +1378,7 @@ const ViewPatients = () => {
                         <span>Email Latest Rx</span>
                       </button>
                     )}
-                    <Link href={`/admin/prescription?patientName=${encodeURIComponent(selectedPatient.name)}&phoneNumber=${encodeURIComponent(selectedPatient.phone_number)}&phone=${encodeURIComponent(selectedPatient.phone_number)}&reference_number=${encodeURIComponent((selectedPatient.reference_number || '').replace(/^CH/i, 'GNH'))}&uhid=${encodeURIComponent((selectedPatient.reference_number || '').replace(/^CH/i, 'GNH'))}&age=${selectedPatient.age}&sex=${selectedPatient.sex}&medicalHistory=${encodeURIComponent(selectedPatient.prescriptions[0]?.medical_history || '')}`}>
+                    <Link href={`/admin/prescription?patientName=${encodeURIComponent(selectedPatient.name)}&phoneNumber=${encodeURIComponent(selectedPatient.phone_number)}&phone=${encodeURIComponent(selectedPatient.phone_number)}&reference_number=${encodeURIComponent(normalizePatientReference(selectedPatient.reference_number || ''))}&uhid=${encodeURIComponent(normalizePatientReference(selectedPatient.reference_number || ''))}&age=${selectedPatient.age}&sex=${selectedPatient.sex}&medicalHistory=${encodeURIComponent(selectedPatient.prescriptions[0]?.medical_history || '')}`}>
                       <button
                         type="button"
                         className="w-full inline-flex justify-center rounded-md border border-transparent shadow-sm px-4 py-2 bg-green-600 text-base font-medium text-white hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-green-500 sm:ml-3 sm:w-auto sm:text-sm"

@@ -1,5 +1,6 @@
 'use client';
 
+import { normalizePatientReference } from "@/convex/patientReference";
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { Search, Phone, User, X, CheckCircle2 } from 'lucide-react';
 import { Patient } from '@/types/patient';
@@ -108,7 +109,7 @@ export default function PatientSearchInput({
         ...pt,
         id: String(pt._id),
         age: Number(pt.age),
-        reference_number: (pt.reference_number || '').replace(/^CH/i, 'GNH'),
+        reference_number: normalizePatientReference(pt.reference_number || ''),
       }));
       const localMatches = localIndex ? localIndex.search(query, { searchType, limit: 8 }) : [];
       const combined = new Map<string, Patient>();
@@ -277,7 +278,7 @@ export default function PatientSearchInput({
 
           {filteredOptions.map((pt, idx) => {
             const isSelected = highlightedIndex === idx;
-            const uhid = (pt.reference_number || '').replace(/^CH/i, 'GNH');
+            const uhid = normalizePatientReference(pt.reference_number || '');
 
             return (
               <div

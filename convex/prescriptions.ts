@@ -1,3 +1,4 @@
+import { getPatientReferenceAliases, normalizePatientReference } from "./patientReference";
 import { MutationCtx, mutation, QueryCtx, query } from "./_generated/server";
 import { v } from "convex/values";
 import { paginationOptsValidator } from "convex/server";
@@ -11,22 +12,11 @@ const billingArgs = v.object({
     discount: v.number(),
 });
 
-const getReferenceAliases = (referenceNumber: string) => {
-    const normalized = referenceNumber.trim().toUpperCase();
-    if (normalized.startsWith("CH")) {
-        return [normalized, normalized.replace(/^CH/i, "GNH")];
-    }
-    if (normalized.startsWith("GNH")) {
-        return [normalized, normalized.replace(/^GNH/i, "CH")];
-    }
-    return [normalized];
-};
-
 async function syncBillInTransaction(ctx: any, rxId: any, rx: any, billing: { patient_id: string; consultation_fee: number; discount: number }, previousRx?: any) {
     if (!rx.reference_number || !billing.patient_id) throw new Error("Patient record is required for billing.");
     const patientId = ctx.db.normalizeId("patients", billing.patient_id);
     const patient = patientId ? await ctx.db.get(patientId) : null;
-    if (!patient || patient.reference_number !== rx.reference_number) throw new Error("Billing patient does not match the prescription.");
+    if (!patient || normalizePatientReference(patient.reference_number) !== normalizePatientReference(rx.reference_number)) throw new Error("Billing patient does not match the prescription.");
     if (!Number.isFinite(billing.consultation_fee) || billing.consultation_fee < 0 || !Number.isFinite(billing.discount) || billing.discount < 0) throw new Error("Invalid consultation fee or discount.");
     const treatments = Array.isArray(rx.treatment_done) ? rx.treatment_done : [];
     const items: any[] = [];
@@ -44,8 +34,8 @@ async function syncBillInTransaction(ctx: any, rxId: any, rx: any, billing: { pa
         ? await ctx.db.query("bills").withIndex("by_prescription", (q: any) => q.eq("prescription_id", `OPD_VISIT:${rx.opd_visit_id}`)).first()
         : null;
     if (visitBill) {
-        const rxReferences = getReferenceAliases(rx.reference_number);
-        if (!getReferenceAliases(visitBill.reference_number).some((reference) => rxReferences.includes(reference)) || visitBill.patient_id !== billing.patient_id) {
+        const rxReferences = getPatientReferenceAliases(rx.reference_number);
+        if (!getPatientReferenceAliases(visitBill.reference_number).some((reference) => rxReferences.includes(reference)) || visitBill.patient_id !== billing.patient_id) {
             throw new Error("The visit bill belongs to another patient.");
         }
         let savedItems = visitBill.items;
@@ -76,8 +66,8 @@ async function syncBillInTransaction(ctx: any, rxId: any, rx: any, billing: { pa
         return;
     }
     if (existing) {
-        const rxReferences = getReferenceAliases(rx.reference_number);
-        const existingBillMatchesPatient = getReferenceAliases(existing.reference_number).some((reference) => rxReferences.includes(reference));
+        const rxReferences = getPatientReferenceAliases(rx.reference_number);
+        const existingBillMatchesPatient = getPatientReferenceAliases(existing.reference_number).some((reference) => rxReferences.includes(reference));
         if (!existingBillMatchesPatient) throw new Error("The existing bill belongs to another patient.");
         let oldTreatments = previousRx?.treatment_done || [];
         if (typeof oldTreatments === "string") { try { oldTreatments = JSON.parse(oldTreatments); } catch { throw new Error("Saved procedure data is invalid. Review the bill before updating."); } }
@@ -114,7 +104,7 @@ async function syncBillInTransaction(ctx: any, rxId: any, rx: any, billing: { pa
 }
 
 const getPatientForReference = async (ctx: VisitDateContext, referenceNumber: string) => {
-    for (const reference of getReferenceAliases(referenceNumber)) {
+    for (const reference of getPatientReferenceAliases(referenceNumber)) {
         const patient = await ctx.db
             .query("patients")
             .withIndex("by_reference", (q) => q.eq("reference_number", reference))
@@ -127,7 +117,7 @@ const getPatientForReference = async (ctx: VisitDateContext, referenceNumber: st
 const getLatestTwoVisitDates = async (ctx: VisitDateContext, referenceNumber: string) => {
     const dates = new Set<string>();
 
-    for (const reference of getReferenceAliases(referenceNumber)) {
+    for (const reference of getPatientReferenceAliases(referenceNumber)) {
         const latest = await ctx.db
             .query("prescriptions")
             .withIndex("by_reference_date", (q) => q.eq("reference_number", reference))
@@ -712,18 +702,11 @@ export const listPage = query({
 export const listByPatient = query({
     args: { reference_number: v.string() },
     handler: async (ctx, args) => {
-        const rawRef = args.reference_number.trim();
-        if (!rawRef) return [];
-        const altRef = rawRef.startsWith('CH') ? rawRef.replace(/^CH/i, 'GNH') : rawRef.replace(/^GNH/i, 'CH');
-
-        const [docs1, docs2] = await Promise.all([
-            ctx.db.query("prescriptions").withIndex("by_reference", (q) => q.eq("reference_number", rawRef)).collect(),
-            rawRef !== altRef
-                ? ctx.db.query("prescriptions").withIndex("by_reference", (q) => q.eq("reference_number", altRef)).collect()
-                : Promise.resolve([])
-        ]);
-
-        const all = [...docs1, ...docs2];
+        if (!args.reference_number.trim()) return [];
+        const groups = await Promise.all(getPatientReferenceAliases(args.reference_number).map((reference) =>
+            ctx.db.query("prescriptions").withIndex("by_reference", (q) => q.eq("reference_number", reference)).collect()
+        ));
+        const all = groups.flat();
         return all.sort((a, b) => ((b as any).created_at || b._creationTime) - ((a as any).created_at || a._creationTime));
     },
 });
@@ -821,8 +804,7 @@ export const getQueueVisitTracking = query({
 
         const uniqueUhids = Array.from(new Set(args.uhids.map((u) => (u || "").trim().toUpperCase()).filter(Boolean)));
         for (const uhid of uniqueUhids) {
-            const altRef = uhid.startsWith("CH") ? uhid.replace(/^CH/i, "GNH") : uhid.replace(/^GNH/i, "CH");
-            const refs = altRef === uhid ? [uhid] : [uhid, altRef];
+            const refs = getPatientReferenceAliases(uhid);
             const patient = await getPatientForReference(ctx, uhid);
             let cachedLastVisitDate: string | undefined;
             if (patient?.last_visit_date && patient.last_visit_date < today) {
@@ -981,10 +963,7 @@ export const getLastVisitsForPatients = query({
                 let latestRx: any = null;
 
                 if (uhid) {
-                    const altRef = uhid.startsWith("CH")
-                        ? uhid.replace(/^CH/i, "GNH")
-                        : uhid.replace(/^GNH/i, "CH");
-                    const refs = altRef === uhid ? [uhid] : [uhid, altRef];
+                    const refs = getPatientReferenceAliases(uhid);
                     const hits = await Promise.all(
                         refs.map((ref) =>
                             ctx.db
@@ -1033,11 +1012,13 @@ export const getLatestByPhone = query({
     handler: async (ctx, args) => {
         const cleanPhone = args.phone_number.replace(/\D/g, '').slice(-10);
         const cleanName = args.name ? args.name.trim().toLowerCase().replace(/^(mr|mrs|ms|miss|dr|smt|shri)\.?\s+/i, "").replace(/[^a-z0-9]/g, "") : "";
-        const targetRef = args.reference_number ? args.reference_number.trim().toUpperCase().replace(/^CH/i, 'GNH') : "";
+        const targetRef = args.reference_number ? normalizePatientReference(args.reference_number) : "";
 
         let candidates: any[] = [];
         if (targetRef) {
-            candidates = await ctx.db.query("prescriptions").withIndex("by_reference", (q) => q.eq("reference_number", targetRef)).collect();
+            candidates = (await Promise.all(getPatientReferenceAliases(args.reference_number!).map((reference) =>
+                ctx.db.query("prescriptions").withIndex("by_reference", (q) => q.eq("reference_number", reference)).collect()
+            ))).flat();
         }
         if (candidates.length === 0 && cleanPhone) {
             candidates = await ctx.db.query("prescriptions").withIndex("by_phone", (q) => q.eq("phone_number", cleanPhone)).collect();
@@ -1045,7 +1026,7 @@ export const getLatestByPhone = query({
         candidates.sort((a, b) => ((b as any).created_at || b._creationTime) - ((a as any).created_at || a._creationTime));
 
         return candidates.find((p) => {
-            const pRef = (p.reference_number || "").trim().toUpperCase().replace(/^CH/i, 'GNH');
+            const pRef = normalizePatientReference(p.reference_number || "");
             if (targetRef && pRef) {
                 return pRef === targetRef;
             }

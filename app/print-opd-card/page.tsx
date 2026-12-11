@@ -1,5 +1,6 @@
 "use client";
 
+import { normalizePatientReference } from "@/convex/patientReference";
 import React, { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { hospitalConfig } from "@/config/hospital";
@@ -10,11 +11,11 @@ function OPDCardContent() {
 
   const token = searchParams.get("token") || "01";
   const name = searchParams.get("name") || "PATIENT NAME";
-  let uhid = (searchParams.get("uhid") || searchParams.get("reference") || "CRX0001").replace(/^CH/i, 'CRX');
-  if (name.toLowerCase() === "testing" && (uhid === "CRX0001" || uhid === "CH0001")) {
-    uhid = "CRX0002";
-  } else if (uhid === "CRX0002" && name.toLowerCase() !== "testing") {
-    uhid = "CRX0003";
+  let uhid = normalizePatientReference((searchParams.get("uhid") || searchParams.get("reference") || "BNH0001"));
+  if (name.toLowerCase() === "testing" && (uhid === "BNH0001" || uhid === "CH0001")) {
+    uhid = "BNH0002";
+  } else if (uhid === "BNH0002" && name.toLowerCase() !== "testing") {
+    uhid = "BNH0003";
   }
   const age = searchParams.get("age") || "";
   const sex = searchParams.get("sex") || "";

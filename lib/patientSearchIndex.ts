@@ -1,3 +1,4 @@
+import { normalizePatientReference, patientReferenceSearchPattern } from "@/convex/patientReference";
 import { Patient } from "@/types/patient";
 
 const DEFAULT_BP_ORDER = 32;
@@ -155,7 +156,7 @@ export const normalizePhone10 = (phone?: string): string => {
 };
 
 export const normalizeRef = (ref?: string): string =>
-  (ref || "").trim().toUpperCase().replace(/^CH(?=\d)/i, "GNH");
+  normalizePatientReference((ref || "").toUpperCase());
 
 export const normalizeName = (name?: string): string =>
   (name || "").trim().toLowerCase().replace(/\s+/g, " ");
@@ -306,9 +307,9 @@ export class PatientSearchIndex {
 
     // 2. O(log N) B+ tree prefix range scans
     if (collected.length < limit) {
-      const isRefPrefix = /^GNH\d*$/.test(upperRef) || /^CH\d+$/.test(query.toUpperCase());
+      const isRefPrefix = patientReferenceSearchPattern.test(upperRef);
       if (isRefPrefix) {
-        for (const idx of this.refTree.rangePrefix(upperRef, limit * 2)) {
+        for (const idx of this.refTree.rangePrefix(/^GNH$|^CH$/.test(upperRef) ? "BNH" : upperRef, limit * 2)) {
           addIdx(idx);
           if (collected.length >= limit) break;
         }
