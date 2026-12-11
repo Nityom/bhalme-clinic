@@ -1,5 +1,6 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
+import { visitCategoryValidator } from "./visitCategory";
 import { prescriptionEntryFields } from "./prescriptionFieldValidators";
 
 export default defineSchema({
@@ -259,6 +260,7 @@ export default defineSchema({
     reminder_minutes_before: v.optional(v.number()),
     is_offline: v.optional(v.boolean()),
     walk_in: v.optional(v.boolean()),
+    visitCategory: v.optional(visitCategoryValidator),
     created_at: v.optional(v.number()),
     updated_at: v.optional(v.number()),
   })
@@ -673,6 +675,8 @@ export default defineSchema({
     priority: v.string(),
     visitType: v.string(),
     status: v.string(),
+    isStarred: v.optional(v.boolean()),
+    visitCategory: v.optional(visitCategoryValidator),
     vitals: v.optional(v.any()),
     consultationFee: v.optional(v.number()),
     paymentMode: v.optional(v.string()),

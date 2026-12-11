@@ -1,8 +1,9 @@
 import { getPatientReferenceAliases, normalizePatientReference } from "./patientReference";
-import type { QueryCtx } from "./_generated/server";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { mutation, query } from './_generated/server';
-import { v } from 'convex/values';
+import { v, type Infer } from 'convex/values';
 import { requireBillEncounter } from './paymentValidation';
+import { getFixedConsultationFee } from './visitCategory';
 
 async function findPatient(ctx: Pick<QueryCtx, "db">, reference: string) {
   for (const alias of getPatientReferenceAliases(reference)) {
@@ -44,33 +45,79 @@ export const records = query({
   }
 });
 
-export const saveBill = mutation({
-  args: { reference: v.string(), patientId: v.string(), visitId: v.string(), doctor: v.string(), items: v.array(v.object({ description: v.string(), quantity: v.number(), unit_price: v.number(), discount: v.number(), item_type: v.string() })), amount: v.number(), mode: v.string() },
-  handler: async (ctx, a) => {
-    if (!a.reference || !a.visitId || !a.items.length) throw new Error('Patient, visit and services are required');
-    const patient = await findPatient(ctx, a.reference);
-    const visit = await ctx.db.query('opd_queue').withIndex('by_queue_id', q => q.eq('queue_id', a.visitId)).first();
-    if (!patient || !visit || normalizePatientReference(visit.uhid) !== normalizePatientReference(a.reference)) throw new Error('A registered patient and matching OPD visit are required before billing.');
-    if (a.items.some(i => !i.description.trim() || !Number.isFinite(i.quantity) || i.quantity <= 0 || !Number.isFinite(i.unit_price) || i.unit_price < 0 || !Number.isFinite(i.discount) || i.discount < 0 || i.discount > i.quantity * i.unit_price)) throw new Error('Check service quantities, prices and discounts');
-    const items = a.items.map(i => ({ ...i, total: Math.round((i.quantity * i.unit_price - i.discount) * 100) / 100 }));
-    const total = Math.round(items.reduce((n, i) => n + i.total, 0) * 100) / 100;
-    if (!Number.isFinite(a.amount) || a.amount < 0 || a.amount > total) throw new Error('Amount received must be between zero and the bill total');
-    // A visit can have only one consultation charge, including bills saved in another session.
-    if (items.some(i => i.item_type === 'consultation')) {
-      const prescriptions = await findPrescriptions(ctx, a.reference);
-      const linkedIds = prescriptions.filter(p => p.opd_visit_id === a.visitId).map(p => String(p._id));
-      const existing = (await ctx.db.query('bills').order('desc').collect()).filter(b => normalizePatientReference(b.reference_number) === normalizePatientReference(a.reference) && (b.prescription_id === `OPD_VISIT:${a.visitId}` || linkedIds.includes(b.prescription_id)));
-      if (existing.some(b => Array.isArray(b.items) && b.items.some((i: any) => i.item_type === 'consultation'))) throw new Error('A consultation charge is already billed for this visit. Remove it before saving.');
-    }
-    const year = new Date().getFullYear();
-    const all = await ctx.db.query('bills').order('desc').collect();
-    const prefix = `GNH-INV-${year}-`;
-    const seq = all.reduce((max, b) => b.bill_number?.startsWith(prefix) ? Math.max(max, Number(b.bill_number.slice(prefix.length)) || 0) : max, 0) + 1;
-    const number = `${prefix}${String(seq).padStart(3, '0')}`;
-    const id = await ctx.db.insert('bills', { prescription_id: `OPD_VISIT:${a.visitId}`, patient_id: String(patient._id), reference_number: normalizePatientReference(a.reference), bill_number: number, total_amount: total, paid_amount: a.amount, balance_amount: total - a.amount, payment_status: total === 0 || a.amount >= total ? 'PAID' : a.amount > 0 ? 'PARTIAL' : 'PENDING', items, discount_amount: items.reduce((n, i) => n + i.discount, 0), notes: `OPD visit ${a.visitId} · Doctor: ${a.doctor}` });
-    if (a.amount > 0) await ctx.db.insert('payment_transactions', { bill_id: String(id), patient_id: String(patient._id), amount: a.amount, payment_method: a.mode, payment_date: new Date().toISOString(), receipt_number: `${number}-R1` });
-    return { id, number };
+const saveBillArgs = v.object({ reference: v.string(), patientId: v.string(), visitId: v.string(), doctor: v.string(), items: v.array(v.object({ description: v.string(), quantity: v.number(), unit_price: v.number(), discount: v.number(), item_type: v.string() })), amount: v.number(), mode: v.string(), splitPayment: v.optional(v.object({ cash: v.number(), upi: v.number() })) });
+
+export async function saveOpdBill(ctx: MutationCtx, a: Infer<typeof saveBillArgs>) {
+  if (!a.reference || !a.visitId || !a.items.length) throw new Error('Patient, visit and services are required');
+  const patient = await findPatient(ctx, a.reference);
+  const visit = await ctx.db.query('opd_queue').withIndex('by_queue_id', q => q.eq('queue_id', a.visitId)).first();
+  if (!patient || !visit || normalizePatientReference(visit.uhid) !== normalizePatientReference(a.reference)) throw new Error('A registered patient and matching OPD visit are required before billing.');
+  if (a.items.some(i => !i.description.trim() || !Number.isFinite(i.quantity) || i.quantity <= 0 || !Number.isFinite(i.unit_price) || i.unit_price < 0 || !Number.isFinite(i.discount) || i.discount < 0 || i.discount > i.quantity * i.unit_price)) throw new Error('Check service quantities, prices and discounts');
+  const items = a.items.map(i => ({ ...i, total: Math.round((i.quantity * i.unit_price - i.discount) * 100) / 100 }));
+  const total = Math.round(items.reduce((n, i) => n + i.total, 0) * 100) / 100;
+  if (!Number.isFinite(a.amount) || a.amount < 0 || a.amount > total) throw new Error('Amount received must be between zero and the bill total');
+  if (a.splitPayment) {
+    const { cash, upi } = a.splitPayment;
+    const cashPaise = Math.round(cash * 100);
+    const upiPaise = Math.round(upi * 100);
+    if (
+      a.mode !== "Cash + UPI" ||
+      !Number.isSafeInteger(cashPaise) || !Number.isSafeInteger(upiPaise) ||
+      cash !== cashPaise / 100 || upi !== upiPaise / 100 ||
+      cashPaise <= 0 || upiPaise <= 0 ||
+      (cashPaise + upiPaise) / 100 !== total || a.amount !== total
+    ) throw new Error("Cash and UPI must each be positive and add up to the bill total.");
+  } else if (a.mode === "Cash + UPI") {
+    throw new Error("Enter both amounts for a split payment.");
   }
+  const consultation = items.find(i => i.item_type === 'consultation');
+  const fixedFee = getFixedConsultationFee(visit.visitCategory);
+  if (consultation && fixedFee !== undefined && consultation.total !== fixedFee) {
+    throw new Error(`The ${visit.visitCategory} fee must be ₹${fixedFee}.`);
+  }
+  if (visit.visitCategory === 'Online Consultation' && consultation && (a.mode !== 'UPI' || a.amount !== total || a.splitPayment)) {
+    throw new Error('Online consultations must be paid in full by UPI.');
+  }
+  // A visit can have only one consultation charge, including bills saved in another session.
+  if (consultation) {
+    const prescriptions = await findPrescriptions(ctx, a.reference);
+    const linkedIds = prescriptions.filter(p => p.opd_visit_id === a.visitId).map(p => String(p._id));
+    const existing = (await ctx.db.query('bills').order('desc').collect()).filter(b => normalizePatientReference(b.reference_number) === normalizePatientReference(a.reference) && (b.prescription_id === `OPD_VISIT:${a.visitId}` || linkedIds.includes(b.prescription_id)));
+    if (existing.some(b => Array.isArray(b.items) && b.items.some((i: any) => i.item_type === 'consultation'))) throw new Error('A consultation charge is already billed for this visit. Remove it before saving.');
+  }
+  const year = new Date().getFullYear();
+  const all = await ctx.db.query('bills').order('desc').collect();
+  const prefix = `GNH-INV-${year}-`;
+  const seq = all.reduce((max, b) => b.bill_number?.startsWith(prefix) ? Math.max(max, Number(b.bill_number.slice(prefix.length)) || 0) : max, 0) + 1;
+  const number = `${prefix}${String(seq).padStart(3, '0')}`;
+  const id = await ctx.db.insert('bills', { prescription_id: `OPD_VISIT:${a.visitId}`, patient_id: String(patient._id), reference_number: normalizePatientReference(a.reference), bill_number: number, total_amount: total, paid_amount: a.amount, balance_amount: total - a.amount, payment_status: total === 0 || a.amount >= total ? 'PAID' : a.amount > 0 ? 'PARTIAL' : 'PENDING', items, discount_amount: items.reduce((n, i) => n + i.discount, 0), notes: `OPD visit ${a.visitId} · Doctor: ${a.doctor}` });
+  const payments = a.splitPayment
+    ? [{ amount: a.splitPayment.cash, method: "Cash" }, { amount: a.splitPayment.upi, method: "UPI" }]
+    : a.amount > 0 ? [{ amount: a.amount, method: a.mode }] : [];
+  const paymentDate = new Date().toISOString();
+  for (const [index, payment] of payments.entries()) {
+    await ctx.db.insert('payment_transactions', {
+      bill_id: String(id),
+      patient_id: String(patient._id),
+      amount: payment.amount,
+      payment_method: payment.method,
+      payment_date: paymentDate,
+      receipt_number: `${number}-R${index + 1}`,
+    });
+  }
+  if (a.splitPayment || (fixedFee !== undefined && consultation && a.amount >= consultation.total)) {
+    await ctx.db.patch(visit._id, {
+      consultationFee: a.amount,
+      paymentMode: a.mode,
+      paymentStatus: "PAID",
+    });
+  }
+  return { id, number };
+}
+
+export const saveBill = mutation({
+  args: saveBillArgs,
+  handler: saveOpdBill,
 });
 
 export const collect = mutation({
@@ -160,17 +207,57 @@ export const receipt = query({ args: { id: v.id('payment_transactions') }, handl
 
 // Payment indicators are scoped to the queue visit, never to an older patient bill.
 export const queuePayments = query({
-  args: { visits: v.array(v.object({ id: v.string(), reference: v.string() })) },
-  handler: async (ctx, { visits }) => {
+  args: {
+    visits: v.array(v.object({ id: v.string(), reference: v.string() })),
+    includePaymentDetails: v.optional(v.boolean()),
+  },
+  handler: async (ctx, { visits, includePaymentDetails }) => {
     return await Promise.all(visits.map(async visit => {
       const direct = await ctx.db.query('bills').withIndex('by_prescription', q => q.eq('prescription_id', `OPD_VISIT:${visit.id}`)).collect();
       const prescriptions = visit.reference ? await findPrescriptions(ctx, visit.reference) : [];
       const linked = prescriptions.filter(rx => rx.opd_visit_id === visit.id);
       const rxBills = (await Promise.all(linked.map(rx => ctx.db.query('bills').withIndex('by_prescription', q => q.eq('prescription_id', String(rx._id))).collect()))).flat();
-      const bills = [...direct, ...rxBills].filter(b => normalizePatientReference(b.reference_number) === normalizePatientReference(visit.reference));
+      const bills = [...new Map([...direct, ...rxBills].map(bill => [bill._id, bill])).values()]
+        .filter(b => normalizePatientReference(b.reference_number) === normalizePatientReference(visit.reference));
       const paid = bills.reduce((sum, b) => sum + Math.max(0, b.paid_amount), 0);
       const due = bills.reduce((sum, b) => sum + Math.max(0, b.total_amount - b.paid_amount), 0);
-      return { id: visit.id, paid, due };
+      const summary = { id: visit.id, paid, due };
+      if (!includePaymentDetails) return summary;
+
+      const queueItem = await ctx.db.query('opd_queue')
+        .withIndex('by_queue_id', q => q.eq('queue_id', visit.id)).first();
+      if (!queueItem || normalizePatientReference(queueItem.uhid) !== normalizePatientReference(visit.reference)) return summary;
+
+      const receipts = (await Promise.all(bills.map(bill => ctx.db.query('payment_transactions')
+        .withIndex('by_bill', q => q.eq('bill_id', String(bill._id))).collect()))).flat();
+      const amountsByMode = new Map<string, number>();
+      for (const receipt of receipts) {
+        if (receipt.amount <= 0) continue;
+        const mode = receipt.payment_method?.trim() || 'Unspecified';
+        amountsByMode.set(mode, (amountsByMode.get(mode) ?? 0) + Math.round(receipt.amount * 100));
+      }
+      const legacyPaid = !bills.length && queueItem.paymentStatus === 'PAID'
+        ? Math.max(0, queueItem.consultationFee ?? 0)
+        : 0;
+      const recordedPaise = [...amountsByMode.values()].reduce((sum, amount) => sum + amount, 0);
+      const receivedPaise = Math.max(Math.round((paid + legacyPaid) * 100), recordedPaise);
+      const unitemizedPaise = receivedPaise - recordedPaise;
+      if (unitemizedPaise > 0) {
+        const method = !amountsByMode.size && queueItem.paymentMode !== 'Free / Exempt' && queueItem.paymentMode
+          ? queueItem.paymentMode
+          : 'Unspecified';
+        amountsByMode.set(method, (amountsByMode.get(method) ?? 0) + unitemizedPaise);
+      }
+      return {
+        ...summary,
+        isStarred: queueItem.isStarred ?? false,
+        visitCategory: queueItem.visitCategory ?? 'General',
+        paymentDetails: {
+          received: receivedPaise / 100,
+          isExempt: receivedPaise === 0 && due === 0 && queueItem.paymentMode === 'Free / Exempt',
+          methods: [...amountsByMode].map(([mode, amount]) => ({ mode, amount: amount / 100 })),
+        },
+      };
     }));
   }
 });

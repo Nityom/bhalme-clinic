@@ -3,6 +3,7 @@
 import { PrescriptionTypingLanguagePicker } from './PrescriptionTypingLanguage';
 import React, { useState } from 'react';
 import Link from 'next/link';
+import { useMutation, useQuery } from 'convex/react';
 import {
   FolderOpen,
   BookmarkPlus,
@@ -16,8 +17,19 @@ import {
   Phone,
   Stethoscope,
   UserPlus,
+  ReceiptText,
+  Star,
 } from 'lucide-react';
 import { extractDoctorSpecialty } from '@/hooks/useDoctors';
+import { api } from '@/convex/_generated/api';
+import { VisitCategoryBadge } from '@/components/VisitCategory';
+
+const receiptCurrency = new Intl.NumberFormat('en-IN', {
+  style: 'currency',
+  currency: 'INR',
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 2,
+});
 
 interface PrescriptionPatientBannerProps {
   formData: {
@@ -31,6 +43,8 @@ interface PrescriptionPatientBannerProps {
     de?: string;
     [key: string]: any;
   };
+  opdVisitId?: string | null;
+  patientReference?: string;
   handleChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => void;
   handlePhoneNumberChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
   selectedDoctorName: string;
@@ -54,6 +68,8 @@ interface PrescriptionPatientBannerProps {
 
 export default function PrescriptionPatientBanner({
   formData,
+  opdVisitId,
+  patientReference,
   handleChange,
   handlePhoneNumberChange,
   selectedDoctorName,
@@ -75,6 +91,39 @@ export default function PrescriptionPatientBanner({
   onDismissDraftBanner,
 }: PrescriptionPatientBannerProps) {
   const [isEditingDetails, setIsEditingDetails] = useState(false);
+  const [savingStar, setSavingStar] = useState(false);
+  const [starError, setStarError] = useState('');
+  const setStarred = useMutation(api.opd_queue.setStarred);
+  const visitPayments = useQuery(
+    api.patient_management.queuePayments,
+    opdVisitId && patientReference
+      ? { visits: [{ id: opdVisitId, reference: patientReference }], includePaymentDetails: true }
+      : 'skip',
+  );
+  const visitPayment = visitPayments?.[0];
+  const visitDetails = visitPayment && 'paymentDetails' in visitPayment ? visitPayment : undefined;
+  const payment = visitDetails?.paymentDetails;
+  const isStarred = visitDetails?.isStarred;
+  const starLabel = isStarred ? 'Remove star from OPD visit' : 'Star OPD visit';
+
+  const toggleStar = async () => {
+    if (!opdVisitId || !patientReference || isStarred === undefined || savingStar) return;
+    setSavingStar(true);
+    setStarError('');
+    try {
+      await setStarred({ queueId: opdVisitId, reference: patientReference, isStarred: !isStarred });
+    } catch {
+      setStarError('Could not update the star. Try again.');
+    } finally {
+      setSavingStar(false);
+    }
+  };
+
+  const paymentModeLabel = payment?.isExempt
+    ? 'Free / Exempt'
+    : payment?.methods.length === 1
+      ? payment.methods[0].mode
+      : payment?.methods.map(({ mode, amount }) => `${mode} ${receiptCurrency.format(amount)}`).join(' + ');
 
   const matchedDoctor = availableDoctors.find(
     (d) => d.name.toLowerCase().trim() === (selectedDoctorName || '').toLowerCase().trim()
@@ -154,6 +203,21 @@ export default function PrescriptionPatientBanner({
               <h2 className="text-base sm:text-lg font-black text-slate-900 tracking-tight leading-tight">
                 {formData.patientName || 'Patient Name'}
               </h2>
+              {isStarred !== undefined && (
+                <button
+                  type="button"
+                  aria-label={starLabel}
+                  aria-pressed={isStarred}
+                  title={starLabel}
+                  disabled={savingStar}
+                  onClick={() => void toggleStar()}
+                  className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition focus-visible:outline-2 focus-visible:outline-amber-600 disabled:opacity-50 ${isStarred
+                    ? 'bg-amber-50 text-amber-700 hover:bg-amber-100'
+                    : 'text-slate-500 hover:bg-amber-50 hover:text-amber-700'}`}
+                >
+                  <Star aria-hidden="true" className={`h-4 w-4 ${isStarred ? 'fill-amber-400' : ''}`} />
+                </button>
+              )}
               <span
                 className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border shrink-0 ${
                   isGynae
@@ -171,7 +235,16 @@ export default function PrescriptionPatientBanner({
               >
                 <Edit2 className="w-3.5 h-3.5" />
               </button>
+              {visitDetails && <VisitCategoryBadge category={visitDetails.visitCategory} />}
+              {payment && (
+                <span className="inline-flex max-w-full flex-wrap items-center gap-x-1.5 gap-y-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-xs text-slate-700">
+                  <ReceiptText aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-emerald-700" />
+                  <strong className="tabular-nums">{receiptCurrency.format(payment.received)} received</strong>
+                  {paymentModeLabel && <span>· {paymentModeLabel}</span>}
+                </span>
+              )}
             </div>
+            {starError && <p role="alert" className="mt-1 text-xs text-red-700">{starError}</p>}
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-semibold text-slate-500 mt-1">
               <span className="whitespace-nowrap">{formData.sex === 'Female' ? '♀ Female' : formData.sex === 'Male' ? '♂ Male' : (formData.sex || 'Female')}</span>
               <span aria-hidden="true">•</span>

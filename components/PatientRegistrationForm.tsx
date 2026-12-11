@@ -7,9 +7,17 @@ import { cacheLiveDoctorFees, hospitalConfig, LiveDoctorFeeRecord, resolveDoctor
 import { isShillpaDoctor, isVipeenDoctor } from '@/lib/doctorColors';
 import { getOrCreatePatient } from '@/services/patients';
 import type { Patient } from '@/types/patient';
+import { VisitCategorySelect } from "@/components/VisitCategory";
+import { type VisitCategory, getFixedConsultationFee } from "@/convex/visitCategory";
+import { AppointmentAddressSuggestions } from "@/components/AppointmentAddressSuggestions";
+import { appointmentDraftKey, clearAppointmentDraft, readAppointmentDraft, saveAppointmentDraft } from "@/lib/appointmentDraft";
 import PatientSearchInput from '@/components/PatientSearchInput';
 
-export type RegistrationPaymentMode = 'Cash' | 'UPI' | 'Card' | 'Free / Exempt' | 'Pay Later';
+const paidMethods = ['Cash', 'UPI'] as const;
+type PaidMethod = typeof paidMethods[number];
+const splitMode = 'Cash + UPI';
+const paymentMethods = [...paidMethods, splitMode] as const;
+type RegistrationPaymentMode = typeof paymentMethods[number] | 'Free / Exempt';
 export type RegistrationValues = {
   name: string;
   phone: string;
@@ -19,7 +27,17 @@ export type RegistrationValues = {
   doctor: string;
   paymentAmount: string;
   paymentMode: RegistrationPaymentMode;
+  visitCategory: VisitCategory;
+  splitPayment?: { cash: number; upi: number };
 };
+type RegistrationDraft = Omit<RegistrationValues, 'splitPayment'>;
+type AppointmentDraft = {
+  values: RegistrationDraft;
+  date: string;
+  time: string;
+  notes: string;
+};
+
 
 const isGynaeDoctor = (d?: { id: string; specialty: string }) => d?.id === 'dr-minal-bhalme' || d?.specialty === 'gynecology';
 
@@ -42,7 +60,11 @@ export default function PatientRegistrationForm({ mode, patients, doctors: docto
   const queriedDoctors = useQuery(api.doctors.list, mode === 'walkin' && doctorsProp === undefined ? {} : 'skip');
   const doctors = doctorsProp ?? queriedDoctors;
   const initialFee = resolveDoctorFeeConfig(firstDoctor, doctors).firstVisit;
-  const [values, setValues] = useState<RegistrationValues>({
+  const [draftKey] = useState(() => mode === 'appointment'
+    ? appointmentDraftKey(initialPatient ? `opd-booking:${initialPatient.id}` : 'opd-booking')
+    : null);
+  const [restoredDraft] = useState(() => readAppointmentDraft<AppointmentDraft>(draftKey));
+  const initialValues: RegistrationDraft = {
     name: initialPatient?.name || '',
     phone: initialPatient?.phone_number || '',
     age: initialPatient?.age != null ? String(initialPatient.age) : '',
@@ -51,21 +73,50 @@ export default function PatientRegistrationForm({ mode, patients, doctors: docto
     doctor: firstDoctor,
     paymentAmount: String(initialFee),
     paymentMode: 'Cash',
-  });
+    visitCategory: 'General',
+  };
+  const [values, setValues] = useState(() => ({ ...initialValues, ...restoredDraft?.values }));
+  const [initialDraft] = useState(() => ({ values: initialValues, date: '', time: '', notes: '' }));
+  const [draftSaved, setDraftSaved] = useState(Boolean(restoredDraft));
+  const draftSubmitted = useRef(false);
   const [patient, setPatient] = useState<Patient | null>(initialPatient || null);
   const [manualGender, setManualGender] = useState(false);
   const manualFeeRef = useRef(false);
-  const manualDoctorRef = useRef(false);
+  const manualDoctorRef = useRef(Boolean(restoredDraft));
   const appliedDoctorKeyRef = useRef('');
-  const [date, setDate] = useState('');
-  const [time, setTime] = useState('');
-  const [notes, setNotes] = useState('');
+  const [date, setDate] = useState(restoredDraft?.date ?? '');
+  const [time, setTime] = useState(restoredDraft?.time ?? '');
+  const [notes, setNotes] = useState(restoredDraft?.notes ?? '');
+  const addressSuggestionsId = useId();
+
+  useEffect(() => {
+    if (!draftKey || draftSubmitted.current) return;
+    const draft = { values, date, time, notes };
+    if (JSON.stringify(draft) === JSON.stringify(initialDraft)) {
+      clearAppointmentDraft(draftKey);
+      setDraftSaved(false);
+    } else {
+      setDraftSaved(saveAppointmentDraft(draftKey, draft));
+    }
+  }, [draftKey, values, date, time, notes, initialDraft]);
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const doctorGroupName = useId();
   const paymentGroupName = useId();
+  const vipPaymentGroupName = useId();
+  const [vipMethod, setVipMethod] = useState<typeof paymentMethods[number]>();
+  const [cashAmount, setCashAmount] = useState('');
+  const [upiAmount, setUpiAmount] = useState('');
+  const isVip = values.visitCategory === 'VIP';
+  const isVipFree = values.visitCategory === 'VIP Free';
+  const isOnline = values.visitCategory === 'Online Consultation';
+  const fixedFee = getFixedConsultationFee(values.visitCategory);
+  const paymentMode = isOnline ? 'UPI' : isVip ? vipMethod : isVipFree ? 'Free / Exempt' : values.paymentMode;
+  const isFree = paymentMode === 'Free / Exempt';
+  const isSplit = paymentMode === splitMode;
   const [error, setError] = useState('');
   const createAppointment = useMutation(api.appointments.create);
+  const recentAppointments = useQuery(api.appointments.list, mode === 'appointment' ? {} : 'skip');
   const bookedSlots = useQuery(api.appointments.getBookedSlots, mode === 'appointment' && date && values.doctor ? { date, doctor_name: values.doctor } : 'skip');
   const patientLookupKey = patient ? String(patient.id || patient.reference_number || patient.phone_number || patient.name) : '';
   const lastVisits = useQuery(
@@ -95,10 +146,9 @@ export default function PatientRegistrationForm({ mode, patients, doctors: docto
 
   useEffect(() => {
     if (mode !== 'walkin' || manualFeeRef.current) return;
-    if (values.paymentMode === 'Free / Exempt' || values.paymentMode === 'Pay Later') return;
     const nextAmount = String(suggestedFee);
     setValues(v => (v.paymentAmount === nextAmount ? v : { ...v, paymentAmount: nextAmount }));
-  }, [mode, suggestedFee, values.paymentMode]);
+  }, [mode, suggestedFee]);
 
   useEffect(() => {
     if (!patientLookupKey || !lastVisits || manualDoctorRef.current) return;
@@ -122,22 +172,38 @@ export default function PatientRegistrationForm({ mode, patients, doctors: docto
   const submit = async (e: React.FormEvent) => {
     e.preventDefault(); if (lock.current) return; setError('');
     if (!values.name.trim() || !/^\d{10}$/.test(values.phone) || values.age === '' || Number(values.age) < 0 || !values.doctor) { setError('Enter a name, 10-digit mobile number, valid age and doctor.'); return; }
-    if (mode === 'walkin' && values.paymentMode !== 'Free / Exempt' && values.paymentMode !== 'Pay Later') {
-      const parsedAmount = Number(values.paymentAmount);
-      if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
-        setError('Enter a payment amount greater than ₹0, or choose Free / Exempt or Pay Later.');
+    const paymentAmount = isFree ? '0' : String(fixedFee ?? values.paymentAmount);
+    const splitPayment = isSplit ? { cash: Number(cashAmount), upi: Number(upiAmount) } : undefined;
+    if (mode === 'walkin') {
+      if (!paymentMode) {
+        setError('Choose Cash, UPI, or Cash + UPI for the VIP consultation.');
         return;
+      }
+      if (!isFree && (!Number.isFinite(Number(paymentAmount)) || Number(paymentAmount) <= 0)) {
+        setError('Enter a payment amount greater than ₹0, or choose Free / Exempt.');
+        return;
+      }
+      if (splitPayment) {
+        const cash = Math.round(splitPayment.cash * 100);
+        const upi = Math.round(splitPayment.upi * 100);
+        if (cash <= 0 || upi <= 0 || cash + upi !== Math.round(Number(paymentAmount) * 100)) {
+          setError(`Enter a positive Cash and UPI amount that adds up to ₹${paymentAmount}.`);
+          return;
+        }
       }
     }
     if (mode === 'appointment' && (!date || !time)) { setError('Choose an appointment date and time.'); return; }
     if (mode === 'appointment' && (!bookedSlots || bookedSlots.includes(time))) { setError(bookedSlots ? 'This time is already booked for the selected doctor.' : 'Checking availability. Please try again.'); return; }
     lock.current = true; setBusy(true);
     try {
-      if (mode === 'walkin') await onWalkIn?.(values, patient);
+      if (mode === 'walkin' && paymentMode) await onWalkIn?.({ ...values, paymentMode, paymentAmount, splitPayment }, patient);
       else {
         const matched = patient && patient.name.trim().toLowerCase() === values.name.trim().toLowerCase() && patient.phone_number === values.phone ? patient : null;
         const saved = matched || await getOrCreatePatient({ name: values.name.trim(), phone_number: values.phone, age: Number(values.age), sex: values.sex, address: values.address.trim() || undefined });
-        await createAppointment({ name: saved.name, phone: saved.phone_number, age: String(saved.age), address: saved.address || undefined, doctor_name: values.doctor, date, time, notes: notes.trim() || undefined, status: 'CONFIRMED', is_offline: true });
+        await createAppointment({ name: saved.name, phone: saved.phone_number, age: String(saved.age), address: values.address.trim() || undefined, doctor_name: values.doctor, visitCategory: values.visitCategory, date, time, notes: notes.trim() || undefined, status: 'CONFIRMED', is_offline: true });
+        draftSubmitted.current = true;
+        clearAppointmentDraft(draftKey);
+        setDraftSaved(false);
         onBooked?.();
       }
     } catch (e: any) { setError(e?.message || 'Unable to save. Please try again.'); } finally { lock.current = false; setBusy(false); }
@@ -146,7 +212,18 @@ export default function PatientRegistrationForm({ mode, patients, doctors: docto
     <div className="grid gap-7 max-[1100px]:gap-4 [@media(max-height:800px)]:gap-3">
       <div className="grid gap-5 sm:grid-cols-2"><label className="text-sm font-semibold text-slate-700">Full Name <span className="text-red-600">*</span><PatientSearchInput value={values.name} searchType="name" required patients={patients} onChange={name => { setValues(v => ({ ...v, name })); if (patient && name !== patient.name) setPatient(null); }} onSelectPatient={selectPatient} inputClassName={`${input} !pl-10 !pr-9`} /></label><label className="text-sm font-semibold text-slate-700">Mobile Number <span className="text-red-600">*</span><PatientSearchInput value={values.phone} searchType="phone" required patients={patients} onChange={phone => { setValues(v => ({ ...v, phone: phone.replace(/\D/g, '').slice(0, 10) })); if (patient && phone !== patient.phone_number) setPatient(null); }} onSelectPatient={selectPatient} inputClassName={`${input} !pl-10 !pr-9`} /></label></div>
       <div className="grid gap-5 sm:grid-cols-2"><label className="text-sm font-semibold text-slate-700">Age <span className="text-red-600">*</span><input className={input} type="number" min="0" max="150" required value={values.age} onChange={e => setValues({ ...values, age: e.target.value })}/></label><label className="text-sm font-semibold text-slate-700">Gender <span className="text-red-600">*</span><select className={input} value={values.sex} onChange={e => { setManualGender(true); setValues({ ...values, sex: e.target.value as RegistrationValues['sex'] }); }}><option>Male</option><option>Female</option><option>Other</option></select></label></div>
-      <label className="text-sm font-semibold text-slate-700">Address / City<textarea className={`${input} h-[90px] resize-y py-3 max-[1100px]:h-16 [@media(max-height:800px)]:h-14`} value={values.address} onChange={e => setValues({ ...values, address: e.target.value })}/></label>
+      {mode === 'appointment' ? (
+        <label className="text-sm font-semibold text-slate-700">
+          Address / City
+          <input className={input} type="text" list={addressSuggestionsId} value={values.address} onChange={e => setValues(v => ({ ...v, address: e.target.value }))} />
+          <AppointmentAddressSuggestions id={addressSuggestionsId} value={values.address} records={recentAppointments} />
+        </label>
+      ) : (
+        <label className="text-sm font-semibold text-slate-700">
+          Address / City
+          <textarea className={`${input} h-[90px] resize-y py-3 max-[1100px]:h-16 [@media(max-height:800px)]:h-14`} value={values.address} onChange={e => setValues(v => ({ ...v, address: e.target.value }))} />
+        </label>
+      )}
       <fieldset className="m-0 border-0 p-0">
         <legend className="mb-1.5 text-sm font-semibold text-slate-700">Consulting Doctor <span aria-hidden="true" className="text-red-600">*</span></legend>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -204,21 +281,22 @@ export default function PatientRegistrationForm({ mode, patients, doctors: docto
           })}
         </div>
       </fieldset>
+      <VisitCategorySelect value={values.visitCategory} onChange={(visitCategory) => { setVipMethod(undefined); setValues(v => ({ ...v, visitCategory })); }} className={input} />
       {mode === 'walkin' && (
         <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
               <span className="text-sm font-semibold text-slate-800">Consultation Payment</span>
               <span className="ml-2 text-xs text-slate-500">
-                ({isFollowupWithinValidity ? `Follow-up fee ₹${suggestedFee}` : `Standard fee ₹${suggestedFee}`})
+                ({fixedFee ? `${values.visitCategory} · ₹${fixedFee}${isOnline ? ' (UPI)' : ''}` : isVipFree ? 'VIP Free · ₹0' : isFollowupWithinValidity ? `Follow-up fee ₹${suggestedFee}` : `Standard fee ₹${suggestedFee}`})
               </span>
             </div>
           </div>
           <div className="grid gap-4 sm:grid-cols-[1fr_170px] sm:items-end">
-            <fieldset className="m-0 border-0 p-0">
-              <legend className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">Payment Mode</legend>
+            {!isVip && !isVipFree && !isOnline && <fieldset className="m-0 border-0 p-0">
+              <legend className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">Payment option</legend>
               <div className="flex flex-wrap gap-2">
-                {(['Cash', 'UPI', 'Card', 'Free / Exempt', 'Pay Later'] as const).map((pm) => {
+                {([...paymentMethods, 'Free / Exempt'] as const).map((pm) => {
                   const active = values.paymentMode === pm;
                   return (
                     <label
@@ -237,18 +315,8 @@ export default function PatientRegistrationForm({ mode, patients, doctors: docto
                         value={pm}
                         checked={active}
                         onChange={() => {
-                          if (pm === 'Free / Exempt' || pm === 'Pay Later') {
-                            setValues(v => ({ ...v, paymentMode: pm, paymentAmount: '0' }));
-                          } else {
-                            setValues(v => ({
-                              ...v,
-                              paymentMode: pm,
-                              paymentAmount:
-                                v.paymentMode === 'Free / Exempt' || v.paymentMode === 'Pay Later' || !v.paymentAmount || v.paymentAmount === '0'
-                                  ? String(suggestedFee)
-                                  : v.paymentAmount,
-                            }));
-                          }
+                          setVipMethod(undefined);
+                          setValues(v => ({ ...v, paymentMode: pm }));
                         }}
                         className="sr-only"
                       />
@@ -257,27 +325,71 @@ export default function PatientRegistrationForm({ mode, patients, doctors: docto
                   );
                 })}
               </div>
-            </fieldset>
+            </fieldset>}
             <label className="text-xs font-semibold uppercase tracking-wider text-slate-500">
               Amount (₹)
               <input
                 type="number"
                 min="0"
-                step="1"
-                disabled={values.paymentMode === 'Free / Exempt' || values.paymentMode === 'Pay Later'}
-                value={values.paymentAmount}
+                step="0.01"
+                readOnly={fixedFee !== undefined || isFree}
+                value={isFree ? 0 : (fixedFee ?? values.paymentAmount)}
                 onChange={e => {
                   manualFeeRef.current = true;
                   setValues(v => ({ ...v, paymentAmount: e.target.value }));
                 }}
-                className="mt-1.5 h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-base font-bold text-slate-900 outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-100 disabled:bg-slate-100 disabled:text-slate-400"
+                className="mt-1.5 h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-base font-bold text-slate-900 outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-100 read-only:bg-slate-100"
               />
             </label>
           </div>
+          {isVip && (
+            <fieldset className="mt-3 border-0 p-0">
+              <legend className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">VIP payment method</legend>
+              <div className="flex flex-wrap gap-3">
+                {paymentMethods.map(method => (
+                  <label key={method} className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700">
+                    <input type="radio" name={vipPaymentGroupName} value={method} checked={vipMethod === method} onChange={() => setVipMethod(method)} required className="accent-emerald-700" />
+                    {method}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
+          {isSplit && (
+            <fieldset className="mt-3 border-0 p-0">
+              <legend className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">Split payment</legend>
+              <div className="grid grid-cols-2 gap-3">
+                {([
+                  { method: 'Cash', amount: cashAmount, setAmount: setCashAmount },
+                  { method: 'UPI', amount: upiAmount, setAmount: setUpiAmount },
+                ] as const).map(({ method, amount, setAmount }) => (
+                  <label key={method} className="text-xs font-semibold text-slate-700">
+                    {method} amount (₹)
+                    <input type="number" min="0.01" step="0.01" required value={amount} onChange={(e) => setAmount(e.target.value)} className={input} />
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
         </div>
       )}
       {mode === 'appointment' && <><div className="grid gap-5 sm:grid-cols-2"><label className="text-sm font-semibold text-slate-700">Appointment Date <span className="text-red-600">*</span><input className={input} type="date" required value={date} onChange={e => setDate(e.target.value)}/></label><label className="text-sm font-semibold text-slate-700">Appointment Time <span className="text-red-600">*</span><input className={input} type="time" required value={time} onChange={e => setTime(e.target.value)}/>{time && bookedSlots?.includes(time) && <span className="mt-1 block text-sm text-red-700">This time is already booked.</span>}</label></div><label className="text-sm font-semibold text-slate-700">Reason / Notes <span className="font-normal text-slate-500">(optional)</span><input className={input} value={notes} onChange={e => setNotes(e.target.value)}/></label></>}
     </div>
+    {draftSaved && (
+      <div className="mt-4 flex gap-2 text-xs text-slate-600">
+        <span role="status">Draft saved on this browser</span>
+        <button type="button" disabled={busy} className="font-semibold underline" onClick={() => {
+          setValues(initialDraft.values);
+          setDate(initialDraft.date);
+          setTime(initialDraft.time);
+          setNotes(initialDraft.notes);
+          setPatient(initialPatient ?? null);
+          setError('');
+        }}>
+          Discard draft
+        </button>
+      </div>
+    )}
     {error && <p role="alert" className="mt-4 text-sm text-red-700">{error}</p>}
     <div className="mt-auto flex flex-wrap justify-end gap-3 pt-8 max-[1100px]:pt-4 [@media(max-height:800px)]:pt-4"><button type="button" onClick={onCancel} disabled={busy} className="h-12 cursor-pointer rounded-xl border border-[#cbd5e1] bg-[#ffffff] px-5 text-sm font-semibold text-[#334155] hover:bg-[#f8fafc]">Cancel</button><button type="submit" disabled={busy} className={`h-12 cursor-pointer rounded-xl px-6 text-sm font-semibold text-[#ffffff] disabled:opacity-50 ${isGynaeSelected ? "bg-[#be185d] hover:bg-[#9d174d]" : "bg-[#176e56] hover:bg-[#155944]"}`}>{busy ? 'Saving…' : mode === 'walkin' ? 'Generate Token & Add to Queue' : 'Confirm Appointment'}</button></div>
   </form>;

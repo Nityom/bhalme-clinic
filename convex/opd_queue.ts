@@ -1,3 +1,5 @@
+import { saveOpdBill } from "./patient_management";
+import { getFixedConsultationFee, visitCategoryValidator } from "./visitCategory";
 import { normalizePatientReference } from "./patientReference";
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
@@ -68,6 +70,7 @@ export const upsert = mutation({
     department: v.string(),
     priority: v.string(),
     visitType: v.string(),
+    visitCategory: v.optional(visitCategoryValidator),
     status: v.string(),
     vitals: v.optional(v.any()),
     consultationFee: v.optional(v.number()),
@@ -118,6 +121,7 @@ export const upsert = mutation({
           status: "CONFIRMED",
           is_offline: true,
           walk_in: true,
+          visitCategory: args.visitCategory,
           created_at: now,
           updated_at: now,
         });
@@ -146,6 +150,7 @@ export const upsert = mutation({
       department: args.department,
       priority: args.priority,
       visitType: args.visitType,
+      visitCategory: args.visitCategory ?? existing?.visitCategory,
       status: args.status,
       vitals: args.vitals,
       consultationFee: args.consultationFee,
@@ -392,6 +397,7 @@ export const syncLocalItems = mutation({
           department: item.department || "General",
           priority: item.priority || "Normal",
           visitType: item.visitType || "New Registration",
+          visitCategory: item.visitCategory,
           status: item.status || "Arrived",
           vitals: item.vitals,
           consultationFee: item.consultationFee,
@@ -457,10 +463,28 @@ export const updateVitals = mutation({
   },
 });
 
+export const setStarred = mutation({
+  args: { queueId: v.string(), reference: v.string(), isStarred: v.boolean() },
+  handler: async (ctx, { queueId, reference, isStarred }) => {
+    const visit = await ctx.db.query("opd_queue")
+      .withIndex("by_queue_id", (q) => q.eq("queue_id", queueId)).first();
+    if (!visit || !reference.trim() || normalizePatientReference(visit.uhid) !== normalizePatientReference(reference)) {
+      throw new Error("OPD visit not found for this patient.");
+    }
+    await ctx.db.patch(visit._id, { isStarred });
+  },
+});
+
 // Check-in and token assignment are one transaction, including repeated requests.
 export const checkInAppointment = mutation({
-  args: { appointmentId: v.id('appointments'), item: v.any() },
-  handler: async (ctx, { appointmentId, item }) => {
+  args: {
+    appointmentId: v.id('appointments'),
+    item: v.any(),
+    visitCategory: v.optional(visitCategoryValidator),
+    paymentMethod: v.optional(v.union(v.literal("Cash"), v.literal("UPI"), v.literal("Cash + UPI"))),
+    splitPayment: v.optional(v.object({ cash: v.number(), upi: v.number() })),
+  },
+  handler: async (ctx, { appointmentId, item, visitCategory, paymentMethod, splitPayment }) => {
     const appointment = await ctx.db.get(appointmentId);
     if (!appointment || appointment.status === 'CANCELLED' || appointment.status === 'COMPLETED') throw new Error('This appointment cannot be checked in.');
     const all = await ctx.db.query('opd_queue').collect();
@@ -476,15 +500,54 @@ export const checkInAppointment = mutation({
       await ctx.db.patch(matching._id, { appointmentId: String(appointmentId), updated_at: Date.now() });
       const placeholder = all.find(q => q.queue_id === `appointment_${appointmentId}`);
       if (placeholder) await ctx.db.delete(placeholder._id);
-      await ctx.db.patch(appointmentId, { status: 'CONFIRMED', updated_at: Date.now() });
+      await ctx.db.patch(appointmentId, { status: 'CONFIRMED', visitCategory: matching.visitCategory ?? 'General', updated_at: Date.now() });
       return { queue_id: matching.queue_id, token: matching.token, already: true };
     }
     const token = String(todays.reduce((max, q) => Math.max(max, parseInt(q.token, 10) || 0), 0) + 1).padStart(2, '0');
+    const category = visitCategory ?? appointment.visitCategory ?? "General";
+    if (category === "VIP" && !paymentMethod) throw new Error("Choose a payment method for the ₹500 VIP consultation.");
+    const isOnline = category === "Online Consultation";
+    if (isOnline && ((paymentMethod && paymentMethod !== "UPI") || splitPayment)) {
+      throw new Error("Online consultations must be paid by UPI.");
+    }
+    const mode = isOnline ? "UPI" : category === "VIP" ? paymentMethod : undefined;
+    const fixedFee = getFixedConsultationFee(category);
     const { id, ...rest } = item;
-    await ctx.db.insert('opd_queue', { ...rest, uhid: normalizePatientReference(rest.uhid), queue_id: id, appointmentId: String(appointmentId), token, created_at: Date.now(), updated_at: Date.now() });
+    const isVipFree = category === "VIP Free";
+    await ctx.db.insert('opd_queue', {
+      ...rest,
+      uhid: normalizePatientReference(rest.uhid),
+      queue_id: id,
+      appointmentId: String(appointmentId),
+      token,
+      visitCategory: category,
+      consultationFee: fixedFee ?? 0,
+      paymentMode: isVipFree ? "Free / Exempt" : mode,
+      paymentStatus: isVipFree || fixedFee !== undefined ? "PAID" : "PENDING",
+      created_at: Date.now(),
+      updated_at: Date.now(),
+    });
+    if (fixedFee !== undefined && mode) {
+      await saveOpdBill(ctx, {
+        reference: rest.uhid,
+        patientId: rest.patientId || "",
+        visitId: id,
+        doctor: rest.doctor,
+        items: [{
+          description: `${isOnline ? "Online Consultation" : "VIP Consultation"} (${rest.doctor})`,
+          quantity: 1,
+          unit_price: fixedFee,
+          discount: 0,
+          item_type: "consultation",
+        }],
+        amount: fixedFee,
+        mode,
+        splitPayment,
+      });
+    }
     const placeholder = all.find(q => q.queue_id === `appointment_${appointmentId}`);
     if (placeholder) await ctx.db.delete(placeholder._id);
-    await ctx.db.patch(appointmentId, { status: 'CONFIRMED', updated_at: Date.now() });
+    await ctx.db.patch(appointmentId, { status: 'CONFIRMED', visitCategory: category, updated_at: Date.now() });
     return { queue_id: id, token, already: false };
   },
 });

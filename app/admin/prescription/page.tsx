@@ -158,6 +158,8 @@ export default function PrescriptionPage() {
               {/* 1. Patient Info Banner with Visit Controls & Doctor Selection */}
               <PrescriptionPatientBanner
                 formData={form.formData}
+                opdVisitId={form.opdVisitId}
+                patientReference={form.formData.reference_number || form.patientReferenceNumber}
                 handleChange={form.handleChange}
                 handlePhoneNumberChange={form.handlePhoneNumberChange}
                 selectedDoctorName={form.selectedDoctorName}

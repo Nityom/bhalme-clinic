@@ -5,23 +5,116 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const root = path.resolve(__dirname, '..');
 const output = fs.mkdtempSync(path.join(os.tmpdir(), 'svaasth-integrity-'));
-const compiled = spawnSync(path.join(root, 'node_modules/.bin/tsc'), ['convex/payment_transactions.ts', 'convex/prescriptions.ts', 'convex/patient_management.ts', '--outDir', output, '--module', 'commonjs', '--target', 'es2022', '--moduleResolution', 'node', '--skipLibCheck', '--allowJs', '--esModuleInterop'], { cwd: root, encoding: 'utf8' });
+const compiled = spawnSync(path.join(root, 'node_modules/.bin/tsc'), ['convex/payment_transactions.ts', 'convex/opd_queue.ts', 'convex/prescriptions.ts', 'convex/patient_management.ts', '--outDir', output, '--module', 'commonjs', '--target', 'es2022', '--moduleResolution', 'node', '--skipLibCheck', '--allowJs', '--esModuleInterop'], { cwd: root, encoding: 'utf8' });
 if (compiled.status !== 0) throw new Error(compiled.stdout + compiled.stderr);
 fs.mkdirSync(path.join(output, '_generated'), { recursive: true });
 fs.writeFileSync(path.join(output, '_generated/server.js'), `const c = require('convex/server'); exports.query = c.queryGeneric; exports.mutation = c.mutationGeneric; exports.internalQuery = c.internalQueryGeneric; exports.internalMutation = c.internalMutationGeneric;`);
 fs.symlinkSync(path.join(root, 'node_modules'), path.join(output, 'node_modules'), 'dir');
 const { recordBillTransactions } = require(path.join(output, 'payment_transactions.js'));
-const { editBill } = require(path.join(output, 'patient_management.js'));
+const { editBill, queuePayments, saveBill } = require(path.join(output, 'patient_management.js'));
 const { create, update } = require(path.join(output, 'prescriptions.js'));
+const { checkInAppointment, setStarred } = require(path.join(output, 'opd_queue.js'));
 process.on('exit', () => fs.rmSync(output, { recursive: true, force: true }));
 function setup() {
  let state={patients:[{_id:'p1',reference_number:'U1'}],opd_queue:[{_id:'q1',queue_id:'visit1',uhid:'U1',status:'Waiting'}], bills:[],prescriptions:[],payment_transactions:[],payment_transaction_audit:[],crown_cutting_register:[],appointments:[]}; let seq=0;
  const db={normalizeId:(table,id)=>id, get:async id=>Object.values(state).flat().find(x=>x._id===id)||null,
- query:table=>{let cond=[]; const chain={withIndex:(_name,fn)=>{const q={eq:(field,val)=>{cond.push([field,val]); return q;}};fn(q);return chain;},collect:async()=>[...(state[table]||[])].filter(x=>cond.every(([k,v])=>x[k]===v)),first:async()=>((state[table]||[]).find(x=>cond.every(([k,v])=>x[k]===v))||null)};return chain;},
+ query:table=>{let cond=[]; const chain={order:()=>chain,withIndex:(_name,fn)=>{const q={eq:(field,val)=>{cond.push([field,val]); return q;}};fn(q);return chain;},collect:async()=>[...(state[table]||[])].filter(x=>cond.every(([k,v])=>x[k]===v)),first:async()=>((state[table]||[]).find(x=>cond.every(([k,v])=>x[k]===v))||null)};return chain;},
  insert:async(table,data)=>{const id=`${table}_${++seq}`;(state[table] ||= []).push({_id:id,_creationTime:seq,...data});return id;}, patch:async(id,data)=>{const row=Object.values(state).flat().find(x=>x._id===id);if(!row)throw Error('missing');Object.assign(row,data);},delete:async()=>{throw Error('should not delete');}};
  async function run(fn,args){const snapshot=structuredClone(state);try{return await fn._handler({db},args)}catch(e){state=snapshot;throw e;}} return {db,run,get:()=>state};
 }
 (async()=>{
+ const splitCase = setup();
+ const splitBill = {
+   reference: 'U1', patientId: 'p1', visitId: 'visit1', doctor: 'Sample Doctor',
+   items: [{ description: 'Consultation', quantity: 1, unit_price: 300, discount: 0, item_type: 'consultation' }],
+   amount: 300, mode: 'Cash + UPI', splitPayment: { cash: 150, upi: 150 },
+ };
+ await assert.rejects(splitCase.run(saveBill, { ...splitBill, splitPayment: { cash: 150, upi: 149 } }), /add up/);
+ assert.equal(splitCase.get().bills.length, 0);
+ assert.equal(splitCase.get().payment_transactions.length, 0);
+ const splitResult = await splitCase.run(saveBill, splitBill);
+ const splitPayments = splitCase.get().payment_transactions;
+ assert.deepEqual(splitPayments.map(payment => [payment.payment_method, payment.amount]), [['Cash', 150], ['UPI', 150]]);
+ assert(splitPayments.every(payment => payment.bill_id === splitResult.id));
+ assert.equal(new Set(splitPayments.map(payment => payment.receipt_number)).size, 2);
+ assert.equal(splitCase.get().bills[0].paid_amount, 300);
+ assert.equal(splitCase.get().opd_queue[0].paymentStatus, 'PAID');
+ await assert.rejects(splitCase.run(saveBill, splitBill), /already billed/);
+ assert.equal(splitCase.get().payment_transactions.length, 2);
+ const visitLookup = { visits: [{ id: 'visit1', reference: 'U1' }] };
+ assert.deepEqual(await splitCase.run(queuePayments, visitLookup), [{ id: 'visit1', paid: 300, due: 0 }]);
+ const [summary] = await splitCase.run(queuePayments, { ...visitLookup, includePaymentDetails: true });
+ assert.deepEqual(summary.paymentDetails, {
+   received: 300, isExempt: false, methods: [{ mode: 'Cash', amount: 150 }, { mode: 'UPI', amount: 150 }],
+ });
+ const [wrongPatient] = await splitCase.run(queuePayments, {
+   visits: [{ id: 'visit1', reference: 'U2' }], includePaymentDetails: true,
+ });
+ assert.equal(wrongPatient.paymentDetails, undefined);
+ const exemptCase = setup();
+ exemptCase.get().opd_queue[0].paymentMode = 'Free / Exempt';
+ const [exempt] = await exemptCase.run(queuePayments, { ...visitLookup, includePaymentDetails: true });
+ assert.deepEqual(exempt.paymentDetails, { received: 0, isExempt: true, methods: [] });
+ assert.equal(summary.isStarred, false);
+ await assert.rejects(splitCase.run(setStarred, { queueId: 'visit1', reference: 'U2', isStarred: true }), /not found/);
+ await splitCase.run(setStarred, { queueId: 'visit1', reference: 'U1', isStarred: true });
+ const [starred] = await splitCase.run(queuePayments, { ...visitLookup, includePaymentDetails: true });
+ assert.equal(starred.isStarred, true);
+ assert.deepEqual(starred.paymentDetails, summary.paymentDetails);
+ assert.equal(splitCase.get().opd_queue[0].status, 'Waiting');
+ await splitCase.run(setStarred, { queueId: 'visit1', reference: 'U1', isStarred: false });
+ assert.equal(splitCase.get().opd_queue[0].isStarred, false);
+ const vipCase = setup();
+ vipCase.get().appointments.push({ _id: 'a1', status: 'CONFIRMED', visitCategory: 'VIP' });
+ const appointmentItem = {
+   id: 'new-visit', uhid: 'U1', doctor: 'Sample Doctor', patientId: 'p1', registeredAt: new Date().toISOString(),
+ };
+ const vipCheckIn = { appointmentId: 'a1', item: appointmentItem };
+ await assert.rejects(vipCase.run(checkInAppointment, vipCheckIn), /Choose a payment method/);
+ await assert.rejects(vipCase.run(checkInAppointment, { ...vipCheckIn, paymentMethod: 'Cash + UPI', splitPayment: { cash: 100, upi: 300 } }), /add up/);
+ assert.equal(vipCase.get().opd_queue.length, 1);
+ assert.equal(vipCase.get().bills.length, 0);
+ await vipCase.run(checkInAppointment, { ...vipCheckIn, paymentMethod: 'Cash + UPI', splitPayment: { cash: 200, upi: 300 } });
+ assert.equal(vipCase.get().bills[0].paid_amount, 500);
+ assert.equal(vipCase.get().opd_queue[1].visitCategory, 'VIP');
+ assert.deepEqual(vipCase.get().payment_transactions.map(row => [row.payment_method, row.amount]), [['Cash', 200], ['UPI', 300]]);
+ assert.equal((await vipCase.run(checkInAppointment, vipCheckIn)).already, true);
+ assert.equal(vipCase.get().bills.length, 1);
+ const onlineCase = setup();
+ onlineCase.get().appointments.push({ _id: 'a1', status: 'CONFIRMED', visitCategory: 'Online Consultation' });
+ await assert.rejects(onlineCase.run(checkInAppointment, { ...vipCheckIn, paymentMethod: 'Cash' }), /must be paid by UPI/);
+ assert.equal(onlineCase.get().opd_queue.length, 1);
+ await onlineCase.run(checkInAppointment, vipCheckIn);
+ assert.equal(onlineCase.get().bills[0].paid_amount, 500);
+ assert.equal(onlineCase.get().opd_queue[1].visitCategory, 'Online Consultation');
+ assert.deepEqual(onlineCase.get().payment_transactions.map(row => [row.payment_method, row.amount]), [['UPI', 500]]);
+ assert.equal((await onlineCase.run(checkInAppointment, vipCheckIn)).already, true);
+ assert.equal(onlineCase.get().payment_transactions.length, 1);
+ const onlineWalkIn = setup();
+ onlineWalkIn.get().opd_queue[0].visitCategory = 'Online Consultation';
+ const onlineBill = {
+   ...splitBill, amount: 500, mode: 'UPI', splitPayment: undefined,
+   items: [{ ...splitBill.items[0], unit_price: 500 }],
+ };
+ await assert.rejects(onlineWalkIn.run(saveBill, { ...onlineBill, mode: 'Cash' }), /in full by UPI/);
+ await assert.rejects(onlineWalkIn.run(saveBill, { ...onlineBill, amount: 400 }), /in full by UPI/);
+ await onlineWalkIn.run(saveBill, onlineBill);
+ assert.equal(onlineWalkIn.get().opd_queue[0].paymentMode, 'UPI');
+ console.log('Passed: online consultation is ₹500, UPI-only, and billed once.');
+ for (const category of ['VIP Free', 'Hazardous', 'General']) {
+   const checkInCase = setup();
+   checkInCase.get().appointments.push({ _id: 'a1', status: 'CONFIRMED' });
+   await checkInCase.run(checkInAppointment, { ...vipCheckIn, visitCategory: category });
+   assert.equal(checkInCase.get().opd_queue[1].visitCategory, category);
+   assert.equal(checkInCase.get().appointments[0].visitCategory, category);
+   assert.equal(checkInCase.get().bills.length, 0);
+   assert.equal(checkInCase.get().opd_queue[1].paymentMode, category === 'VIP Free' ? 'Free / Exempt' : undefined);
+   const [details] = await checkInCase.run(queuePayments, { visits: [{ id: 'new-visit', reference: 'U1' }], includePaymentDetails: true });
+   assert.equal(details.visitCategory, category);
+ }
+ console.log('Passed: appointment categories, VIP ₹500 split payment, exempt visits, and duplicate check-in protection.');
+ console.log('Passed: visit stars are scoped to the patient and preserve status and payments.');
+ console.log('Passed: Cash + UPI split totals, distinct receipts, queue status and duplicate protection.');
  const a=setup();const rx={patient_name:'Test',phone_number:'1234567890',age:'30',sex:'Male',reference_number:'U1',prescription_date:'2026-12-04',opd_visit_id:'visit1',treatment_done:[{description:'Procedure',quantity:1,unit_price:200}],billing:{patient_id:'p1',consultation_fee:300,discount:0}};
  const id=await a.run(create,rx);assert.equal(a.get().bills[0].total_amount,500);assert.equal(a.get().prescriptions[0].treatment_done[0].description,'Procedure');
  await assert.rejects(a.run(update,{id,treatment_done:[{description:'Changed',quantity:1,unit_price:50}],billing:{patient_id:'p1',consultation_fee:300,discount:999}}));assert.equal(a.get().bills[0].total_amount,500);assert.equal(a.get().prescriptions[0].treatment_done[0].description,'Procedure');

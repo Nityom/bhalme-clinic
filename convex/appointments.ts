@@ -1,4 +1,5 @@
 import { v } from "convex/values";
+import { visitCategoryValidator } from "./visitCategory";
 import { mutation, query, MutationCtx } from "./_generated/server";
 
 async function adjustDailyAppointmentCount(
@@ -51,6 +52,7 @@ export const migrateFields = mutation({
         dental_problem: (raw.dental_problem ?? raw.dentalProblem ?? undefined) as string | undefined,
         status: (raw.status ?? undefined) as "PENDING" | "CONFIRMED" | "CANCELLED" | "COMPLETED" | undefined,
         notes: (raw.notes ?? undefined) as string | undefined,
+        visitCategory: doc.visitCategory,
         reminder_note: (raw.reminder_note ?? undefined) as string | undefined,
         reminder_minutes_before: (raw.reminder_minutes_before ?? undefined) as number | undefined,
         is_offline: (raw.is_offline ?? undefined) as boolean | undefined,
@@ -94,6 +96,7 @@ export const create = mutation({
     dental_problem: v.optional(v.string()),
     status: v.optional(v.union(v.literal("PENDING"), v.literal("CONFIRMED"), v.literal("CANCELLED"), v.literal("COMPLETED"))),
     notes: v.optional(v.string()),
+    visitCategory: v.optional(visitCategoryValidator),
     is_offline: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
@@ -235,6 +238,7 @@ export const update = mutation({
     dental_problem: v.optional(v.string()),
     status: v.optional(v.union(v.literal("PENDING"), v.literal("CONFIRMED"), v.literal("CANCELLED"), v.literal("COMPLETED"))),
     notes: v.optional(v.string()),
+    visitCategory: v.optional(visitCategoryValidator),
     reminder_note: v.optional(v.string()),
     reminder_minutes_before: v.optional(v.number()),
     is_offline: v.optional(v.boolean()),

@@ -1,3 +1,4 @@
+import type { VisitCategory } from "@/convex/visitCategory";
 import { ConvexHttpClient } from "convex/browser";
 // @ts-ignore
 import { api } from "@/convex/_generated/api";
@@ -49,6 +50,7 @@ export interface OPDQueueItem {
   doctor: string;
   department: string;
   priority: "Normal" | "Urgent" | "Emergency";
+  visitCategory?: VisitCategory;
   visitType: "New Registration" | "Routine Follow-up" | "Post-Op Review" | "Emergency" | "Appointment";
   status: OPDQueueStatus;
   vitals: {

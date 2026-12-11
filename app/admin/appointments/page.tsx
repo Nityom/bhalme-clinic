@@ -12,6 +12,10 @@ import { OPDQueueItem } from '@/services/opdQueue';
 import { hospitalConfig } from '@/config/hospital';
 import { formatDate, sanitizePhone10, normalizeExistingPhone10, isValidPhone10 } from '@/lib/utils';
 import { getDoctorBadgeStyle, isShillpaDoctor } from '@/lib/doctorColors';
+import { VisitCategoryBadge, VisitCategorySelect } from "@/components/VisitCategory";
+import { type VisitCategory, getFixedConsultationFee } from "@/convex/visitCategory";
+import { AppointmentAddressSuggestions } from "@/components/AppointmentAddressSuggestions";
+import { appointmentDraftKey, clearAppointmentDraft, readAppointmentDraft, saveAppointmentDraft } from "@/lib/appointmentDraft";
 import { useDoctors } from '@/hooks/useDoctors';
 
 // Helpers
@@ -84,9 +88,24 @@ export default function AppointmentsPage() {
     duration_minutes: 30,
     dental_problem: '',
     notes: '',
+    visitCategory: 'General' as VisitCategory,
     consultation_fee: '300',
     payment_mode: 'Cash' as 'Cash' | 'Online' | 'Pending',
   });
+
+  const [draftContext, setDraftContext] = useState<{ key: string; initial: typeof formData } | null>(null);
+  const [draftSaved, setDraftSaved] = useState(false);
+  const addressSuggestionsId = React.useId();
+
+  React.useEffect(() => {
+    if (!isModalOpen || !draftContext) return;
+    if (JSON.stringify(formData) === JSON.stringify(draftContext.initial)) {
+      clearAppointmentDraft(draftContext.key);
+      setDraftSaved(false);
+    } else {
+      setDraftSaved(saveAppointmentDraft(draftContext.key, formData));
+    }
+  }, [draftContext, formData, isModalOpen]);
 
   // Query all appointments for the whole month to show dots/indicators?
   // For simplicity, let's just query appointments for the selected date.
@@ -363,6 +382,7 @@ export default function AppointmentsPage() {
   }, [formData.time, formData.doctor_name, selectedDate, allAppointments, editingId]);
 
   const handleOpenModal = (appt?: any) => {
+    let initial: typeof formData;
     if (appt) {
       setEditingId(appt._id);
       const isGyn = isShillpaDoctor(appt.doctor_name);
@@ -376,7 +396,7 @@ export default function AppointmentsPage() {
           : linkedQueue?.paymentMode === 'Online' || linkedQueue?.paymentMode === 'UPI' || linkedQueue?.paymentMode === 'Card'
           ? 'Online'
           : 'Cash';
-      setFormData({
+      initial = {
         name: appt.name,
         phone: normalizeExistingPhone10(appt.phone),
         age: appt.age !== undefined && appt.age !== null ? String(appt.age) : '',
@@ -387,16 +407,17 @@ export default function AppointmentsPage() {
         duration_minutes: appt.duration_minutes || 30,
         dental_problem: appt.dental_problem || '',
         notes: appt.notes || '',
+        visitCategory: linkedQueue?.visitCategory ?? appt.visitCategory ?? 'General',
         consultation_fee: existingFee,
         payment_mode: existingPayMode,
-      });
+      };
     } else {
       setEditingId(null);
       const fallbackDoctor = activeDoctors[0]?.name || 'Dr. Nitin Bhalme';
       const defaultDoctor = selectedDoctorFilter !== 'ALL' ? selectedDoctorFilter : fallbackDoctor;
       const defaultTime = getNextAvailableTime(selectedDate, defaultDoctor);
       const isGyn = isShillpaDoctor(defaultDoctor);
-      setFormData({
+      initial = {
         name: '',
         phone: '',
         age: '',
@@ -407,10 +428,18 @@ export default function AppointmentsPage() {
         duration_minutes: 30,
         dental_problem: '',
         notes: '',
+        visitCategory: 'General',
         consultation_fee: '300',
         payment_mode: 'Cash',
-      });
+      };
     }
+    const key = appointmentDraftKey(appt
+      ? `edit:${appt._id}:${appt.updated_at ?? appt._creationTime}`
+      : `calendar:${selectedDate}`);
+    const draft = readAppointmentDraft<typeof formData>(key);
+    setDraftContext(key ? { key, initial } : null);
+    setDraftSaved(Boolean(draft));
+    setFormData({ ...initial, ...draft });
     setPatientSearchQuery('');
     setShowPatientDropdown(false);
     setIsModalOpen(true);
@@ -423,7 +452,7 @@ export default function AppointmentsPage() {
       name: p.name,
       phone: normalizeExistingPhone10(p.phone),
       age: p.age || prev.age,
-      address: p.address || prev.address,
+      address: p.address || '',
       sex: isDocGyn ? 'Female' : ((p.sex as any) || prev.sex || 'Male'),
     }));
     setShowPatientDropdown(false);
@@ -469,16 +498,20 @@ export default function AppointmentsPage() {
         duration_minutes: formData.duration_minutes,
         dental_problem: formData.dental_problem || undefined,
         notes: formData.notes || undefined,
+        visitCategory: formData.visitCategory,
       };
 
-      const feeAmount = Math.max(0, Number(formData.consultation_fee) || 0);
+      const isVipFree = formData.visitCategory === 'VIP Free';
+      const feeAmount = isVipFree ? 0 : Math.max(0, Number(formData.consultation_fee) || 0);
       const isCounterPaid = formData.payment_mode !== 'Pending' && feeAmount > 0;
       const resolvedPaymentMode: OPDQueueItem['paymentMode'] =
-        formData.payment_mode === 'Pending' ? 'Free / Exempt' : formData.payment_mode;
-      const resolvedPaymentStatus: OPDQueueItem['paymentStatus'] = isCounterPaid ? 'PAID' : 'PENDING';
+        isVipFree || formData.payment_mode === 'Pending' ? 'Free / Exempt' : formData.payment_mode;
+      const resolvedPaymentStatus: OPDQueueItem['paymentStatus'] = isCounterPaid || isVipFree ? 'PAID' : 'PENDING';
 
       if (editingId) {
         await updateAppointment({ id: editingId, ...appointmentPayload });
+        clearAppointmentDraft(draftContext?.key ?? null);
+        setDraftContext(null);
         try {
           let currentQueue: OPDQueueItem[] = [];
           const raw = localStorage.getItem('bhalme_opd_queue_v1');
@@ -503,9 +536,11 @@ export default function AppointmentsPage() {
               address: formData.address.trim() || existingQueueItem.address,
               doctor: formData.doctor_name || existingQueueItem.doctor,
               time: finalTime,
-              consultationFee: feeAmount,
-              paymentMode: resolvedPaymentMode,
-              paymentStatus: resolvedPaymentStatus,
+              ...(getFixedConsultationFee(formData.visitCategory) !== undefined || formData.visitCategory === "VIP Free" ? {} : {
+                consultationFee: feeAmount,
+                paymentMode: resolvedPaymentMode,
+                paymentStatus: resolvedPaymentStatus,
+              }),
             };
             const updatedQueue = currentQueue.some((q) => q.id === existingQueueItem.id)
               ? currentQueue.map((q) => (q.id === existingQueueItem.id ? updatedItem : q))
@@ -516,7 +551,13 @@ export default function AppointmentsPage() {
         } catch {}
       } else {
         const newApptId = await createAppointment(appointmentPayload);
+        clearAppointmentDraft(draftContext?.key ?? null);
+        setDraftContext(null);
         setLastBookedTime(finalTime);
+        if (getFixedConsultationFee(formData.visitCategory) !== undefined) {
+          setIsModalOpen(false);
+          return;
+        }
 
         // DIRECTLY ADD IN WAITING (NO NEED TO CHECK IN IN OPD)
         try {
@@ -598,6 +639,7 @@ export default function AppointmentsPage() {
             department: dept,
             priority: 'Normal',
             visitType: isExistingPatient ? 'Routine Follow-up' : 'Appointment',
+            visitCategory: formData.visitCategory,
             status: 'Arrived',
             vitals: {},
             consultationFee: feeAmount,
@@ -968,6 +1010,7 @@ export default function AppointmentsPage() {
                           </p>
                         )}
                         <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                          <VisitCategoryBadge category={appt.visitCategory} />
                           {appt.doctor_name && (
                             <span className={`inline-block text-[11px] font-semibold px-2 py-0.5 rounded-full ${
                               isGynae
@@ -1032,6 +1075,14 @@ export default function AppointmentsPage() {
                 <p className="text-xs text-gray-500 mt-0.5">
                   Scheduled for <strong className="text-emerald-700 font-semibold">{selectedDate}</strong> • Direct queue booking
                 </p>
+                {draftSaved && draftContext && (
+                  <div className="mt-1 flex gap-2 text-xs text-slate-600">
+                    <span role="status">Draft saved on this browser</span>
+                    <button type="button" className="font-semibold underline" onClick={() => setFormData(draftContext.initial)}>
+                      Discard draft
+                    </button>
+                  </div>
+                )}
               </div>
               <button
                 type="button"
@@ -1218,11 +1269,13 @@ export default function AppointmentsPage() {
 
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5">
                 <div className="sm:col-span-7">
-                  <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1.5">
+                  <label htmlFor={`${addressSuggestionsId}-input`} className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1.5">
                     Address / City
                   </label>
                   <input
                     ref={addressInputRef}
+                    id={`${addressSuggestionsId}-input`}
+                    list={addressSuggestionsId}
                     type="text"
                     placeholder="e.g. Wardha, Maharashtra"
                     value={formData.address}
@@ -1230,6 +1283,7 @@ export default function AppointmentsPage() {
                     onKeyDown={e => handleEnterNext(e, timeInputRef)}
                     className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:bg-white text-sm transition"
                   />
+                  <AppointmentAddressSuggestions id={addressSuggestionsId} value={formData.address} records={allAppointments} />
                 </div>
 
                 <div className="sm:col-span-5">
@@ -1320,8 +1374,19 @@ export default function AppointmentsPage() {
                 </div>
               </div>
 
-              {/* Counter Fee & Payment Mode */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-50/80 border border-slate-200/80 rounded-xl p-3.5">
+              {editingId && liveOpdQueue?.some((visit) => visit.appointmentId === String(editingId)) ? (
+                <div className="flex items-center gap-2 text-sm font-semibold text-slate-700">
+                  Visit category <VisitCategoryBadge category={formData.visitCategory} />
+                </div>
+              ) : (
+                <VisitCategorySelect value={formData.visitCategory} onChange={(visitCategory) => setFormData(prev => ({ ...prev, visitCategory }))} className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2" />
+              )}
+              {getFixedConsultationFee(formData.visitCategory) !== undefined && (
+                <p className="text-sm text-slate-600">
+                  Collect ₹{getFixedConsultationFee(formData.visitCategory)}{formData.visitCategory === 'Online Consultation' ? ' by UPI' : ''} at OPD check-in.
+                </p>
+              )}
+              {getFixedConsultationFee(formData.visitCategory) === undefined && formData.visitCategory !== 'VIP Free' && <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-50/80 border border-slate-200/80 rounded-xl p-3.5">
                 <div>
                   <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1.5">
                     Counter Fee (₹)
@@ -1381,7 +1446,7 @@ export default function AppointmentsPage() {
                     </button>
                   </div>
                 </div>
-              </div>
+              </div>}
 
               <div>
                 <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1.5">

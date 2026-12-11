@@ -60,6 +60,37 @@ function buildTokenSlipHtml(data: TokenSlipData, origin: string): string {
   const tokenText = data.token.startsWith("#") ? data.token : `#${data.token}`;
   const printedUhid = normalizePatientReference(data.uhid || "");
 
+  const clinicMeta = [clinicAddress, clinicPhone && `Ph: ${clinicPhone}`].filter(Boolean).join(" · ");
+  const amount = data.consultationFee ?? 0;
+  const hasFee = amount > 0;
+  const fee = hasFee
+    ? `₹${amount.toLocaleString("en-IN")}${data.paymentMode ? ` (${data.paymentMode})` : ""}`
+    : data.paymentMode === "Free / Exempt" ? "Free / Exempt" : "";
+  const renderCopy = (label: string, instruction = "") => `
+    <section class="copy" aria-label="${label}">
+      <div class="header">
+        <img src="${escapeHtml(logoSrc)}" alt="" class="logo" />
+        <h1 class="clinic-name">${escapeHtml(clinicName)}</h1>
+        <div class="token">
+          <div class="token-heading"><span class="label">OPD</span> <strong class="token-value">${escapeHtml(tokenText)}</strong></div>
+          <div class="label">${label}</div>
+        </div>
+        ${clinicMeta ? `<p class="clinic-meta">${escapeHtml(clinicMeta)}</p>` : ""}
+      </div>
+      <div class="patient-name">${escapeHtml(data.name)}</div>
+
+      <div class="details">
+        ${data.doctor ? `<div class="detail"><span>Doctor</span> <strong>${escapeHtml(data.doctor)}</strong></div>` : ""}
+        ${printedUhid || ageSexDisplay ? `<div class="identity">
+          ${printedUhid ? `<div class="detail"><span>UHID</span> <strong class="uhid">${escapeHtml(printedUhid)}</strong></div>` : ""}
+          ${ageSexDisplay ? `<div class="detail"><span>Age / Gender</span> <strong>${escapeHtml(ageSexDisplay)}</strong></div>` : ""}
+        </div>` : ""}
+        ${fee ? `<div class="detail"><span>${hasFee ? "Fee Paid" : "Fee"}</span> <strong>${escapeHtml(fee)}</strong></div>` : ""}
+        <div class="detail"><span>Date &amp; Time</span> <strong>${escapeHtml(displayDate)} ${escapeHtml(displayTime)}</strong></div>
+      </div>
+      ${instruction ? `<p class="instruction">${instruction}</p>` : ""}
+    </section>`;
+
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -79,8 +110,8 @@ function buildTokenSlipHtml(data: TokenSlipData, origin: string): string {
       width: 100%;
       background: #ffffff;
       color: #000;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      line-height: 1.12;
+      font-family: Arial, Helvetica, sans-serif;
+      line-height: 1.06;
       overflow-wrap: anywhere;
     }
     .slip {
@@ -90,130 +121,117 @@ function buildTokenSlipHtml(data: TokenSlipData, origin: string): string {
       /* Keep the header below the printer's leading non-printable area. */
       padding: 4mm 1mm 0;
     }
+    .copy {
+      border: 1px solid #000;
+      padding: 0.8mm 1.2mm;
+      break-inside: avoid;
+    }
     .header {
       display: grid;
-      grid-template-columns: 9mm minmax(0, 1fr);
+      grid-template-columns: 5.5mm minmax(0, 1fr) auto;
       align-items: center;
-      gap: 1.5mm;
-      margin-bottom: 1mm;
+      gap: 0 0.9mm;
+      padding-bottom: 0.55mm;
     }
     .logo {
+      grid-row: span 2;
       display: block;
-      width: 9mm;
-      height: 9mm;
+      width: 5.5mm;
+      height: 5.5mm;
       object-fit: contain;
     }
     .clinic-name {
       margin: 0;
-      font-size: 11pt;
+      font-size: 8.5pt;
       font-weight: 800;
       text-transform: uppercase;
     }
     .clinic-meta {
-      margin: 0.4mm 0 0;
-      font-size: 8pt;
+      grid-column: 2 / -1;
+      margin: 0;
+      font-size: 6.75pt;
     }
-    .token-box {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 2mm;
-      border: 1px solid #000;
-      border-radius: 1.5mm;
-      padding: 0.65mm 1mm;
-      margin-bottom: 1mm;
-      break-inside: avoid;
-    }
-    .token-label {
-      max-width: 22mm;
-      font-size: 8pt;
-      font-weight: 700;
-      text-transform: uppercase;
-    }
-    .token-value {
-      font-size: 24pt;
-      font-weight: 800;
-      line-height: 1;
-      font-variant-numeric: tabular-nums;
-    }
-    .patient-box {
-      text-align: center;
-      margin-bottom: 1mm;
-      break-inside: avoid;
-    }
-    .field-label {
-      font-size: 8pt;
+    .label {
+      font-size: 6.5pt;
       font-weight: 700;
       text-transform: uppercase;
     }
     .patient-name {
-      font-size: 10pt;
+      border-block: 1px solid #000;
+      padding: 0.35mm 0;
+      font-size: 8.5pt;
       font-weight: 800;
     }
+    .token {
+      text-align: right;
+      white-space: nowrap;
+    }
+    .token-heading {
+      display: flex;
+      justify-content: flex-end;
+      align-items: baseline;
+      gap: 0.65mm;
+    }
+    .token-value {
+      font-size: 14pt;
+      font-weight: 800;
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+    }
     .details {
-      width: 100%;
-      table-layout: fixed;
-      border-collapse: collapse;
-      font-size: 8pt;
-      margin-bottom: 1mm;
+      display: grid;
+      gap: 0.15mm;
+      padding-top: 0.4mm;
+      font-size: 7pt;
     }
-    .details tr {
-      break-inside: avoid;
+    .detail {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 0.75mm;
     }
-    .details td {
-      padding: 0.25mm 0;
-      vertical-align: top;
+    .detail > span {
+      flex-shrink: 0;
     }
-    .details td.k {
-      padding-right: 1mm;
-      width: 38%;
-    }
-    .details td.v {
-      font-weight: 700;
+    .detail > strong {
       text-align: right;
     }
-    .details .uhid {
+    .identity {
+      display: flex;
+      gap: 0.25mm 1.5mm;
+      flex-wrap: wrap;
+    }
+    .identity .detail {
+      flex: 1 1 auto;
+    }
+    .identity .uhid {
       word-break: break-all;
     }
-    .footer {
-      border-top: 1px dashed #000;
-      padding-top: 0.75mm;
+    .instruction {
+      margin: 0.45mm 0 0;
+      font-size: 6.5pt;
       text-align: center;
-      font-size: 7.5pt;
+    }
+    .cut-line {
+      margin: 1.25mm 0;
+      border: 0;
+      border-top: 1px dashed #000;
+      break-before: avoid;
+      break-after: avoid;
+    }
+    @media print and (max-height: 80mm) {
+      .copy, .cut-line {
+        zoom: 0.84;
+      }
     }
   </style>
 </head>
 <body>
-  <div class="slip">
-    <div class="header">
-      <img src="${escapeHtml(logoSrc)}" alt="${escapeHtml(clinicName)} logo" class="logo" />
-      <div>
-        <h1 class="clinic-name">${escapeHtml(clinicName)}</h1>
-        ${clinicAddress ? `<p class="clinic-meta">${escapeHtml(clinicAddress)}</p>` : ""}
-        ${clinicPhone ? `<p class="clinic-meta">Ph: ${escapeHtml(clinicPhone)}</p>` : ""}
-      </div>
-    </div>
-
-    <div class="token-box">
-      <div class="token-label">OPD Token Number</div>
-      <div class="token-value">${escapeHtml(tokenText)}</div>
-    </div>
-
-    <div class="patient-box">
-      <div class="field-label">Patient Name</div>
-      <div class="patient-name">${escapeHtml(data.name)}</div>
-    </div>
-
-    <table class="details">
-      ${data.doctor ? `<tr><td class="k">Doctor</td><td class="v">${escapeHtml(data.doctor)}</td></tr>` : ""}
-      ${printedUhid ? `<tr><td class="k">UHID</td><td class="v uhid">${escapeHtml(printedUhid)}</td></tr>` : ""}
-      ${ageSexDisplay ? `<tr><td class="k">Age / Gender</td><td class="v">${escapeHtml(ageSexDisplay)}</td></tr>` : ""}
-      ${typeof data.consultationFee === "number" && data.consultationFee > 0 ? `<tr><td class="k">Fee Paid</td><td class="v">₹${escapeHtml(data.consultationFee.toLocaleString("en-IN"))}${data.paymentMode ? ` (${escapeHtml(data.paymentMode)})` : ""}</td></tr>` : data.paymentMode === "Free / Exempt" ? `<tr><td class="k">Fee</td><td class="v">Free / Exempt</td></tr>` : ""}
-      <tr><td class="k">Date &amp; Time</td><td class="v">${escapeHtml(displayDate)} ${escapeHtml(displayTime)}</td></tr>
-    </table>
-
-    <div class="footer">Please wait for your token to be called.</div>
-  </div>
+  <main class="slip">
+    ${renderCopy("Patient copy", "Please wait for your token to be called.")}
+    <hr class="cut-line" />
+    ${renderCopy("Clinic copy")}
+  </main>
 </body>
 </html>`;
 }

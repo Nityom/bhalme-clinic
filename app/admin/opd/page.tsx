@@ -30,6 +30,7 @@ import {
   MapPin,
   Trash2,
   Info,
+  Star,
 } from "lucide-react";
 import { useQuery, useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
@@ -38,6 +39,8 @@ import { createPatient, getOrCreatePatient, getPatients, getPhoneRefMap, getPati
 import { Patient } from "@/types/patient";
 import { PatientSearchIndex } from "@/lib/patientSearchIndex";
 import PatientRegistrationForm, { type RegistrationValues } from "@/components/PatientRegistrationForm";
+import { VisitCategoryBadge, VisitCategorySelect } from "@/components/VisitCategory";
+import { type VisitCategory, getFixedConsultationFee, ONLINE_CONSULTATION_FEE, VIP_CONSULTATION_FEE } from "@/convex/visitCategory";
 import PatientManagementModal from "@/components/PatientManagementModal";
 import PatientSearchInput from "@/components/PatientSearchInput";
 import { getPrescriptionsByPatient } from "@/services/prescription";
@@ -67,6 +70,8 @@ interface OPDQueueItem {
   priority: "Normal" | "Urgent" | "Emergency";
   visitType: "New Registration" | "Routine Follow-up" | "Post-Op Review" | "Emergency" | "Appointment";
   status: OPDQueueStatus;
+  isStarred?: boolean;
+  visitCategory?: VisitCategory;
   vitals: {
     bp?: string;
     pulse?: string;
@@ -77,7 +82,7 @@ interface OPDQueueItem {
     temperature?: string;
   };
   consultationFee?: number;
-  paymentMode?: "Cash" | "UPI" | "Card" | "Free / Exempt" | "Other";
+  paymentMode?: "Cash" | "UPI" | "Cash + UPI" | "Card" | "Free / Exempt" | "Other";
   paymentStatus?: "PAID" | "PENDING" | "PARTIAL";
   registeredAt: string;
   time: string;
@@ -393,6 +398,12 @@ export default function OPDManagementPage() {
   const [apptDoctorFilter, setApptDoctorFilter] = useState<string>("All");
   const [apptSearchQuery, setApptSearchQuery] = useState<string>("");
   const [checkInModalAppt, setCheckInModalAppt] = useState<any | null>(null);
+  const [checkInCategory, setCheckInCategory] = useState<VisitCategory>("General");
+  const [checkInWithVitals, setCheckInWithVitals] = useState(false);
+  const [checkInMethod, setCheckInMethod] = useState<"Cash" | "UPI" | "Cash + UPI" | "">("");
+  const [checkInCash, setCheckInCash] = useState("");
+  const [checkInUpi, setCheckInUpi] = useState("");
+  const [checkInError, setCheckInError] = useState("");
   const [checkInVitals, setCheckInVitals] = useState({
     age: "",
     sex: "Male" as "Male" | "Female" | "Other",
@@ -832,6 +843,8 @@ export default function OPDManagementPage() {
         priority: item.priority || "Normal",
         visitType: item.visitType || "New Registration",
         status: normalizeOpdStatus(item.status),
+        isStarred: item.isStarred,
+        visitCategory: item.visitCategory,
         vitals: item.vitals || {},
         consultationFee: item.consultationFee,
         paymentMode: item.paymentMode,
@@ -1015,33 +1028,31 @@ export default function OPDManagementPage() {
         );
       });
 
-      const requestedPaymentMode = values.paymentMode || "Pay Later";
-      const collectedAmount =
-        requestedPaymentMode === "Free / Exempt" || requestedPaymentMode === "Pay Later"
-          ? 0
-          : Math.round(Math.max(0, Number(values.paymentAmount) || 0) * 100) / 100;
-      const queuePaymentMode: OPDQueueItem["paymentMode"] =
-        requestedPaymentMode === "Pay Later" ? undefined : requestedPaymentMode;
-      const queuePaymentStatus: OPDQueueItem["paymentStatus"] =
-        requestedPaymentMode === "Free / Exempt" || collectedAmount > 0 ? "PAID" : "PENDING";
+      const queuePaymentMode = values.paymentMode;
+      const isExempt = queuePaymentMode === "Free / Exempt";
+      const fixedFee = getFixedConsultationFee(values.visitCategory);
+      const collectedAmount = isExempt ? 0 : (fixedFee ?? Math.round(Number(values.paymentAmount) * 100) / 100);
+      const queuePaymentStatus = "PAID" as const;
+      const consultationDescription = `${values.visitCategory === "VIP" ? "VIP Consultation" : values.visitCategory === "Online Consultation" ? "Online Consultation" : "Consultation"} (${formData.doctor})`;
 
       if (existingInToday) {
         const existingPaid = paymentByVisit.get(existingInToday.id)?.paid || 0;
         const alreadySettled = existingPaid > 0 || existingInToday.paymentStatus === "PAID";
-        const shouldRecordNewBill = collectedAmount > 0 && queuePaymentMode && queuePaymentMode !== "Free / Exempt" && !alreadySettled;
+        const shouldRecordNewBill = collectedAmount > 0 && !isExempt && !alreadySettled;
         const updatedItem: OPDQueueItem = {
           ...existingInToday,
           priority: formData.priority,
           visitType: formData.visitType,
+          visitCategory: alreadySettled ? existingInToday.visitCategory : values.visitCategory,
           consultationFee: shouldRecordNewBill
             ? collectedAmount
-            : requestedPaymentMode === "Free / Exempt" && !alreadySettled
+            : isExempt && !alreadySettled
             ? 0
             : existingInToday.consultationFee,
-          paymentMode: shouldRecordNewBill || (requestedPaymentMode === "Free / Exempt" && !alreadySettled)
+          paymentMode: shouldRecordNewBill || (isExempt && !alreadySettled)
             ? queuePaymentMode
             : existingInToday.paymentMode,
-          paymentStatus: shouldRecordNewBill || (requestedPaymentMode === "Free / Exempt" && !alreadySettled)
+          paymentStatus: shouldRecordNewBill || (isExempt && !alreadySettled)
             ? queuePaymentStatus
             : existingInToday.paymentStatus,
           vitals: {
@@ -1057,7 +1068,9 @@ export default function OPDManagementPage() {
           status: existingInToday.status === "Cancelled" ? "Arrived" : normalizeOpdStatus(existingInToday.status),
         };
         const updatedQueue = freshQueue.map((q) => (q.id === existingInToday.id ? updatedItem : q));
-        await upsertOpdQueueMutation(updatedItem);
+        await upsertOpdQueueMutation(shouldRecordNewBill && (fixedFee !== undefined || values.splitPayment)
+          ? { ...updatedItem, consultationFee: existingInToday.consultationFee, paymentMode: existingInToday.paymentMode, paymentStatus: existingInToday.paymentStatus || "PENDING" }
+          : updatedItem);
         if (shouldRecordNewBill && uhid) {
           await saveBillMutation({
             reference: uhid,
@@ -1065,7 +1078,7 @@ export default function OPDManagementPage() {
             visitId: existingInToday.id,
             doctor: formData.doctor,
             items: [{
-              description: `Consultation (${formData.doctor})`,
+              description: consultationDescription,
               quantity: 1,
               unit_price: collectedAmount,
               discount: 0,
@@ -1073,6 +1086,7 @@ export default function OPDManagementPage() {
             }],
             amount: collectedAmount,
             mode: queuePaymentMode,
+            splitPayment: values.splitPayment,
           });
         }
         saveQueue(updatedQueue);
@@ -1128,6 +1142,7 @@ export default function OPDManagementPage() {
         department: formData.department,
         priority: formData.priority,
         visitType: formData.visitType,
+        visitCategory: values.visitCategory,
         status: "Arrived",
         vitals: {
           bp: formData.bp.trim() || undefined,
@@ -1148,19 +1163,20 @@ export default function OPDManagementPage() {
       const updatedQueue = [newItem, ...queue];
       await upsertOpdQueueMutation({
         ...newItem,
+        ...(fixedFee !== undefined || values.splitPayment ? { consultationFee: undefined, paymentMode: undefined, paymentStatus: "PENDING" } : {}),
         walkInAppointment: {
           date: today,
           time: registeredAt.toTimeString().slice(0, 5),
         },
       });
-      if (collectedAmount > 0 && queuePaymentMode && queuePaymentMode !== "Free / Exempt" && uhid) {
+      if (collectedAmount > 0 && !isExempt && uhid) {
         await saveBillMutation({
           reference: uhid,
           patientId: patientId || "",
           visitId: newItem.id,
           doctor: formData.doctor,
           items: [{
-            description: `Consultation (${formData.doctor})`,
+            description: consultationDescription,
             quantity: 1,
             unit_price: collectedAmount,
             discount: 0,
@@ -1168,6 +1184,7 @@ export default function OPDManagementPage() {
           }],
           amount: collectedAmount,
           mode: queuePaymentMode,
+          splitPayment: values.splitPayment,
         });
       }
       saveQueue(updatedQueue);
@@ -1263,8 +1280,15 @@ export default function OPDManagementPage() {
   };
 
   // Open Check-In Modal with prefilled patient data
-  const openCheckInModal = async (appt: any) => {
+  const openCheckInModal = async (appt: any, withVitals = false) => {
+    setCheckInCategory(appt.visitCategory ?? "General");
+    setCheckInMethod("");
+    setCheckInCash("");
+    setCheckInUpi("");
+    setCheckInError("");
+    setCheckInWithVitals(withVitals);
     setCheckInModalAppt(appt);
+    if (!withVitals) return;
     let age = "";
     const isDocGyn = isShillpaDoctor(appt.doctor_name || DOCTORS[0].name);
     let sex: "Male" | "Female" | "Other" = isDocGyn ? "Female" : "Male";
@@ -1288,7 +1312,25 @@ export default function OPDManagementPage() {
   };
 
   // Check In Appointment to OPD Queue
-  const handleCheckInAppointment = async (appt: any, customVitals?: any) => {
+  const handleCheckInAppointment = async (appt: any, customVitals?: typeof checkInVitals) => {
+    setCheckInError("");
+    const isOnline = checkInCategory === "Online Consultation";
+    const fixedFee = getFixedConsultationFee(checkInCategory);
+    const paymentMethod = isOnline ? "UPI" : checkInCategory === "VIP" ? checkInMethod || undefined : undefined;
+    if (checkInCategory === "VIP" && !paymentMethod) {
+      setCheckInError(`Choose a payment method for the ₹${VIP_CONSULTATION_FEE} VIP consultation.`);
+      return;
+    }
+    const splitPayment = paymentMethod === "Cash + UPI"
+      ? { cash: Number(checkInCash), upi: Number(checkInUpi) }
+      : undefined;
+    if (splitPayment && (
+      splitPayment.cash <= 0 || splitPayment.upi <= 0 ||
+      Math.round(splitPayment.cash * 100) + Math.round(splitPayment.upi * 100) !== VIP_CONSULTATION_FEE * 100
+    )) {
+      setCheckInError(`Enter positive Cash and UPI amounts that add up to ₹${VIP_CONSULTATION_FEE}.`);
+      return;
+    }
     setSubmitting(true);
     try {
       const today = getTodayString();
@@ -1347,19 +1389,27 @@ export default function OPDManagementPage() {
           weight: customVitals?.weight?.trim() || undefined,
           temperature: customVitals?.temperature?.trim() || undefined,
         },
-        consultationFee: 0,
-        paymentMode: "Free / Exempt",
+        visitCategory: checkInCategory,
+        consultationFee: fixedFee ?? 0,
+        paymentMode: checkInCategory === "VIP Free" ? "Free / Exempt" : paymentMethod,
+        paymentStatus: checkInCategory === "General" || checkInCategory === "Hazardous" ? "PENDING" : "PAID",
         registeredAt: new Date().toISOString(),
         time: new Date().toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" }),
       };
 
-      const result = await checkInAppointmentMutation({ appointmentId: appt._id, item: newItem });
+      const result = await checkInAppointmentMutation({
+        appointmentId: appt._id,
+        item: newItem,
+        visitCategory: checkInCategory,
+        paymentMethod,
+        splitPayment,
+      });
       if (!result.already) saveQueue([{ ...newItem, token: result.token }, ...queue]);
       setSuccessNotification(result.already ? `${newItem.name} is already checked in (Token #${result.token}).` : `Appointment checked in! Token #${result.token} assigned to ${newItem.name}.`);
       setCheckInModalAppt(null);
     } catch (err) {
       console.error("Failed to check in appointment:", err);
-      alert("Failed to check in appointment. Please try again.");
+      setCheckInError(err instanceof Error ? err.message : "Could not check in the appointment. Try again.");
     } finally {
       setSubmitting(false);
     }
@@ -2051,10 +2101,14 @@ export default function OPDManagementPage() {
                         <td className="px-4 py-4">
                           <div className="flex min-w-[205px] items-center justify-between gap-4">
                             <span className="min-w-0">
-                              <button type="button" onClick={() => startBilling(item)} className="block truncate text-left text-base font-bold text-[#176e56] hover:underline" aria-label={`Open patient details for ${item.name}`}>{item.name}</button>
+                              <div className="flex min-w-0 items-center gap-1.5">
+                                {item.isStarred && <Star role="img" aria-label="Starred visit" className="h-4 w-4 shrink-0 fill-amber-400 text-amber-700" />}
+                                <button type="button" onClick={() => startBilling(item)} className="block truncate text-left text-base font-bold text-[#176e56] hover:underline" aria-label={`Open patient details for ${item.name}`}>{item.name}</button>
+                              </div>
                               {item.uhid ? (
                                 <span className="mt-1 block text-sm font-medium text-slate-500">{item.uhid}</span>
                               ) : null}
+                              <div className="mt-1"><VisitCategoryBadge category={item.visitCategory} /></div>
                               {item.priority !== "Normal" && (
                                 <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-xs font-bold uppercase ${item.priority === "Emergency" ? "bg-red-50 text-red-700" : "bg-amber-50 text-amber-700"}`}>
                                   {item.priority}
@@ -2330,6 +2384,7 @@ export default function OPDManagementPage() {
                               ✓ In Queue (Token #{inQueue.token}) · {inQueue.status}
                             </span>
                           )}
+                          <VisitCategoryBadge category={inQueue?.visitCategory ?? appt.visitCategory} />
                           {appt.walk_in && (
                             <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
                               Walk-in
@@ -2394,7 +2449,7 @@ export default function OPDManagementPage() {
                         <>
                           <button
                             type="button"
-                            onClick={() => openCheckInModal(appt)}
+                            onClick={() => openCheckInModal(appt, true)}
                             className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition"
                             title="Add BP, Pulse, Weight before checking in"
                           >
@@ -2404,7 +2459,7 @@ export default function OPDManagementPage() {
                           <button
                             type="button"
                             disabled={submitting}
-                            onClick={() => handleCheckInAppointment(appt)}
+                            onClick={() => openCheckInModal(appt)}
                             className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-sm transition disabled:opacity-50"
                           >
                             <CheckCircle2 className="w-3.5 h-3.5" />
@@ -2588,7 +2643,7 @@ export default function OPDManagementPage() {
       )}
       {checkInModalAppt && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full p-6 animate-in fade-in zoom-in-95 duration-200">
+          <div role="dialog" aria-modal="true" aria-label="Check in appointment" className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl animate-in fade-in zoom-in-95 duration-200">
             <div className="flex items-center justify-between pb-4 border-b border-slate-100">
               <div>
                 <h3 className="text-lg font-bold text-slate-900">
@@ -2607,6 +2662,38 @@ export default function OPDManagementPage() {
               </button>
             </div>
 
+            <div className="space-y-3 py-4">
+              <VisitCategorySelect value={checkInCategory} onChange={(category) => { setCheckInCategory(category); setCheckInError(""); }} className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2" />
+              {checkInCategory === "Online Consultation" && (
+                <p className="text-sm text-slate-700">Consultation fee ₹{ONLINE_CONSULTATION_FEE} · UPI</p>
+              )}
+              {checkInCategory === "VIP" && (
+                <label className="block text-sm font-semibold text-slate-700">
+                  VIP payment method
+                  <select className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2" value={checkInMethod} onChange={(event) => setCheckInMethod(event.target.value as typeof checkInMethod)}>
+                    <option value="">Choose a payment method</option>
+                    <option value="Cash">Cash</option>
+                    <option value="UPI">UPI</option>
+                    <option value="Cash + UPI">Cash + UPI</option>
+                  </select>
+                </label>
+              )}
+              {checkInCategory === "VIP" && checkInMethod === "Cash + UPI" && (
+                <div className="grid grid-cols-2 gap-3">
+                  {[
+                    { method: "Cash", amount: checkInCash, setAmount: setCheckInCash },
+                    { method: "UPI", amount: checkInUpi, setAmount: setCheckInUpi },
+                  ].map(({ method, amount, setAmount }) => (
+                    <label key={method} className="text-sm font-semibold text-slate-700">
+                      {method} amount (₹)
+                      <input className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2" type="number" min="0.01" step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} />
+                    </label>
+                  ))}
+                </div>
+              )}
+              {checkInError && <p role="alert" className="text-sm text-red-700">{checkInError}</p>}
+            </div>
+            {checkInWithVitals && (
             <div className="py-4 space-y-4">
               {/* Patient Basic Review */}
               <div className="grid grid-cols-2 gap-3">
@@ -2713,6 +2800,7 @@ export default function OPDManagementPage() {
               </div>
             </div>
 
+            )}
             <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-slate-100">
               <button
                 type="button"
@@ -2724,7 +2812,7 @@ export default function OPDManagementPage() {
               <button
                 type="button"
                 disabled={submitting}
-                onClick={() => handleCheckInAppointment(checkInModalAppt, checkInVitals)}
+                onClick={() => handleCheckInAppointment(checkInModalAppt, checkInWithVitals ? checkInVitals : undefined)}
                 className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition shadow-sm disabled:opacity-50 flex items-center gap-1.5"
               >
                 <CheckCircle2 className="w-4 h-4" />
