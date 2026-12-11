@@ -500,13 +500,13 @@ function HistoricalSalesReport() {
 
       {/* Filters Box */}
       <div className="bg-white rounded-xl shadow-sm border border-slate-200/80 p-6 mb-6 overflow-hidden">
-        <div className="mb-4 grid items-start gap-4 sm:grid-cols-[minmax(0,1fr)_auto] xl:grid-cols-[minmax(0,1fr)_auto_auto]">
+        <div className="mb-4 grid grid-cols-1 items-start gap-4 sm:grid-cols-[minmax(0,1fr)_auto]">
           <div className="sm:row-start-1">
             <h2 className="text-lg font-bold text-slate-900">Revenue Filters</h2>
             <p className="text-xs text-slate-500">Filter OPD outpatient visits and IPD inpatient stay settlements by date</p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 sm:col-span-2 sm:row-start-2 xl:col-span-1 xl:col-start-2 xl:row-start-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 sm:col-span-2 sm:row-start-2">
             {/* Doctor Filter Selector */}
             <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 p-1 rounded-xl border border-slate-200">
               <button
@@ -547,7 +547,7 @@ function HistoricalSalesReport() {
             </div>
 
             {/* Department Filter Selector */}
-            <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl border border-slate-200">
+            <div className="flex max-w-full flex-wrap items-center gap-1.5 bg-slate-100 p-1 rounded-xl border border-slate-200">
             <button
               type="button"
               onClick={() => setDepartmentFilter('ALL')}
@@ -601,7 +601,7 @@ function HistoricalSalesReport() {
             </button>
           </div>
           </div>
-          <div className="row-start-1 justify-self-end sm:col-start-2 xl:col-start-3">
+          <div className="row-start-1 max-w-full justify-self-end sm:col-start-2 [&>button]:max-w-full">
             <BillingRegisterButton disabled={!canPrint} onClick={() => printRegister(registerBills)} label="Print filtered bill register" />
           </div>
           {printLayout}
