@@ -92,7 +92,7 @@ export function PatientSalesAnalysis({ rows, periodLabel }: { rows: PatientSales
       </header>
       <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
         <AnalysisTable title="New vs. returning patients" label="Patient type" rows={cohorts} />
-        <AnalysisTable title="Sales by address" label="Address" rows={addresses} />
+        <AnalysisTable title="Revenue by address" label="Address" rows={addresses} />
       </div>
     </section>
   );
