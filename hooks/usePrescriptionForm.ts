@@ -1,5 +1,6 @@
 'use client';
 
+import { lastMedicineEndDate, rebaseMedicineDates } from '@/lib/prescriptionUtils';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -86,6 +87,8 @@ export interface FormData {
   email?: string;
   age: string;
   sex: string;
+  maritalStatus?: 'Married' | 'Unmarried' | '';
+  patientAddress?: string;
   phoneNumber: string;
   date: string;
   cc: string;
@@ -111,6 +114,7 @@ export interface TreatmentItem {
   unitPrice: number;
   total: number;
   date?: string;
+  surgeon?: string;
 }
 
 export function usePrescriptionForm() {
@@ -240,6 +244,7 @@ export function usePrescriptionForm() {
 
   // Print Modal with section checkboxes and live preview
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
+  const [printDrawingOnly, setPrintDrawingOnly] = useState(false);
 
   // Email Prescription Modal State
   const [isEmailModalOpen, setIsEmailModalOpen] = useState(false);
@@ -331,7 +336,7 @@ export function usePrescriptionForm() {
   // Consultation & Billing State
   const [isNewPatient, setIsNewPatient] = useState(true);
   const [applyConsultationCharge, setApplyConsultationCharge] = useState(true);
-  const [procedureEntry, setProcedureEntry] = useState({ name: '', price: '', quantity: 1, date: '' });
+  const [procedureEntry, setProcedureEntry] = useState<{ name: string; price: string; quantity: number; date: string; surgeon?: string }>({ name: '', price: '', quantity: 1, date: '' });
   const [consultationCharge, setConsultationCharge] = useState<number>(() => {
     if (typeof window !== 'undefined') {
       try {
@@ -656,7 +661,7 @@ export function usePrescriptionForm() {
     try {
       const raw = typeof rx.treatment_done === 'string' ? JSON.parse(rx.treatment_done) : rx.treatment_done;
       if (raw != null && !Array.isArray(raw)) throw new Error('Invalid saved procedure data');
-      const items: TreatmentItem[] = (raw || []).map((item: any, index: number) => ({ id: Number(item.id) || index + 1, description: String(item.description || item.name || ''), quantity: Number(item.quantity ?? 1), unitPrice: Number(item.unit_price ?? item.unitPrice ?? 0), total: Number(item.total ?? (Number(item.quantity ?? 1) * Number(item.unit_price ?? item.unitPrice ?? 0))), date: item.date }));
+      const items: TreatmentItem[] = (raw || []).map((item: any, index: number) => ({ id: Number(item.id) || index + 1, description: String(item.description || item.name || ''), quantity: Number(item.quantity ?? 1), unitPrice: Number(item.unit_price ?? item.unitPrice ?? 0), total: Number(item.total ?? (Number(item.quantity ?? 1) * Number(item.unit_price ?? item.unitPrice ?? 0))), date: item.date, surgeon: item.surgeon }));
       const bill = await getBillByPrescriptionId(String(rx.id || rx._id));
       const billItems = typeof bill?.items === 'string' ? JSON.parse(bill.items) : bill?.items;
       const fee = Array.isArray(billItems) ? billItems.find((line: any) => line.item_type === 'consultation' || /consultation/i.test(line.description || '')) : undefined;
@@ -693,6 +698,8 @@ export function usePrescriptionForm() {
   const [dietExercise, setDietExercise] = useState('');
   const [investigationText, setInvestigationText] = useState('');
   const [testsRequested, setTestsRequested] = useState<any[]>([]);
+  const automaticFollowupDate = lastMedicineEndDate(medicines, formData.date);
+  const effectiveFollowupDate = formData.followupDate || automaticFollowupDate;
   const [followupCount, setFollowupCount] = useState('5');
   const [followupUnit, setFollowupUnit] = useState('Days');
   const [pastMedication, setPastMedication] = useState('');
@@ -736,7 +743,6 @@ export function usePrescriptionForm() {
   const [draftSaveFailed, setDraftSaveFailed] = useState(false);
   const [draftAutoSavedTime, setDraftAutoSavedTime] = useState<number | null>(null);
   const [showDraftBanner, setShowDraftBanner] = useState(false);
-  const isInitialDraftMount = useRef(true);
 
   // Sync draft on patient change or storage updates
   useEffect(() => {
@@ -780,6 +786,7 @@ export function usePrescriptionForm() {
       phoneNumber: formData.phoneNumber || '',
       age: formData.age || '',
       sex: formData.sex || 'Male',
+      maritalStatus: formData.sex === 'Female' ? formData.maritalStatus : '',
       date: formData.date || todayDate,
       email: (formData as any).email,
       reference_number: formData.reference_number || patientReferenceNumber,
@@ -889,11 +896,12 @@ export function usePrescriptionForm() {
       phoneNumber: draft.phoneNumber || prev.phoneNumber,
       age: draft.age || prev.age,
       sex: draft.sex || prev.sex,
+      maritalStatus: draft.maritalStatus ?? '',
       email: draft.email || prev.email,
       reference_number: draft.reference_number || prev.reference_number,
       token: draft.token || prev.token,
       date: draft.date || prev.date,
-      followupDate: draft.followupDate || prev.followupDate,
+      followupDate: draft.followupDate ?? prev.followupDate,
       advice: draft.advice !== undefined ? draft.advice : prev.advice,
       mh: draft.medicalHistory !== undefined ? draft.medicalHistory : prev.mh,
       de: (draft.diagnosesList && draft.diagnosesList[0]?.diagnosis) || prev.de,
@@ -966,10 +974,7 @@ export function usePrescriptionForm() {
 
   // Continuous auto-save to draft on clinical field edits (debounced 1000ms)
   useEffect(() => {
-    if (isInitialDraftMount.current) {
-      isInitialDraftMount.current = false;
-      return;
-    }
+    if (isCheckingHistory || showDraftBanner) return;
 
     const hasContent = hasMeaningfulDraftContent({
       medicines,
@@ -992,6 +997,8 @@ export function usePrescriptionForm() {
       referralEmail,
       drawingDataUrl,
       treatmentItems,
+      procedureEntry,
+      maritalStatus: formData.sex === 'Female' ? formData.maritalStatus : '',
       followupCount,
       followupDate: formData.followupDate,
       lmpDate,
@@ -1024,6 +1031,7 @@ export function usePrescriptionForm() {
         phoneNumber: formData.phoneNumber || '',
         age: formData.age || '',
         sex: formData.sex || 'Male',
+        maritalStatus: formData.sex === 'Female' ? formData.maritalStatus : '',
         date: formData.date || todayDate,
         email: (formData as any).email,
         reference_number: formData.reference_number || patientReferenceNumber,
@@ -1031,8 +1039,8 @@ export function usePrescriptionForm() {
         selectedDoctorName,
         isNewPatient,
         consultationCharge,
-      applyConsultationCharge,
-      procedureEntry,
+        applyConsultationCharge,
+        procedureEntry,
         complaintsList,
         diagnosesList,
         findingsText,
@@ -1098,6 +1106,8 @@ export function usePrescriptionForm() {
       window.removeEventListener('pagehide', flushDraft);
     };
   }, [
+    isCheckingHistory,
+    showDraftBanner,
     formData,
     patientReferenceNumber,
     selectedDoctorName,
@@ -1376,6 +1386,7 @@ export function usePrescriptionForm() {
       setFormData((prev) => ({
         ...prev,
         date: todayDate,
+        maritalStatus: pastRx.marital_status ?? '',
         followupDate: '', // Clear stale followup date from past visit
         de: pastRx.diagnosis || '',
         cc: pastRx.chief_complaint || '',
@@ -1389,12 +1400,9 @@ export function usePrescriptionForm() {
           : typeof pastRx.medicines === 'string'
           ? JSON.parse(pastRx.medicines)
           : [];
-        // Refresh start_from to todayDate for the new consultation
-        meds = meds.map((m: any) => ({
-          ...m,
-          start_from: todayDate,
-        }));
-        if (meds.length > 0) setMedicines(meds);
+        setMedicines(rebaseMedicineDates(meds, pastRx.prescription_date, todayDate));
+      } else {
+        setMedicines([]);
       }
       if (pastRx.advice) {
         setFormData((prev) => ({ ...prev, advice: pastRx.advice }));
@@ -1479,10 +1487,11 @@ export function usePrescriptionForm() {
         phoneNumber: targetVisit.phone_number || prev.phoneNumber,
         age: targetVisit.age !== undefined ? String(targetVisit.age) : prev.age,
         sex: targetVisit.sex || prev.sex,
+        maritalStatus: targetVisit.marital_status ?? '',
         email: targetVisit.email || prev.email,
         reference_number: targetVisit.reference_number || prev.reference_number,
         date: rxDate,
-        followupDate: targetVisit.followup_date || targetVisit.follow_up_date || '',
+        followupDate: targetVisit.followup_date_automatic ? '' : targetVisit.followup_date || targetVisit.follow_up_date || '',
         de: targetVisit.diagnosis || '',
         cc: targetVisit.chief_complaint || '',
         investigation: '',
@@ -1520,6 +1529,12 @@ export function usePrescriptionForm() {
         setHeightVal(v.height || '');
         setTempVal(v.temperature || '');
       }
+      const vitals = targetVisit.vitals;
+      setLmpDate(vitals?.lmp || '');
+      setEddDate(vitals?.edd || '');
+      const gestation = String(vitals?.gestational_age ?? '').match(/(\d+)\s*w(?:eeks?)?(?:\s*(\d+)\s*d)?/i);
+      setGestationalWeeks(String(vitals?.gestational_weeks ?? gestation?.[1] ?? ''));
+      setGestationalDays(String(vitals?.gestational_days ?? gestation?.[2] ?? ''));
 
       if (targetVisit.doctor_name) {
         setSelectedDoctorName(targetVisit.doctor_name);
@@ -1841,7 +1856,7 @@ export function usePrescriptionForm() {
       diet_exercise: dietExercise,
       investigations: investigationText,
       tests_requested: testsRequested.map((t) => ({
-        name: t.name,
+        name: t.name.toUpperCase(),
         by_when: t.by_when && t.by_when !== 'Next Visit' ? t.by_when : '',
       })),
       general_examinations: generalExam,
@@ -1859,13 +1874,17 @@ export function usePrescriptionForm() {
   // Form Field Changes
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
     const { name, value } = e.target;
-    setFormData((prev) => ({ ...prev, [name]: value }));
+    setFormData((prev) => ({
+      ...prev,
+      [name]: value,
+      ...(name === 'sex' && value !== 'Female' ? { maritalStatus: '' as const } : {}),
+    }));
   };
 
   // Phone Lookup & Patient Auto-fill
   const handlePhoneNumberChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const phoneNumber = sanitizePhone10(e.target.value);
-    setFormData((prev) => ({ ...prev, phoneNumber }));
+    setFormData((prev) => ({ ...prev, phoneNumber, patientAddress: undefined }));
 
     if (phoneNumber.length === 10) {
       try {
@@ -1876,6 +1895,8 @@ export function usePrescriptionForm() {
             patientName: existingPatient.name || prev.patientName,
             age: existingPatient.age ? existingPatient.age.toString() : prev.age,
             sex: existingPatient.sex || prev.sex,
+            maritalStatus: '',
+            patientAddress: existingPatient.address,
             reference_number: existingPatient.reference_number || prev.reference_number,
             email: (existingPatient as any).email || prev.email || '',
           }));
@@ -2022,7 +2043,7 @@ export function usePrescriptionForm() {
       const allDiagnoses = diagnosesList.length > 0 ? diagnosesList.map((d) => d.diagnosis).filter(Boolean).join(', ') : formData.de;
       const allInvestigations = [
         investigationText || formData.investigation,
-        ...testsRequested.map((t) => `${t.name}${t.by_when && t.by_when !== 'Next Visit' ? ` (By: ${t.by_when})` : ''}`),
+        ...testsRequested.map((t) => `${t.name.toUpperCase()}${t.by_when && t.by_when !== 'Next Visit' ? ` (By: ${t.by_when})` : ''}`),
       ].filter(Boolean).join(', ');
       const allFindings = findingsText;
       const historyParts = parseHistoryParts(formData.mh);
@@ -2038,6 +2059,7 @@ export function usePrescriptionForm() {
         phone_number: formData.phoneNumber,
         age: formData.age,
         sex: formData.sex,
+        marital_status: formData.sex === 'Female' && formData.maritalStatus ? formData.maritalStatus : null,
         reference_number: patient.reference_number,
         email: formData.email?.trim() || undefined,
         prescription_date: formData.date,
@@ -2059,7 +2081,7 @@ export function usePrescriptionForm() {
         diagnoses_list: diagnosesList.map(({ id, diagnosis, snomed_code, duration, date }) => ({
           id, diagnosis, snomed_code: snomed_code || '', duration: duration || '', date: date || '',
         })),
-        tests_requested: testsRequested.map(({ id, name, by_when }) => ({ id, name, by_when: by_when || '' })),
+        tests_requested: testsRequested.map(({ id, name, by_when }) => ({ id, name: name.toUpperCase(), by_when: by_when || '' })),
         procedure_advice: procedureAdvice,
         investigation_notes: investigationText || formData.investigation || '',
         referral_doc_name: referralDocName,
@@ -2086,9 +2108,11 @@ export function usePrescriptionForm() {
           unit_price: item.unitPrice,
           total: item.total,
           date: item.date,
+          surgeon: item.surgeon,
         })),
         advice: formData.advice || '',
-        followup_date: formData.followupDate || undefined,
+        followup_date: effectiveFollowupDate,
+        followup_date_automatic: !formData.followupDate,
         doctor_name: selectedDoctorName || 'Dr. Nitin Bhalme',
         opd_visit_id: opdVisitId || undefined,
         vitals: {
@@ -2211,6 +2235,7 @@ export function usePrescriptionForm() {
         phoneNumber: target.phone || '',
         age: target.age || '',
         sex: target.sex || 'Male',
+        maritalStatus: target.marital_status ?? '',
         doctorName: target.doctor || selectedDoctorName,
         reference_number: target.uhid || '',
         token: target.token || '',
@@ -2242,7 +2267,7 @@ export function usePrescriptionForm() {
     const allAdvice = [formData.advice, procedureAdvice].filter(Boolean).join('\n');
     const allInvestigations = [
       investigationText || formData.investigation,
-      ...testsRequested.map((t) => `${t.name}${t.by_when && t.by_when !== 'Next Visit' ? ` (By: ${t.by_when})` : ''}`),
+      ...testsRequested.map((t) => `${t.name.toUpperCase()}${t.by_when && t.by_when !== 'Next Visit' ? ` (By: ${t.by_when})` : ''}`),
     ].filter(Boolean).join(', ');
 
     return {
@@ -2261,7 +2286,7 @@ export function usePrescriptionForm() {
       advice: allAdvice,
       dietExercise: dietExercise,
       investigation: allInvestigations,
-      followupDate: formData.followupDate,
+      followupDate: effectiveFollowupDate,
       medicines: medicines,
       vitals: {
         bp: bpSystolic && bpDiastolic ? `${bpSystolic}/${bpDiastolic}` : (bpSystolic || formData.bp || ''),
@@ -2283,6 +2308,7 @@ export function usePrescriptionForm() {
     complaintsList,
     diagnosesList,
     procedureAdvice,
+    effectiveFollowupDate,
     investigationText,
     testsRequested,
     dietExercise,
@@ -2311,7 +2337,7 @@ export function usePrescriptionForm() {
         ? targetVisit.complaints.map((c: any) => typeof c === 'string' ? c : c.complaint).filter(Boolean).join(', ')
         : (targetVisit.chief_complaints || targetVisit.cc || '');
       const testsStr = Array.isArray(targetVisit.tests_requested)
-        ? targetVisit.tests_requested.map((t: any) => typeof t === 'string' ? t : `${t.name}${t.by_when && t.by_when !== 'Next Visit' ? ` (By: ${t.by_when})` : ''}`).join(', ')
+        ? targetVisit.tests_requested.map((t: any) => typeof t === 'string' ? t.toUpperCase() : `${String(t?.name ?? '').toUpperCase()}${t.by_when && t.by_when !== 'Next Visit' ? ` (By: ${t.by_when})` : ''}`).join(', ')
         : (targetVisit.investigation || '');
       const adviceStr = [targetVisit.advice, targetVisit.procedure_advice].filter(Boolean).join('\n');
 
@@ -2368,6 +2394,7 @@ export function usePrescriptionForm() {
     try {
       const saved = await savePrescriptionToDatabase();
       if (saved) {
+        setPrintDrawingOnly(false);
         setIsPrintModalOpen(true);
       }
     } finally {
@@ -2377,6 +2404,13 @@ export function usePrescriptionForm() {
 
   // Open Print Confirmation Popup with Section Options & Preview
   const handlePrintablePrescription = () => {
+    setPrintDrawingOnly(false);
+    setIsPrintModalOpen(true);
+  };
+
+  const handlePrintDrawing = () => {
+    if (!drawingDataUrl) return;
+    setPrintDrawingOnly(true);
     setIsPrintModalOpen(true);
   };
 
@@ -2385,14 +2419,16 @@ export function usePrescriptionForm() {
     // Open the print tab synchronously from the click so the browser does not
     // block it while the new prescription is being saved.
     const printWindow = window.open('about:blank', '_blank');
-    const finalEnabledSections = enabledSections || enabledPrintSections;
+    const includeProcedures = enabledSections?.procedure === true;
+    const finalEnabledSections: Record<string, boolean> = {
+      ...(enabledSections || enabledPrintSections),
+      procedure: includeProcedures,
+      drawing_board: enabledSections?.drawing_board === true && Boolean(drawingDataUrl),
+    };
     const medicinesWithQuantity = medicines.map((med) => ({
       ...med,
       quantity: med.quantity ?? calculateMedicineQuantity(med),
     }));
-    if (finalEnabledSections) {
-      saveEnabledPrintSections(finalEnabledSections);
-    }
     let currentId = prescriptionId;
     const docObj = availableDoctors.find(
       (d) => d.name.toLowerCase() === (selectedDoctorName || '').toLowerCase()
@@ -2408,7 +2444,7 @@ export function usePrescriptionForm() {
     const allAdvice = [formData.advice, procedureAdvice].filter(Boolean).join('\n');
     const allInvestigations = [
       investigationText || formData.investigation,
-      ...testsRequested.map((t) => `${t.name}${t.by_when && t.by_when !== 'Next Visit' ? ` (By: ${t.by_when})` : ''}`),
+      ...testsRequested.map((t) => `${t.name.toUpperCase()}${t.by_when && t.by_when !== 'Next Visit' ? ` (By: ${t.by_when})` : ''}`),
     ].filter(Boolean).join(', ');
     const allFindings = findingsText;
 
@@ -2418,6 +2454,7 @@ export function usePrescriptionForm() {
       phone_number: formData.phoneNumber,
       age: formData.age,
       sex: formData.sex,
+      marital_status: formData.sex === 'Female' ? formData.maritalStatus : undefined,
       reference_number: formData.reference_number || patientReferenceNumber || '',
       token: formData.token,
       prescription_date: formData.date || new Date().toISOString().slice(0, 10),
@@ -2428,6 +2465,9 @@ export function usePrescriptionForm() {
       investigation: allInvestigations,
       diagnosis: allDiagnoses,
       medicines: medicinesWithQuantity,
+      treatment_done: includeProcedures
+        ? treatmentItems.map(({ description, quantity }) => ({ description, quantity }))
+        : [],
       advice: formData.advice || allAdvice,
       procedure_advice: procedureAdvice,
       procedureAdvice: procedureAdvice,
@@ -2446,9 +2486,9 @@ export function usePrescriptionForm() {
       referral_doctor: referralDocName
         ? `${referralDocName}${referralSpeciality ? ` (${referralSpeciality})` : ''}${referralPhone ? ` - ${referralPhone}` : ''}`
         : '',
-      followup_date: formData.followupDate,
+      followup_date: effectiveFollowupDate,
       doctor_name: docName,
-      drawing_data: drawingDataUrl,
+      drawing_data: finalEnabledSections.drawing_board ? drawingDataUrl : '',
       vitals: {
         bp: bpSystolic && bpDiastolic ? `${bpSystolic}/${bpDiastolic}` : (bpSystolic || formData.bp || ''),
         bp_systolic: bpSystolic,
@@ -2465,7 +2505,7 @@ export function usePrescriptionForm() {
         gestational_age: gestationalWeeks ? `${gestationalWeeks} weeks${gestationalDays ? ` ${gestationalDays} days` : ''}` : '',
       },
       section_order: rxSectionOrder,
-      enabled_sections: finalEnabledSections || {},
+      enabled_sections: finalEnabledSections,
     };
 
     if (formData.patientName) {
@@ -2473,6 +2513,7 @@ export function usePrescriptionForm() {
         const saved = await savePrescriptionToDatabase({ skipWhatsApp: true });
         if (!saved?.id) { printWindow?.close(); return; }
         currentId = saved.id;
+        printableSnapshot.reference_number = saved.reference_number || printableSnapshot.reference_number;
       } catch (saveErr) {
         printWindow?.close();
         console.error('Could not save prescription before printing:', saveErr);
@@ -2482,17 +2523,23 @@ export function usePrescriptionForm() {
     }
 
     try {
-      localStorage.setItem('bhalme_printable_prescription', JSON.stringify({
+      const printStorage = printWindow ? printWindow.sessionStorage : sessionStorage;
+      printStorage.setItem('bhalme_rx_editor_print', JSON.stringify({
         ...printableSnapshot,
         id: currentId || 'draft',
       }));
-    } catch {}
+    } catch (error) {
+      printWindow?.close();
+      console.error('Could not prepare the prescription for printing:', error);
+      alert('The print preview could not be prepared. If a large image is attached, try a smaller image.');
+      return;
+    }
 
     setIsPrintModalOpen(false);
 
-    const hasSig = includeSignature && (finalEnabledSections ? finalEnabledSections.signature !== false : true);
-    const hasHeaderFooter = finalEnabledSections ? finalEnabledSections.header_footer !== false : true;
-    const printUrl = `/print-prescription?id=${encodeURIComponent(currentId || 'draft')}&autoPrint=true&withSignature=${hasSig ? 'true' : 'false'}&headerFooter=${hasHeaderFooter ? 'true' : 'false'}&language=${printLanguage}`;
+    const hasSig = includeSignature && finalEnabledSections.signature !== false;
+    const hasHeaderFooter = finalEnabledSections.header_footer !== false;
+    const printUrl = `/print-prescription?id=${encodeURIComponent(currentId || 'draft')}&autoPrint=true&withSignature=${hasSig ? 'true' : 'false'}&headerFooter=${hasHeaderFooter ? 'true' : 'false'}&language=${printLanguage}&includeProcedures=${includeProcedures}&fromEditor=true`;
     if (printWindow) {
       printWindow.location.href = printUrl;
     } else {
@@ -2681,6 +2728,7 @@ export function usePrescriptionForm() {
               email: patientEmail,
               age: existing.age ? String(existing.age) : '',
               sex: existing.sex || 'Male',
+              maritalStatus: existing.marital_status ?? '',
               phoneNumber: existing.phone_number || '',
               date: isEditingVisit ? (existing.prescription_date || todayDate) : todayDate,
               cc: existing.chief_complaint || '',
@@ -2693,7 +2741,7 @@ export function usePrescriptionForm() {
               investigation: '',
               de: existing.diagnosis || '',
               advice: existing.advice || '',
-              followupDate: isEditingVisit ? (existing.followup_date || '') : '',
+              followupDate: isEditingVisit && !existing.followup_date_automatic ? (existing.followup_date || '') : '',
               reference_number: existing.reference_number,
             });
             const existingFindings = (existing as any).findings || existing.oral_exam_notes;
@@ -2709,7 +2757,7 @@ export function usePrescriptionForm() {
               let parsedMeds = typeof existing.medicines === 'string' ? JSON.parse(existing.medicines) : existing.medicines;
               if (Array.isArray(parsedMeds)) {
                 if (!isEditingVisit) {
-                  parsedMeds = parsedMeds.map((m: any) => ({ ...m, start_from: todayDate }));
+                  parsedMeds = rebaseMedicineDates(parsedMeds, existing.prescription_date, todayDate);
                 }
                 setMedicines(parsedMeds);
               }
@@ -2805,9 +2853,11 @@ export function usePrescriptionForm() {
               if (existingPatient) {
                 setIsNewPatient(false);
                 setConsultationCharge(200);
-                if (existingPatient.email) {
-                  setFormData((prev) => ({ ...prev, email: existingPatient.email }));
-                }
+                setFormData((prev) => ({
+                  ...prev,
+                  patientAddress: existingPatient.address,
+                  email: existingPatient.email || prev.email,
+                }));
                 if (existingPatient.reference_number) {
                   patientRef = existingPatient.reference_number;
                   setPatientReferenceNumber(existingPatient.reference_number);
@@ -2823,9 +2873,11 @@ export function usePrescriptionForm() {
               if (existingPatient) {
                 setIsNewPatient(false);
                 setConsultationCharge(200);
-                if (existingPatient.email) {
-                  setFormData((prev) => ({ ...prev, email: existingPatient.email }));
-                }
+                setFormData((prev) => ({
+                  ...prev,
+                  patientAddress: existingPatient.address,
+                  email: existingPatient.email || prev.email,
+                }));
                 if (existingPatient.reference_number) {
                   patientRef = existingPatient.reference_number;
                   setPatientReferenceNumber(existingPatient.reference_number);
@@ -3008,6 +3060,8 @@ export function usePrescriptionForm() {
     setInvestigationText,
     testsRequested,
     setTestsRequested,
+    effectiveFollowupDate,
+    automaticFollowupDate,
     followupCount,
     setFollowupCount,
     followupUnit,
@@ -3030,6 +3084,8 @@ export function usePrescriptionForm() {
     // Drawing Board
     drawingDataUrl,
     setDrawingDataUrl,
+    handlePrintDrawing,
+    printDrawingOnly,
 
     // Templates
     isLoadTemplateModalOpen,

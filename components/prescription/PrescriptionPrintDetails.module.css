@@ -1,0 +1,131 @@
+.patient,
+.medicines {
+  font-family: Helvetica, Arial, "Noto Sans Devanagari", sans-serif;
+  font-size: 14px;
+  line-height: 1.32;
+  color: #151515;
+  overflow-wrap: anywhere;
+}
+
+.patient {
+  display: grid;
+  grid-template-columns: minmax(0, 1.47fr) minmax(0, 1fr);
+  gap: 2.5mm;
+  padding: 1.5mm 0;
+  border-bottom: 0.6pt solid #606060;
+  break-inside: avoid;
+}
+
+.patient dl,
+.details,
+.patient dd,
+.details dd {
+  margin: 0;
+}
+
+.patient dl > div,
+.details > div {
+  display: grid;
+  grid-template-columns: 17mm minmax(0, 1fr);
+  gap: 1mm;
+  align-items: baseline;
+}
+
+.patient dl:last-child > div {
+  grid-template-columns: 25mm minmax(0, 1fr);
+}
+
+.patient dt,
+.details dt {
+  position: relative;
+  white-space: nowrap;
+  padding-inline-end: 0.9mm;
+}
+
+.patient dt,
+.name {
+  font-weight: 700;
+}
+
+.patient dt::after,
+.details dt::after {
+  content: ":";
+  position: absolute;
+  inset-inline-end: 0;
+}
+
+.medicines {
+  margin-block: 2mm;
+}
+
+.rx {
+  font: 19px/1.1 Georgia, serif;
+  margin: 0 0 1mm;
+  break-after: avoid;
+}
+
+.table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+
+.medicineCol { width: 40%; }
+.doseCol { width: 21%; }
+
+.table th {
+  padding: 1mm 1.2mm;
+  border-block: 0.7pt solid #303030;
+  font-weight: 700;
+  text-align: left;
+}
+
+.medicineGroup {
+  border-bottom: 0.7pt solid #424242;
+  break-inside: avoid;
+}
+
+.medicineRow {
+  break-inside: avoid;
+}
+
+.medicineRow td {
+  padding: 0.6mm 0;
+}
+
+.schedule {
+  display: grid;
+  grid-template-columns: minmax(0, 40fr) minmax(0, 21fr) minmax(0, 39fr);
+  align-items: start;
+}
+
+.schedule > div { padding-inline: 1.2mm; }
+
+.medicineName {
+  display: grid;
+  grid-template-columns: 6mm minmax(0, 1fr);
+  align-items: baseline;
+}
+
+.medicineName > span { white-space: nowrap; }
+.medicineName strong { text-transform: uppercase; }
+.dosage { font-variant-numeric: tabular-nums; }
+
+.schedule .additional {
+  padding-left: 7.2mm;
+  font-size: 12px;
+  color: #444;
+}
+
+.details {
+  padding: 0.25mm 1.2mm 0 7.2mm;
+  font-size: 13px;
+  line-height: 1.2;
+  white-space: pre-wrap;
+}
+
+.details > div { grid-template-columns: 13mm minmax(0, 1fr); }
+
+@media screen and (max-width: 580px) {
+  .patient { grid-template-columns: 1fr; }
+}

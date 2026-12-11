@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { CheckCircle2 } from 'lucide-react';
+import { BookmarkPlus, CheckCircle2, Mail, Printer, X } from 'lucide-react';
 import { usePrescriptionForm } from '@/hooks/usePrescriptionForm';
 import {
   PrescriptionPatientBanner,
@@ -15,7 +15,6 @@ import {
   PrescriptionPastVisitsDashboard,
   PrescriptionDraftModal,
 } from '@/components/prescription';
-import { Mail, X } from 'lucide-react';
 import { PrescriptionTypingLanguageProvider } from '@/components/prescription/PrescriptionTypingLanguage';
 import { usePrescriptionFieldSuggestions } from '@/hooks/usePrescriptionFieldSuggestions';
 import { hydrateClinicalFieldMemory } from '@/services/clinicalFieldMemory';
@@ -23,6 +22,7 @@ import { hydrateClinicalFieldMemory } from '@/services/clinicalFieldMemory';
 export default function PrescriptionPage() {
   const form = usePrescriptionForm();
   const prescriptionFormRef = React.useRef<HTMLFormElement>(null);
+  const [compactView, setCompactView] = React.useState(true);
   const [mounted, setMounted] = React.useState(false);
   const [memoryReady, setMemoryReady] = React.useState(false);
   usePrescriptionFieldSuggestions(prescriptionFormRef, memoryReady && !form.isCheckingHistory && !form.showPastDashboard);
@@ -33,6 +33,13 @@ export default function PrescriptionPage() {
   }, []);
 
   const isLoading = !mounted || !memoryReady || form.isCheckingHistory;
+  const prescriptionBusy = form.loading || form.saving;
+  const openSaveTemplate = () => {
+    const diagnosis = form.formData.de || form.diagnosesList.map((entry) => entry.diagnosis).filter(Boolean).join(', ');
+    form.setTemplateNameInput(diagnosis ? `${diagnosis} Protocol` : '');
+    form.setIsSaveTemplateModalOpen(true);
+  };
+
 
   return (
     <div className="min-h-screen w-full bg-slate-50/70 p-2 sm:p-3 lg:p-4 space-y-5">
@@ -134,7 +141,7 @@ export default function PrescriptionPage() {
           hasDraft={!!form.currentDraft}
         />
       ) : (
-        <div className="mx-auto w-full min-w-0 space-y-4">
+        <div className="mx-auto w-full min-w-0 space-y-4 pb-[calc(6rem+env(safe-area-inset-bottom))]">
           {form.isEditMode && (
             <div className="bg-amber-50 border border-amber-300 rounded-xl px-4 py-2.5 flex items-center justify-between text-amber-900 shadow-xs">
               <div className="flex items-center gap-2 text-xs font-semibold">
@@ -174,15 +181,7 @@ export default function PrescriptionPage() {
                   form.refreshTemplates();
                   form.setIsLoadTemplateModalOpen(true);
                 }}
-                onOpenSaveTemplate={() => {
-                  const diag =
-                    form.formData.de ||
-                    (form.diagnosesList && form.diagnosesList.length > 0
-                      ? form.diagnosesList.map((d: any) => d.diagnosis).filter(Boolean).join(', ')
-                      : '');
-                  form.setTemplateNameInput(diag ? `${diag} Protocol` : '');
-                  form.setIsSaveTemplateModalOpen(true);
-                }}
+                onOpenSaveTemplate={openSaveTemplate}
                 onOpenEmailModal={form.handleOpenEmailModal}
                 onOpenDraftModal={() => form.setIsDraftModalOpen(true)}
                 hasDraft={!!form.currentDraft}
@@ -193,13 +192,44 @@ export default function PrescriptionPage() {
               />
 
               {/* 2. Reorderable Clinical Stack Container with Dedicated Drag Handle & Move Arrows */}
-              <PrescriptionSectionsContainer form={form} />
+              <div className={compactView ? 'sm:[zoom:0.9]' : undefined}>
+                <PrescriptionSectionsContainer form={form} />
+              </div>
+              <footer aria-label="Prescription actions" className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white shadow-[0_-2px_12px_rgba(15,23,42,0.08)] print:hidden">
+                <div className="mx-auto flex max-w-[1600px] items-center justify-end gap-2 px-3 pt-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] sm:gap-3 sm:px-6">
+                  <button
+                    type="button"
+                    aria-pressed={compactView}
+                    onClick={() => setCompactView((current) => !current)}
+                    className="mr-auto hidden min-h-11 items-center rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 aria-pressed:border-emerald-300 aria-pressed:text-emerald-800 sm:inline-flex"
+                  >
+                    Compact view
+                  </button>
+                  <button
+                    type="button"
+                    onClick={openSaveTemplate}
+                    disabled={prescriptionBusy}
+                    className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-purple-200 bg-purple-50 px-2.5 py-2 text-center text-xs font-bold text-purple-700 hover:bg-purple-100 disabled:opacity-50 sm:px-4 sm:text-sm"
+                  >
+                    <BookmarkPlus aria-hidden="true" className="h-4 w-4 shrink-0" />
+                    Save as Template
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={prescriptionBusy}
+                    className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-[#176e56] px-2.5 py-2 text-center text-xs font-bold text-white hover:bg-[#155944] disabled:opacity-50 sm:px-5 sm:text-sm"
+                  >
+                    <Printer aria-hidden="true" className="h-4 w-4 shrink-0" />
+                    {prescriptionBusy ? 'Saving…' : form.isEditMode ? 'Update & Print Prescription' : 'Save & Print Prescription'}
+                  </button>
+                </div>
+              </footer>
             </form>
           </PrescriptionTypingLanguageProvider>
 
         {/* 3. Prescription Live Preview (Below Save & Print Prescription) */}
         <PrescriptionLivePreview
-          formData={form.formData}
+          formData={{ ...form.formData, followupDate: form.effectiveFollowupDate }}
           patientReferenceNumber={form.formData.reference_number || form.patientReferenceNumber}
           selectedDoctorName={form.selectedDoctorName}
           availableDoctors={form.availableDoctors}
@@ -309,7 +339,7 @@ export default function PrescriptionPage() {
 
       {/* 8. Post-Save Quick Email Prompt Banner */}
       {form.emailSuccessPrompt && (
-        <div className="fixed bottom-6 right-6 z-40 bg-white border border-emerald-200 rounded-2xl p-4 shadow-2xl flex items-center gap-3 animate-in slide-in-from-bottom-5 duration-200">
+        <div className="fixed bottom-24 right-4 z-40 sm:right-6 bg-white border border-emerald-200 rounded-2xl p-4 shadow-2xl flex items-center gap-3 animate-in slide-in-from-bottom-5 duration-200">
           <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700 shrink-0">
             <Mail className="w-5 h-5" />
           </div>

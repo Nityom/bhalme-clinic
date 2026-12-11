@@ -1,7 +1,7 @@
 "use client";
 
 import { normalizePatientReference } from "@/convex/patientReference";
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { 
   TrendingUp, 
   Calendar, 
@@ -21,6 +21,8 @@ import { useDoctors } from '@/hooks/useDoctors';
 import { hospitalConfig } from '@/config/hospital';
 import { getDoctorBadgeStyle } from '@/lib/doctorColors';
 import { TodayCollections } from '@/components/sales/TodayCollections';
+import { PatientSalesAnalysis, type PatientSalesEntry } from '@/components/sales/PatientSalesAnalysis';
+import type { FunctionReturnType } from 'convex/server';
 import { clinicDay } from '@/convex/clinicDate';
 
 const convex = new ConvexHttpClient(process.env.NEXT_PUBLIC_CONVEX_URL!);
@@ -56,6 +58,7 @@ interface PatientSalesReport {
   department: 'OPD' | 'IPD';
   doctor_name: string;
   ward_bed?: string;
+  address?: string;
   notes?: string;
   bill_numbers?: string[];
   total_bills: number;
@@ -64,6 +67,8 @@ interface PatientSalesReport {
   balance_amount: number;
   payment_status: string;
 }
+
+type SalesProfile = FunctionReturnType<typeof api.bills.patientSalesProfiles>[number];
 
 type ReportPeriod = 'daily' | 'weekly' | 'monthly' | 'yearly' | 'custom';
 
@@ -117,8 +122,11 @@ function HistoricalSalesReport() {
   const [doctorFilter, setDoctorFilter] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [salesData, setSalesData] = useState<PatientSalesReport[]>([]);
+  const [patientProfiles, setPatientProfiles] = useState<Map<string, SalesProfile>>();
+  const [profileError, setProfileError] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
+  const reportRequest = useRef(0);
 
   useEffect(() => {
     // Set default dates (last 30 days) in IST
@@ -146,6 +154,7 @@ function HistoricalSalesReport() {
 
   // Fetch Patient Sales Report with OPD and IPD Segmentation (Real data only, no fake data)
   const fetchSalesReport = useCallback(async () => {
+    const request = ++reportRequest.current;
     setIsLoading(true);
     setError('');
 
@@ -251,6 +260,7 @@ function HistoricalSalesReport() {
                         patient_id: adm.patientId || uhid,
                         patient_name: adm.name || 'Inpatient',
                         phone_number: adm.phone || '',
+                        address: typeof adm.address === 'string' ? adm.address : undefined,
                         uhid: uhid,
                         department: 'IPD',
                         doctor_name: docName,
@@ -284,6 +294,7 @@ function HistoricalSalesReport() {
                       patient_id: adm.patientId || uhid,
                       patient_name: adm.name || 'Inpatient (Admitted)',
                       phone_number: adm.phone || '',
+                      address: typeof adm.address === 'string' ? adm.address : undefined,
                       uhid: uhid,
                       department: 'IPD',
                       doctor_name: docName,
@@ -313,13 +324,14 @@ function HistoricalSalesReport() {
         payment_status:
           p.balance_amount === 0 ? 'PAID' : p.paid_amount > 0 ? 'PARTIAL' : 'PENDING',
       }));
-      setSalesData(result);
+      if (request === reportRequest.current) setSalesData(result);
     } catch (err) {
+      if (request !== reportRequest.current) return;
       console.error('Error fetching sales report:', err);
       setError(err instanceof Error ? err.message : 'Failed to fetch sales report');
       setSalesData([]);
     } finally {
-      setIsLoading(false);
+      if (request === reportRequest.current) setIsLoading(false);
     }
   }, [startDate, endDate, doctorNames]);
 
@@ -328,6 +340,32 @@ function HistoricalSalesReport() {
       fetchSalesReport();
     }
   }, [doctorsLoading, startDate, endDate, fetchSalesReport]);
+
+  useEffect(() => {
+    setPatientProfiles(undefined);
+    setProfileError(false);
+    if (!startDate || !salesData.length || isLoading) return;
+    let cancelled = false;
+    const subjectsByReference = new Map<string, { reference: string; patientId?: string }>();
+    for (const row of salesData) {
+      const reference = row.uhid === 'UNKNOWN' ? '' : row.uhid || '';
+      const key = reference || row.patient_id;
+      if (key && key !== 'UNKNOWN' && !subjectsByReference.has(key)) {
+        subjectsByReference.set(key, { reference: reference || key, patientId: row.patient_id });
+      }
+    }
+    const subjects = [...subjectsByReference.values()];
+    const groups = [];
+    for (let index = 0; index < subjects.length; index += 30) {
+      groups.push(convex.query(api.bills.patientSalesProfiles, { startDay: startDate, subjects: subjects.slice(index, index + 30) }));
+    }
+    Promise.all(groups).then((results) => {
+      if (!cancelled) setPatientProfiles(new Map(results.flat().map(profile => [profile.reference, profile])));
+    }).catch(() => {
+      if (!cancelled) setProfileError(true);
+    });
+    return () => { cancelled = true; };
+  }, [startDate, salesData, isLoading]);
 
   // Filter by selected doctor first for department & summary breakdowns
   const doctorScopedSales = useMemo(() => {
@@ -422,6 +460,17 @@ function HistoricalSalesReport() {
       return true;
     });
   }, [doctorScopedSales, departmentFilter, searchQuery]);
+
+  const analysisRows: PatientSalesEntry[] = displayedSales.map((row) => {
+    const reference = row.uhid === 'UNKNOWN' ? '' : row.uhid || '';
+    const profile = patientProfiles?.get(reference || row.patient_id);
+    return {
+      patientKey: profile?.patientKey || reference,
+      address: profile?.address || row.address || '',
+      cohort: profile?.cohort ?? 'Unknown history',
+      received: row.paid_amount,
+    };
+  });
 
   return (
     <div className="w-full min-h-screen px-6 pt-6 pb-6 overflow-x-hidden">
@@ -634,6 +683,18 @@ function HistoricalSalesReport() {
           </div>
         </div>
       </div>
+
+      {!isLoading && displayedSales.length > 0 && (
+        <div className="mb-6">
+          {profileError ? (
+            <p role="status" className="text-sm text-rose-700">Patient analysis could not load. Refresh the report to retry.</p>
+          ) : patientProfiles ? (
+            <PatientSalesAnalysis periodLabel="Selected period" rows={analysisRows} />
+          ) : (
+            <p role="status" className="text-sm text-slate-600">Loading patient analysis…</p>
+          )}
+        </div>
+      )}
 
       {/* Executive OPD vs IPD Revenue Comparison Matrix */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 mb-6">

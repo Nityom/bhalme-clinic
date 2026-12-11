@@ -7,6 +7,7 @@ export interface PrescriptionDraftData {
   phoneNumber: string;
   age: string;
   sex: string;
+  maritalStatus?: 'Married' | 'Unmarried' | '';
   date: string;
   email?: string;
   reference_number?: string;
@@ -39,7 +40,7 @@ export interface PrescriptionDraftData {
   referralEmail?: string;
   drawingDataUrl?: string;
   treatmentItems?: any[];
-  procedureEntry?: { name: string; price: string; quantity: number; date: string };
+  procedureEntry?: { name: string; price: string; quantity: number; date: string; surgeon?: string };
   applyConsultationCharge?: boolean;
   // Vitals
   bpSystolic?: string;
@@ -101,7 +102,7 @@ export function hasMeaningfulDraftContent(draft: Partial<PrescriptionDraftData>)
   if (Array.isArray(draft.testsRequested) && draft.testsRequested.length > 0) return true;
   if (Array.isArray(draft.treatmentItems) && draft.treatmentItems.length > 0) return true;
   if (draft.procedureEntry?.name?.trim()) return true;
-  if (draft.followupCount || draft.followupDate || draft.lmpDate || draft.eddDate || draft.gestationalWeeks || draft.gestationalDays) return true;
+  if (draft.maritalStatus || draft.followupDate || draft.lmpDate || draft.eddDate || draft.gestationalWeeks || draft.gestationalDays) return true;
   if (draft.bpSystolic || draft.bpDiastolic || draft.pulseVal || draft.heightVal || draft.weightVal || draft.bmiVal || draft.spo2Val || draft.tempVal || draft.waistHipVal) return true;
   return false;
 }

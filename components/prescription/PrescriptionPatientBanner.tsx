@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { extractDoctorSpecialty } from '@/hooks/useDoctors';
 import { api } from '@/convex/_generated/api';
+import { normalizePatientReference } from '@/convex/patientReference';
 import { VisitCategoryBadge } from '@/components/VisitCategory';
 
 const receiptCurrency = new Intl.NumberFormat('en-IN', {
@@ -38,6 +39,7 @@ interface PrescriptionPatientBannerProps {
     email?: string;
     age: string;
     sex: string;
+    maritalStatus?: string;
     date: string;
     reference_number?: string;
     de?: string;
@@ -97,13 +99,31 @@ export default function PrescriptionPatientBanner({
   const visitPayments = useQuery(
     api.patient_management.queuePayments,
     opdVisitId && patientReference
-      ? { visits: [{ id: opdVisitId, reference: patientReference }], includePaymentDetails: true }
+      ? { visits: [{ id: opdVisitId, reference: patientReference }] }
       : 'skip',
   );
   const visitPayment = visitPayments?.[0];
   const visitDetails = visitPayment && 'paymentDetails' in visitPayment ? visitPayment : undefined;
-  const payment = visitDetails?.paymentDetails;
-  const isStarred = visitDetails?.isStarred;
+  const queueTimestamp = Number(opdVisitId?.match(/^opd_(\d{13})$/)?.[1]);
+  const queueDate = Number.isFinite(queueTimestamp)
+    ? new Date(queueTimestamp).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
+    : undefined;
+  const legacyQueue = useQuery(api.opd_queue.list,
+    visitPayment && !visitDetails && patientReference ? (queueDate ? { date: queueDate } : { limit: 50 }) : 'skip',
+  );
+  const legacyVisit = legacyQueue?.find((item) => item.queue_id === opdVisitId &&
+    normalizePatientReference(item.uhid) === normalizePatientReference(patientReference || ''));
+  const legacyPaid = legacyVisit?.paymentStatus === 'PAID' ? legacyVisit.consultationFee ?? 0 : 0;
+  const paid = Math.max(visitPayment?.paid ?? 0, legacyPaid);
+  const legacyMode = paid > 0 && paid === legacyPaid ? legacyVisit?.paymentMode : undefined;
+  const legacyExempt = paid === 0 && (visitPayment?.due ?? 0) === 0 && legacyVisit?.paymentMode === 'Free / Exempt';
+  const payment = visitDetails?.paymentDetails ?? (paid > 0 || legacyExempt ? {
+    received: paid,
+    isExempt: legacyExempt,
+    methods: legacyMode ? [{ mode: legacyMode, amount: paid }] : [],
+  } : undefined);
+  const visitCategory = visitDetails?.visitCategory ?? legacyVisit?.visitCategory;
+  const isStarred = visitDetails?.isStarred ?? (legacyVisit ? legacyVisit.isStarred ?? false : undefined);
   const starLabel = isStarred ? 'Remove star from OPD visit' : 'Star OPD visit';
 
   const toggleStar = async () => {
@@ -235,7 +255,7 @@ export default function PrescriptionPatientBanner({
               >
                 <Edit2 className="w-3.5 h-3.5" />
               </button>
-              {visitDetails && <VisitCategoryBadge category={visitDetails.visitCategory} />}
+              {visitCategory && <VisitCategoryBadge category={visitCategory} />}
               {payment && (
                 <span className="inline-flex max-w-full flex-wrap items-center gap-x-1.5 gap-y-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-xs text-slate-700">
                   <ReceiptText aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-emerald-700" />
@@ -247,6 +267,19 @@ export default function PrescriptionPatientBanner({
             {starError && <p role="alert" className="mt-1 text-xs text-red-700">{starError}</p>}
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-semibold text-slate-500 mt-1">
               <span className="whitespace-nowrap">{formData.sex === 'Female' ? '♀ Female' : formData.sex === 'Male' ? '♂ Male' : (formData.sex || 'Female')}</span>
+              {(formData.sex === 'Female' || isGynae) && (
+                <select
+                  aria-label="Marital status"
+                  name="maritalStatus"
+                  value={formData.maritalStatus || ''}
+                  onChange={handleChange}
+                  className="max-w-full rounded-md border border-slate-200 bg-white px-2 py-1 text-slate-700 focus:border-emerald-500"
+                >
+                  <option value="">Marital status</option>
+                  <option value="Married">Married</option>
+                  <option value="Unmarried">Unmarried</option>
+                </select>
+              )}
               <span aria-hidden="true">•</span>
               <span className="whitespace-nowrap">{formatDateDisplay(formData.date) || 'Today'}</span>
               <span aria-hidden="true">•</span>

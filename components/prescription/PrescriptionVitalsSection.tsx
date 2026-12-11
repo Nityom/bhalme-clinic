@@ -31,7 +31,7 @@ interface PrescriptionVitalsSectionProps {
   setGestationalDays: (v: string) => void;
   onResetVitals?: () => void;
   onRestorePreviousVitals?: () => void;
-  isGynae?: boolean;
+  showAntenatalControls?: boolean;
   showObstetrics?: boolean;
   setShowObstetrics?: (v: boolean) => void;
 }
@@ -64,7 +64,7 @@ export default function PrescriptionVitalsSection({
   setGestationalDays,
   onResetVitals,
   onRestorePreviousVitals,
-  isGynae = false,
+  showAntenatalControls = false,
   showObstetrics: propShowObstetrics,
   setShowObstetrics: propSetShowObstetrics,
 }: PrescriptionVitalsSectionProps) {
@@ -249,7 +249,7 @@ export default function PrescriptionVitalsSection({
         </div>
 
         {/* Antenatal & Obstetrics Vitals are only relevant to gynaecology. */}
-        {isGynae && showObstetrics && (
+        {showAntenatalControls && showObstetrics && (
           <div className="mt-3 p-3 rounded-xl border border-pink-200 bg-rose-50/50 shadow-xs transition-all">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
               <div className="flex items-center gap-2">
@@ -350,7 +350,7 @@ export default function PrescriptionVitalsSection({
         )}
 
         {/* Option to restore / re-add Obstetrics & Antenatal Record if removed */}
-        {isGynae && !showObstetrics && (
+        {showAntenatalControls && !showObstetrics && (
           <div className="mt-2.5 flex items-center justify-between px-3 py-2 rounded-lg border border-dashed border-pink-200 bg-pink-50/40">
             <span className="text-xs font-medium text-pink-900">
               Obstetrics &amp; Antenatal Record removed for this prescription.

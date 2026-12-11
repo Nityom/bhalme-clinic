@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useRef, useState, useEffect, useCallback } from 'react';
-import { PenTool, Eraser, Paperclip, FilePlus, Image as ImageIcon, Maximize2, Minimize2, Trash2, LayoutTemplate, Undo2, Redo2 } from 'lucide-react';
+import { PenTool, Eraser, Paperclip, FilePlus, Image as ImageIcon, Maximize2, Minimize2, Trash2, LayoutTemplate, Undo2, Redo2, Printer } from 'lucide-react';
 
 import { DRAWING_BOARD_PRESETS } from '@/lib/drawingTemplates';
 import SectionTemplatePicker from '@/components/SectionTemplatePicker';
@@ -9,6 +9,7 @@ import SectionTemplatePicker from '@/components/SectionTemplatePicker';
 interface HealthPlixDrawingBoardProps {
   value?: string; // Data URL of the drawing
   onChange?: (dataUrl: string) => void;
+  onPrint?: () => void;
   storageKey?: string | null; // Optional custom key for localStorage persistence
   category?: string;
 }
@@ -16,6 +17,7 @@ interface HealthPlixDrawingBoardProps {
 export default function HealthPlixDrawingBoard({
   value,
   onChange,
+  onPrint,
   storageKey = 'bhalme_drawing_local_board',
   category,
 }: HealthPlixDrawingBoardProps) {
@@ -85,11 +87,7 @@ export default function HealthPlixDrawingBoard({
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, targetWidth, targetHeight);
 
-      if (mode === 'fill-width' && img.width > 0) {
-        const drawH = targetWidth * (img.height / img.width);
-        const offsetY = (targetHeight - drawH) / 2;
-        ctx.drawImage(img, 0, offsetY, targetWidth, drawH);
-      } else if (img.width > 0 && img.height > 0) {
+      if (img.width > 0 && img.height > 0) {
         const hRatio = targetWidth / img.width;
         const vRatio = targetHeight / img.height;
         const ratio = Math.min(hRatio, vRatio);
@@ -778,7 +776,7 @@ export default function HealthPlixDrawingBoard({
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
           {/* Upload / Attach Image Button (Stored strictly in local storage) */}
           <button
             type="button"
@@ -792,6 +790,17 @@ export default function HealthPlixDrawingBoard({
             <Paperclip className="w-3.5 h-3.5" />
             <span>{hasAttachedImage ? 'Change Image' : 'Attach Image'}</span>
           </button>
+
+          {onPrint && value && (
+            <button
+              type="button"
+              onClick={onPrint}
+              className="flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
+            >
+              <Printer aria-hidden="true" className="size-3.5" />
+              Print Drawing
+            </button>
+          )}
 
           {/* Delete Image button */}
           {hasAttachedImage && (

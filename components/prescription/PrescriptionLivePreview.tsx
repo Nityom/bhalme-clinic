@@ -1,13 +1,11 @@
 'use client';
 
 import React from 'react';
-import { DosageSchedule, MedicineEntry } from '@/services/prescription';
-import { calculateMedicineQuantity } from '@/lib/medicineQuantity';
-import { getTimingFromDosage } from '@/lib/prescriptionUtils';
+import type { MedicineEntry } from '@/services/prescription';
+import { PrescriptionPrintMedicines, PrescriptionPrintPatientHeader } from './PrescriptionPrintDetails';
 import { DoctorOption } from './PrescriptionDoctorSignatureCard';
 import { getBundledDoctorSignature, resolveDoctorSignature } from '@/lib/doctorSignature';
 import { hospitalConfig, getDoctorProfile } from '@/config/hospital';
-import { formatMedicineWhere } from '@/lib/medicineSearch';
 import { extractDoctorSpecialty } from '@/hooks/useDoctors';
 import { transliteratePrescriptionDisplay, transliteratePrescriptionText, type PrescriptionPrintLanguage } from '@/lib/prescriptionPrintLanguage';
 import { formatReferralEntryDisplay, parseReferralsFromLegacyFields } from '@/lib/clinicalStructuredText';
@@ -356,141 +354,25 @@ function PrescriptionLivePreviewContent({
     if (enabledSections && enabledSections.drawing_board === false) return null;
     if (!drawingDataUrl || (!drawingDataUrl.startsWith('data:image') && !drawingDataUrl.startsWith('http') && drawingDataUrl.length < 500)) return null;
     return (
-      <div key="drawing_board" className="py-2 flex items-center gap-3 border-b border-dashed border-slate-300">
-        <span className="font-extrabold text-black uppercase text-[10px] tracking-wider shrink-0">
-          Clinical Sketch:
-        </span>
+      <div key="drawing_board" className="my-2 break-inside-avoid">
         <img
           src={drawingDataUrl}
-          alt="Clinical Sketch"
-          className="max-h-20 max-w-[180px] object-contain border border-slate-200 rounded bg-white shadow-2xs"
+          alt="Drawing Board image"
+          className="block h-auto w-full max-h-[130mm] object-contain object-left-top"
         />
       </div>
     );
   };
 
-  const renderMedicines = () => {
-    if (enabledSections && enabledSections.medicines === false) return null;
-    return (
-      <div key="medicines" className="mt-1.5">
-        <div className="font-serif italic font-bold text-base text-slate-900 leading-tight mb-0.5">
-          ℞
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-left">
-            <thead>
-              <tr className="border-b-2 border-slate-400 text-xs font-bold text-slate-700">
-                <th className="py-2 px-1 text-left w-[36%]">Medicine</th>
-                <th className="py-2 px-1 text-center w-[14%]">Dosage</th>
-                <th className={`py-2 px-2 text-left ${isGyno ? 'w-[38%]' : 'w-[24%]'}`}>
-                  {isGyno ? 'Timing - Freq. - Duration' : 'Timing'}
-                </th>
-                <th className={`py-2 px-1 ${isGyno ? 'text-center w-[12%]' : 'text-left px-2 w-[26%]'}`}>
-                  {isGyno ? 'Qty' : 'Freq. - Duration'}
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200 text-xs">
-              {medicines.length > 0 ? (
-                medicines.map((med, index) => {
-                  const schedules: DosageSchedule[] = med.schedules?.length ? med.schedules : [{
-                    dosage: med.dosage,
-                    time: med.time,
-                    when: med.when,
-                    where: med.where,
-                    frequency: med.frequency,
-                    duration: med.duration,
-                    notes: med.note,
-                  }];
-
-                  const scheduleItems = schedules.map((schedule) => {
-                    const isBefore = (schedule.when || med.when || '').toLowerCase().includes('before') || (schedule.when || med.when || '').includes('आधी') || (schedule.when || med.when || '').includes('पूर्वी');
-                    let timing = schedule.notes || [schedule.time, schedule.when].filter(Boolean).join(' • ') || med.timing || getTimingFromDosage(schedule.dosage || med.dosage, schedule.when || med.when);
-                    if (isBefore && timing) {
-                      timing = timing
-                        .replace(/जेवणानंतर/g, 'जेवणाआधी')
-                        .replace(/नाश्त्यानंतर/g, 'नाश्त्याआधी')
-                        .replace(/जेवणापूर्वी/g, 'जेवणाआधी')
-                        .replace(/नाश्त्यापूर्वी/g, 'नाश्त्याआधी');
-                    }
-                    const whereText = formatMedicineWhere(schedule.where ?? med.where);
-                    const fullTiming = [timing, whereText].filter(Boolean).join(' • ');
-                    const freqDur = [schedule.frequency, schedule.duration].filter(Boolean).join(' • ');
-                    return { timing: fullTiming, freqDur };
-                  });
-
-                  return (
-                    <tr key={index} className="align-top">
-                      {/* Medicine Details */}
-                      <td className="py-2 px-1">
-                        <div className="font-extrabold text-sm text-black tracking-wide uppercase">
-                          {index + 1}) &nbsp;{med.name || 'Not specified'}
-                        </div>
-                      </td>
-
-                      {/* Dosage */}
-                      <td className="py-2 px-1 text-center font-bold text-xs text-slate-900">
-                        {(med.schedules?.length ? med.schedules : [{ dosage: med.dosage }]).map((schedule, scheduleIndex) => (
-                          <div key={scheduleIndex}>{schedule.dosage ? schedule.dosage.replace(/\s*[-–—]\s*/g, '-').trim() : '—'}</div>
-                        ))}
-                      </td>
-
-                      {/* Timing (or Timing - Frequency - Duration for Gynae) */}
-                      <td className="py-2 px-2 text-xs font-semibold text-slate-900">
-                        <div className="space-y-1">
-                          {scheduleItems.map((item, scheduleIndex) => (
-                            <div key={scheduleIndex}>
-                              {item.timing ? <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">{item.timing}</span> : (!isGyno && <span>—</span>)}
-                              {isGyno && item.freqDur && (
-                                <span className={item.timing ? 'block text-slate-700' : ''}>{item.freqDur}</span>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      </td>
-
-                      {/* Quantity (Gynae) or Freq. - Duration (Ortho) */}
-                      {isGyno ? (
-                        <td className="py-2 px-1 text-center font-bold text-xs text-slate-900">
-                          {(() => {
-                            const qty = typeof med.quantity === 'number' && med.quantity > 0
-                              ? med.quantity
-                              : calculateMedicineQuantity(med);
-                            return qty !== undefined && qty !== null && !isNaN(Number(qty)) ? qty : '—';
-                          })()}
-                        </td>
-                      ) : (
-                        <td className="py-2 px-2 text-left font-semibold text-xs text-slate-800">
-                          <div className="space-y-1">
-                            {scheduleItems.map((item, scheduleIndex) => (
-                              <div key={scheduleIndex}>{item.freqDur || '—'}</div>
-                            ))}
-                          </div>
-                        </td>
-                      )}
-                    </tr>
-                  );
-                })
-              ) : (
-                <tr>
-                  <td colSpan={4} className="text-center py-6 text-slate-400 italic">
-                    No medications added yet. Add medicines from the form above.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    );
-  };
+  const renderMedicines = () => enabledSections?.medicines !== false && (
+    <PrescriptionPrintMedicines key="medicines" medicines={medicines} includeQuantity={isGyno} />
+  );
 
   const renderClinicalNotes = () => {
     if (enabledSections && enabledSections.clinical_notes === false) return null;
     const allInvestigations = [
       investigationText || formData.investigation,
-      ...(testsRequested || []).map((t) => `${t.name}${t.by_when && t.by_when !== 'Next Visit' ? ` (By: ${t.by_when})` : ''}`),
+      ...(testsRequested || []).map((t) => `${t.name.toUpperCase()}${t.by_when && t.by_when !== 'Next Visit' ? ` (By: ${t.by_when})` : ''}`),
     ].filter(Boolean).join(', ');
 
     const hasAnyNote = !!(formData.advice || procedureAdvice || dietExercise || referralText || allInvestigations || pastMedication || systemicExam || generalExam);
@@ -621,7 +503,7 @@ function PrescriptionLivePreviewContent({
           <div>
             <h2 className="text-2xl font-bold text-slate-800">Prescription Preview</h2>
             <p className="text-xs text-slate-500">
-              Exact print representation as printed on hospital letterhead (renders in your custom dynamic order)
+              Review the prescription sections before printing.
             </p>
           </div>
           <button
@@ -662,7 +544,7 @@ function PrescriptionLivePreviewContent({
 
         {/* Official Bhalme Clinic Letterhead Header + Wave Pattern from PDF */}
         {includeHeaderFooter && (
-          <div className="relative z-10 w-full">
+          <div className="relative z-10 aspect-[2162/495] w-full overflow-hidden">
             <img
               src="/bhalme_letterhead_header.png"
               alt="Bhalme Clinic — Dr. Nitin Bhalme & Dr. Minal Bhalme"
@@ -673,33 +555,16 @@ function PrescriptionLivePreviewContent({
 
         {/* Inner Sheet Body */}
         <div className={`relative z-10 flex-1 flex flex-col ${includeHeaderFooter ? 'px-5 sm:px-8 pt-2 pb-3' : ''}`}>
-          {/* Patient Bar */}
-          <div className="flex flex-wrap justify-between items-center py-2 text-xs sm:text-sm font-bold text-black border-b border-[#e1c8b2]">
-            <div className="flex-1 min-w-[240px]">
-              <span>{formData.reference_number || patientReferenceNumber || 'BNH0001'}</span>
-              {formData.token ? (
-                <span className="ml-1 px-1.5 py-0.5 bg-amber-50 text-[#c02222] rounded border border-[#e1c8b2] text-[10px] font-black">
-                  Token #{formData.token}
-                </span>
-              ) : null}{' '}
-              :{' '}
-              <span>MR./MS. {(formData.patientName || 'PATIENT NAME').toUpperCase()}</span>{' '}
-              <span className="font-medium text-slate-700">
-                ({formData.age ? `${formData.age} Y` : '—'}
-                {formData.age && formData.sex ? ', ' : ''}
-                {formData.sex || ''})
-              </span>
-              {formData.phoneNumber ? (
-                <span className="font-normal text-slate-600"> - Ph: {formData.phoneNumber}</span>
-              ) : (
-                ''
-              )}
-            </div>
-            <div className="whitespace-nowrap font-bold text-slate-900">
-              Date:{' '}
-              {formatPrescriptionDate(formData.date || new Date().toISOString().slice(0, 10))}
-            </div>
-          </div>
+          <PrescriptionPrintPatientHeader patient={{
+            name: formData.patientName,
+            age: formData.age,
+            sex: formData.sex,
+            maritalStatus: formData.maritalStatus,
+            phone: formData.phoneNumber,
+            reference: formData.reference_number || patientReferenceNumber,
+            address: formData.patientAddress,
+            date: formatPrescriptionDate(formData.date || ''),
+          }} />
 
           {/* Dynamic Medical Body Sections in Custom User Order */}
           <div className="space-y-1.5 mt-2">

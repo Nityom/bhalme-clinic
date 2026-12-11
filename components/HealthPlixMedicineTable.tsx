@@ -17,15 +17,20 @@ import {
   Layers,
   Clock,
   Undo2,
+  GripVertical,
+  ListChecks,
 } from 'lucide-react';
 import MedicineSearchInput from './MedicineSearchInput';
 import styles from './PrescriptionMedicineTable.module.css';
+import MedicineGridPopup from './prescription/MedicineGridPopup';
+import { getFieldSuggestions, recordFieldHistory } from '@/lib/clinicalFieldPairs';
 import PrescriptionNoteInput from './prescription/PrescriptionNoteInput';
 import SectionTemplatePicker from './SectionTemplatePicker';
 import { Medicine } from '@/services/medicine';
 import { parseMedicineCodeAndName } from '@/lib/medicineSearch';
 import { findMasterMedicine } from '@/services/defaultMedicinesCatalog';
 import { MedicineEntry, DosageSchedule } from '@/services/prescription';
+import { medicineEndDate as calculateEndDate } from '@/lib/prescriptionUtils';
 import { calculateMedicineQuantity } from '@/lib/medicineQuantity';
 import {
   CLINICAL_SECTION_PRESETS,
@@ -51,7 +56,7 @@ interface HealthPlixMedicineTableProps {
 }
 
 const medicineColumns = [
-  ['#', 40], ['Medicine', 218], ['Dosage', 84], ['Unit', 60], ['Time', 96],
+  ['#', 52], ['Medicine', 218], ['Dosage', 84], ['Unit', 60], ['Time', 96],
   ['When', 105], ['Where', 83], ['Frequency', 108], ['Duration', 82],
   ['Dates', 126], ['Details', 108], ['Notes', 204], ['Qty', 56], ['', 44],
 ] as const;
@@ -149,6 +154,76 @@ const WHERE_OPTIONS = [
   'eyelids',
   'oral',
 ];
+function MedicineWhereInput({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const anchor = useRef<HTMLDivElement>(null);
+  const picker = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const listId = React.useId();
+  const selected = value.split(/[,;]+/).map(site => site.trim()).filter(Boolean);
+  const options = Array.from(new Set([
+    ...getFieldSuggestions('medicines', 'where', WHERE_OPTIONS.filter(Boolean)),
+    ...selected,
+  ]));
+  useEffect(() => {
+    if (!open) return;
+    const closeOutside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !anchor.current?.contains(event.target) && !picker.current?.contains(event.target)) setOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpen(false);
+        anchor.current?.querySelector('button')?.focus();
+      }
+    };
+    document.addEventListener('pointerdown', closeOutside);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [open]);
+  return (
+    <div ref={anchor} className="flex min-w-0 items-center">
+      <input
+        type="text"
+        aria-label="Where"
+        value={value}
+        onChange={event => onChange(event.target.value)}
+        onBlur={() => selected.forEach(site => recordFieldHistory('medicines', 'where', site))}
+        list={listId}
+        title={value}
+        className="min-h-7 w-full min-w-0 bg-transparent px-1.5 text-xs focus:bg-emerald-50 focus:outline-none"
+      />
+      <datalist id={listId}>{options.map(site => <option key={site} value={site} />)}</datalist>
+      <button type="button" aria-label="Choose multiple application sites" aria-expanded={open} onClick={() => setOpen(!open)}
+        className="shrink-0 p-0.5 text-emerald-700 hover:bg-emerald-50">
+        <ListChecks aria-hidden="true" className="h-3.5 w-3.5" />
+      </button>
+      {open && (
+        <MedicineGridPopup anchor={anchor}>
+          <div ref={picker} className="space-y-2 p-3" role="group" aria-label="Application sites">
+            <div className="grid grid-cols-2 gap-2">
+              {options.map(site => {
+                const active = selected.some(entry => entry.toLowerCase() === site.toLowerCase());
+                return (
+                  <label key={site} className="flex items-center gap-1.5 text-xs">
+                    <input type="checkbox" checked={active} onChange={() => {
+                      const updated = active ? selected.filter(entry => entry.toLowerCase() !== site.toLowerCase()) : [...selected, site];
+                      onChange(updated.join(', '));
+                    }} />
+                    {site}
+                  </label>
+                );
+              })}
+            </div>
+            <button type="button" className="text-xs font-semibold text-emerald-800" onClick={() => setOpen(false)}>Done</button>
+          </div>
+        </MedicineGridPopup>
+      )}
+    </div>
+  );
+}
+
 const FREQUENCY_OPTIONS = ['daily', 'alternate day', 'twice a week', 'thrice a week', 'weekly', 'once a month', 'SOS', 'STAT'];
 const DURATION_OPTIONS = ['3 days', '5 days', '7 days', '10 days', '15 days', '21 days', '25 days', '1 month', '2 months', '3 months'];
 
@@ -344,33 +419,6 @@ function formatToDisplayDate(dateStr: string | undefined): string {
   return `${day}/${month}/${year}`;
 }
 
-// Helper to compute end date given a start date and duration string
-function calculateEndDate(startDateStr: string | undefined, durationStr: string | undefined): string {
-  const baseDate = startDateStr ? new Date(startDateStr) : new Date();
-  if (isNaN(baseDate.getTime())) return '';
-  if (!durationStr) return '';
-
-  let daysToAdd = 0;
-  const matchNum = durationStr.match(/\d+/);
-  if (matchNum) {
-    const num = parseInt(matchNum[0], 10);
-    if (/month/i.test(durationStr)) {
-      daysToAdd = num * 30;
-    } else if (/week/i.test(durationStr)) {
-      daysToAdd = num * 7;
-    } else {
-      daysToAdd = num;
-    }
-  }
-
-  if (daysToAdd === 0) return '';
-  const endDate = new Date(baseDate.getTime() + daysToAdd * 24 * 60 * 60 * 1000);
-  const yyyy = endDate.getFullYear();
-  const mm = String(endDate.getMonth() + 1).padStart(2, '0');
-  const dd = String(endDate.getDate()).padStart(2, '0');
-  return `${yyyy}-${mm}-${dd}`;
-}
-
 function normalizePresetMedicines(rawList: any[], baseDate?: string): MedicineEntry[] {
   if (!Array.isArray(rawList)) return [];
   const validBase = baseDate ?? new Date().toISOString().slice(0, 10);
@@ -451,12 +499,12 @@ export default function HealthPlixMedicineTable({
 }: HealthPlixMedicineTableProps) {
   const [columnWidths, setColumnWidths] = useState<number[]>(() => medicineColumns.map(([, width]) => width));
   const [columnsSized, setColumnsSized] = useState(false);
-  const resizeGesture = useRef<{ index: number; x: number; widths: number[] } | null>(null);
+  const resizeGesture = useRef<{ index: number; x: number; widths: number[]; scale: number } | null>(null);
   const gridWidth = columnWidths.reduce((total, width) => total + width, 0);
 
   function displayedColumnWidths(handle: HTMLDivElement) {
     const header = handle.closest('tr');
-    return Array.from(header?.cells ?? []).map((cell) => Math.round(cell.getBoundingClientRect().width));
+    return Array.from(header?.cells ?? []).map((cell) => cell.offsetWidth);
   }
 
   function resizeColumn(widths: number[], index: number, delta: number) {
@@ -467,6 +515,14 @@ export default function HealthPlixMedicineTable({
       : width));
   }
 
+  const [medicineDropTarget, setMedicineDropTarget] = useState<number | null>(null);
+  const moveMedicine = (from: number, to: number) => {
+    if (from === to || !medicines[from] || !medicines[to]) return;
+    const reordered = [...medicines];
+    reordered.splice(to, 0, ...reordered.splice(from, 1));
+    setEditingCompositionIndex(null);
+    onChange(reordered);
+  };
   const [editingCompositionIndex, setEditingCompositionIndex] = useState<number | null>(null);
   const [compositionDraft, setCompositionDraft] = useState<string>('');
   const [hasEditedNotes, setHasEditedNotes] = useState(false);
@@ -1040,11 +1096,13 @@ export default function HealthPlixMedicineTable({
                       onPointerDown={(event) => {
                         if (event.button !== 0) return;
                         event.currentTarget.setPointerCapture(event.pointerId);
-                        resizeGesture.current = { index, x: event.clientX, widths: displayedColumnWidths(event.currentTarget) };
+                        const column = event.currentTarget.closest('th');
+                        const scale = column?.offsetWidth ? column.getBoundingClientRect().width / column.offsetWidth : 1;
+                        resizeGesture.current = { index, x: event.clientX, widths: displayedColumnWidths(event.currentTarget), scale };
                       }}
                       onPointerMove={(event) => {
                         const resize = resizeGesture.current;
-                        if (resize?.index === index) resizeColumn(resize.widths, index, event.clientX - resize.x);
+                        if (resize?.index === index) resizeColumn(resize.widths, index, (event.clientX - resize.x) / resize.scale);
                       }}
                       onLostPointerCapture={() => { resizeGesture.current = null; }}
                       onKeyDown={(event) => {
@@ -1071,10 +1129,49 @@ export default function HealthPlixMedicineTable({
                     return (
                       <tr
                         key={`${medIndex}_${schIndex}`}
-                        className={isFirstSchedule ? undefined : styles.additionalRow}
+                        onDragOver={event => {
+                          if (!event.dataTransfer.types.includes('application/x-rx-medicine')) return;
+                          event.preventDefault();
+                          event.stopPropagation();
+                          event.dataTransfer.dropEffect = 'move';
+                          setMedicineDropTarget(medIndex);
+                        }}
+                        onDrop={event => {
+                          if (!event.dataTransfer.types.includes('application/x-rx-medicine')) return;
+                          event.preventDefault();
+                          event.stopPropagation();
+                          moveMedicine(Number(event.dataTransfer.getData('application/x-rx-medicine')), medIndex);
+                          setMedicineDropTarget(null);
+                        }}
+                        className={`${isFirstSchedule ? '' : styles.additionalRow} ${medicineDropTarget === medIndex ? 'bg-emerald-100' : ''}`}
                       >
                         {/* 1. Medicine Name & Composition with '+' Button in cell */}
-                        {isFirstSchedule && <td rowSpan={schedules.length} className={styles.number}>{medIndex + 1}</td>}
+                        {isFirstSchedule && (
+                          <td rowSpan={schedules.length} className={styles.number}>
+                            <div className="inline-flex items-center gap-0.5">
+                              <button
+                                type="button"
+                                draggable
+                                aria-label={`Reorder ${med.name}`}
+                                title="Drag to reorder or use Alt + ↑ / ↓"
+                                className="cursor-grab p-0.5 text-slate-500 hover:text-emerald-700 active:cursor-grabbing"
+                                onDragStart={event => {
+                                  event.dataTransfer.setData('application/x-rx-medicine', String(medIndex));
+                                  event.dataTransfer.effectAllowed = 'move';
+                                }}
+                                onDragEnd={() => setMedicineDropTarget(null)}
+                                onKeyDown={event => {
+                                  if (!event.altKey || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
+                                  event.preventDefault();
+                                  moveMedicine(medIndex, medIndex + (event.key === 'ArrowUp' ? -1 : 1));
+                                }}
+                              >
+                                <GripVertical aria-hidden="true" className="h-3.5 w-3.5" />
+                              </button>
+                              {medIndex + 1}
+                            </div>
+                          </td>
+                        )}
                         <td className={styles.medicine}>
                           {isFirstSchedule ? (
                             <div className="flex items-start justify-between gap-1.5">
@@ -1237,22 +1334,7 @@ export default function HealthPlixMedicineTable({
 
                         {/* 6. Where */}
                         <td data-label="Where" className="align-top">
-                          <input
-                            type="text"
-                            aria-label="Where"
-                            value={sch.where || ''}
-                            onChange={(e) =>
-                              handleUpdateSchedule(medIndex, schIndex, 'where', e.target.value)
-                            }
-                            placeholder=""
-                            list={`where-list-${medIndex}-${schIndex}`}
-                            className="w-full h-full min-h-7 px-1.5 py-0.5 bg-transparent text-slate-800 text-xs font-medium focus:bg-emerald-50/50 focus:outline-none transition placeholder:text-slate-300 placeholder:text-xs"
-                          />
-                          <datalist id={`where-list-${medIndex}-${schIndex}`}>
-                            {WHERE_OPTIONS.map((opt) => (
-                              <option key={opt} value={opt} />
-                            ))}
-                          </datalist>
+                          <MedicineWhereInput value={sch.where || ''} onChange={value => handleUpdateSchedule(medIndex, schIndex, 'where', value)} />
                         </td>
 
                         {/* 7. Frequency */}

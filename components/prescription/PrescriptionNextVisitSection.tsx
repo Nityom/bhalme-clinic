@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { Calendar, CheckCircle2 } from 'lucide-react';
-import { getFollowupDayInfo } from '@/lib/prescriptionUtils';
+import { addPrescriptionInterval, getFollowupDayInfo } from '@/lib/prescriptionUtils';
 
 interface PrescriptionNextVisitSectionProps {
   followupCount: string;
@@ -10,6 +10,8 @@ interface PrescriptionNextVisitSectionProps {
   followupUnit: 'Days' | 'Weeks' | 'Months';
   setFollowupUnit: (unit: 'Days' | 'Weeks' | 'Months') => void;
   followupDate: string;
+  prescriptionDate: string;
+  isAutomatic: boolean;
   onUpdateFollowupDate: (date: string) => void;
 }
 
@@ -19,20 +21,12 @@ export default function PrescriptionNextVisitSection({
   followupUnit,
   setFollowupUnit,
   followupDate,
+  prescriptionDate,
+  isAutomatic,
   onUpdateFollowupDate,
 }: PrescriptionNextVisitSectionProps) {
   const calculateAndSetDate = (countStr: string, unit: 'Days' | 'Weeks' | 'Months') => {
-    const num = parseInt(countStr, 10);
-    if (!isNaN(num) && num > 0) {
-      const d = new Date();
-      if (unit === 'Days') d.setDate(d.getDate() + num);
-      else if (unit === 'Weeks') d.setDate(d.getDate() + num * 7);
-      else if (unit === 'Months') d.setMonth(d.getMonth() + num);
-      const yyyy = d.getFullYear();
-      const mm = String(d.getMonth() + 1).padStart(2, '0');
-      const dd = String(d.getDate()).padStart(2, '0');
-      onUpdateFollowupDate(`${yyyy}-${mm}-${dd}`);
-    }
+    onUpdateFollowupDate(addPrescriptionInterval(prescriptionDate, Number(countStr), unit));
   };
 
   const handleApplyPreset = (count: string, unit: 'Days' | 'Weeks' | 'Months') => {
@@ -107,6 +101,7 @@ export default function PrescriptionNextVisitSection({
           <Calendar className="w-4 h-4 text-emerald-600" />
           <input
             type="date"
+            aria-label="Next visit date"
             value={followupDate}
             onChange={(e) => onUpdateFollowupDate(e.target.value)}
             className="bg-transparent font-semibold text-slate-800 text-sm focus:outline-none cursor-pointer"
@@ -133,19 +128,19 @@ export default function PrescriptionNextVisitSection({
               </div>
               <p className="text-xs text-emerald-800 mt-0.5 flex items-center gap-1 font-medium">
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                <span>Next consultation scheduled on <strong>{dayInfo.dayNameEn}</strong> ({dayInfo.dayNameMr})</span>
+                <span>{isAutomatic ? 'Automatically calculated from the last medicine end date' : `Next consultation scheduled on ${dayInfo.dayNameEn} (${dayInfo.dayNameMr})`}</span>
               </p>
             </div>
           </div>
 
-          <button
+          {!isAutomatic && <button
             type="button"
             onClick={() => onUpdateFollowupDate('')}
             className="text-xs font-semibold text-slate-500 hover:text-rose-600 transition cursor-pointer px-2.5 py-1 hover:bg-white rounded-md border border-transparent hover:border-slate-200"
             title="Clear next visit date"
           >
-            Clear Date
-          </button>
+            Reset Date
+          </button>}
         </div>
       ) : (
         <div className="mt-3 p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-500 flex items-center gap-2">

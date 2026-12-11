@@ -248,3 +248,60 @@ export function calculateMedicineQuantity(dosage: string, duration: string): num
   return pillsPerDay * numberOfDays;
 }
 
+
+export function addPrescriptionInterval(date: string, count: number, unit: 'Days' | 'Weeks' | 'Months' = 'Days'): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isSafeInteger(count) || count <= 0) return '';
+  const result = new Date(`${date}T00:00:00Z`);
+  if (Number.isNaN(result.getTime()) || result.toISOString().slice(0, 10) !== date) return '';
+  if (unit === 'Months') {
+    const day = result.getUTCDate();
+    result.setUTCDate(1);
+    result.setUTCMonth(result.getUTCMonth() + count);
+    const lastDay = new Date(result.getTime());
+    lastDay.setUTCMonth(lastDay.getUTCMonth() + 1, 0);
+    result.setUTCDate(Math.min(day, lastDay.getUTCDate()));
+  } else {
+    result.setUTCDate(result.getUTCDate() + count * (unit === 'Weeks' ? 7 : 1));
+  }
+  return Number.isNaN(result.getTime()) ? '' : result.toISOString().slice(0, 10);
+}
+
+export function medicineEndDate(start: string | undefined, duration: string | undefined): string {
+  if (!start || !duration || /^\s*(?:SOS|STAT|as needed)\b/i.test(duration)) return '';
+  return addPrescriptionInterval(start, parseDuration(duration));
+}
+
+type MedicineCourse = { start_from?: string; to_date?: string; duration?: string };
+
+export function lastMedicineEndDate(medicines: (MedicineCourse & { schedules?: MedicineCourse[] })[], date: string): string {
+  let latest = '';
+  for (const medicine of medicines) {
+    for (const course of medicine.schedules?.length ? medicine.schedules : [medicine]) {
+      const end = course.to_date || medicineEndDate(course.start_from || medicine.start_from || date, course.duration);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(end) && end > latest) latest = end;
+    }
+  }
+  return latest;
+}
+
+export function rebaseMedicineDates<T extends MedicineCourse & { schedules?: MedicineCourse[] }>(
+  medicines: T[],
+  previousVisitDate: string,
+  newVisitDate: string,
+): T[] {
+  const daysBetween = (first: string, second: string) => Math.round(
+    (Date.parse(second) - Date.parse(first)) / 86_400_000,
+  );
+  const rebase = (course: MedicineCourse) => {
+    const offset = course.start_from ? daysBetween(previousVisitDate, course.start_from) : 0;
+    const start = offset > 0 ? addPrescriptionInterval(newVisitDate, offset) : newVisitDate;
+    const savedDuration = course.start_from && course.to_date ? daysBetween(course.start_from, course.to_date) : 0;
+    const end = savedDuration > 0 ? addPrescriptionInterval(start, savedDuration) : medicineEndDate(start, course.duration);
+    return { start_from: start, to_date: end };
+  };
+  return medicines.map((medicine) => ({
+    ...medicine,
+    ...rebase(medicine),
+    schedules: medicine.schedules?.map((course) => ({ ...course, ...rebase(course) })),
+  }));
+}

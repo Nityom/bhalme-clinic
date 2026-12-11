@@ -15,6 +15,7 @@ import type * as bills from "../bills.js";
 import type * as clinicArchive from "../clinicArchive.js";
 import type * as clinicArchiveDb from "../clinicArchiveDb.js";
 import type * as clinicArchiveModel from "../clinicArchiveModel.js";
+import type * as clinicDate from "../clinicDate.js";
 import type * as clinical_field_memory from "../clinical_field_memory.js";
 import type * as clinical_templates from "../clinical_templates.js";
 import type * as consumables from "../consumables.js";
@@ -28,6 +29,8 @@ import type * as ipd from "../ipd.js";
 import type * as material_transactions from "../material_transactions.js";
 import type * as medicines from "../medicines.js";
 import type * as opd_queue from "../opd_queue.js";
+import type * as patientReference from "../patientReference.js";
+import type * as patientSales from "../patientSales.js";
 import type * as patient_management from "../patient_management.js";
 import type * as patients from "../patients.js";
 import type * as paymentValidation from "../paymentValidation.js";
@@ -39,6 +42,7 @@ import type * as registers from "../registers.js";
 import type * as staff from "../staff.js";
 import type * as stockists from "../stockists.js";
 import type * as treatment_links from "../treatment_links.js";
+import type * as visitCategory from "../visitCategory.js";
 
 import type {
   ApiFromModules,
@@ -54,6 +58,7 @@ declare const fullApi: ApiFromModules<{
   clinicArchive: typeof clinicArchive;
   clinicArchiveDb: typeof clinicArchiveDb;
   clinicArchiveModel: typeof clinicArchiveModel;
+  clinicDate: typeof clinicDate;
   clinical_field_memory: typeof clinical_field_memory;
   clinical_templates: typeof clinical_templates;
   consumables: typeof consumables;
@@ -67,6 +72,8 @@ declare const fullApi: ApiFromModules<{
   material_transactions: typeof material_transactions;
   medicines: typeof medicines;
   opd_queue: typeof opd_queue;
+  patientReference: typeof patientReference;
+  patientSales: typeof patientSales;
   patient_management: typeof patient_management;
   patients: typeof patients;
   paymentValidation: typeof paymentValidation;
@@ -78,6 +85,7 @@ declare const fullApi: ApiFromModules<{
   staff: typeof staff;
   stockists: typeof stockists;
   treatment_links: typeof treatment_links;
+  visitCategory: typeof visitCategory;
 }>;
 
 /**

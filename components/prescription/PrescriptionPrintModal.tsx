@@ -34,7 +34,7 @@ const PRINT_SECTIONS_CHECKLIST: ChecklistItem[] = [
   { key: 'diagnosis', label: 'Diagnosis / Conditions', desc: 'Snomed / ICD mapped clinical diagnoses' },
   { key: 'history', label: 'Medical & Surgical History', desc: 'Chronic diseases, allergies & past surgery' },
   { key: 'findings', label: 'Clinical Findings & Examination', desc: 'Physical and systemic exam findings' },
-  { key: 'drawing_board', label: 'Clinical Sketch / Drawing Board', desc: 'Anatomical sketch or diagram annotation' },
+  { key: 'drawing_board', label: 'Drawing Board image', desc: 'Print the attached image or sketch' },
   { key: 'medicines', label: 'Prescribed Medicines Table', desc: '℞ Medicines, dosage, timing & frequency' },
   { key: 'procedure', label: 'Procedure Done', desc: 'Treatments and procedures recorded for this visit' },
   { key: 'clinical_notes', label: 'Clinical Advice, Test & Investigations', desc: 'Special advice, diet recommendations & investigations' },
@@ -59,8 +59,18 @@ export const DEFAULT_PRINT_ENABLED_SECTIONS: Record<string, boolean> = {
   signature: true,
 };
 
-export default function PrescriptionPrintModal({
-  isOpen,
+function drawingOnlySections(sections: Record<string, boolean>): Record<string, boolean> {
+  return Object.fromEntries(PRINT_SECTIONS_CHECKLIST.map(({ key }) => [
+    key,
+    key === 'drawing_board' || (['header_footer', 'signature'].includes(key) && sections[key] !== false),
+  ]));
+}
+
+export default function PrescriptionPrintModal(props: PrescriptionPrintModalProps) {
+  return props.isOpen ? <PrintOptions {...props} /> : null;
+}
+
+function PrintOptions({
   onClose,
   onConfirmPrint,
   form,
@@ -83,10 +93,22 @@ export default function PrescriptionPrintModal({
     return DEFAULT_PRINT_ENABLED_SECTIONS;
   });
   const [printLanguage, setPrintLanguage] = useState<PrescriptionPrintLanguage>('en');
+  const [includeProcedures, setIncludeProcedures] = useState(false);
+  const [includeDrawing, setIncludeDrawing] = useState(false);
+  const hasProcedures = Boolean(form?.treatmentItems?.length);
+  const hasDrawing = Boolean(form?.drawingDataUrl);
+  const baseSections = form?.enabledPrintSections || localEnabledSections;
+  const [oneTimeSections, setOneTimeSections] = useState<Record<string, boolean> | null>(() =>
+    form?.printDrawingOnly && hasDrawing ? drawingOnlySections(baseSections) : null,
+  );
 
-  const enabledSections: Record<string, boolean> = form?.enabledPrintSections || localEnabledSections;
+  const enabledSections: Record<string, boolean> = oneTimeSections ?? {
+    ...baseSections,
+    procedure: hasProcedures && includeProcedures,
+    drawing_board: hasDrawing && includeDrawing,
+  };
 
-  const setEnabledSections = (
+  const savePrintPreferences = (
     updaterOrVal:
       | Record<string, boolean>
       | ((prev: Record<string, boolean>) => Record<string, boolean>)
@@ -110,9 +132,19 @@ export default function PrescriptionPrintModal({
     }
   };
 
+  const setPaperMode = (withHeader: boolean) => {
+    if (oneTimeSections) {
+      setOneTimeSections({ ...oneTimeSections, header_footer: withHeader });
+    } else {
+      savePrintPreferences((prev) => ({ ...prev, header_footer: withHeader }));
+    }
+  };
+
   const orderedChecklist = React.useMemo(() => {
     const rawOrder: string[] = form?.rxSectionOrder || [];
     const itemMap = new Map(PRINT_SECTIONS_CHECKLIST.map((item) => [item.key, item]));
+    if (!hasProcedures) itemMap.delete('procedure');
+    if (!hasDrawing) itemMap.delete('drawing_board');
     const result: ChecklistItem[] = [];
 
     // Always place Hospital Header & Footer at the very top of the checklist
@@ -123,7 +155,7 @@ export default function PrescriptionPrintModal({
     }
 
     for (const key of rawOrder) {
-      if (key === 'procedure' || key === 'header_footer') continue;
+      if (key === 'header_footer') continue;
       const item = itemMap.get(key);
       if (item) {
         result.push(item);
@@ -133,34 +165,37 @@ export default function PrescriptionPrintModal({
     // Append any remaining items
     itemMap.forEach((item) => result.push(item));
     return result;
-  }, [form?.rxSectionOrder]);
-
-  if (!isOpen) return null;
+  }, [form?.rxSectionOrder, hasProcedures, hasDrawing]);
 
   const toggleSection = (key: string) => {
-    setEnabledSections((prev) => ({
-      ...prev,
-      [key]: !prev[key],
-    }));
+    if (oneTimeSections) {
+      setOneTimeSections({ ...oneTimeSections, [key]: oneTimeSections[key] === false });
+    } else if (key === 'procedure') {
+      setIncludeProcedures((prev) => !prev);
+    } else if (key === 'drawing_board') {
+      setIncludeDrawing((prev) => !prev);
+    } else {
+      savePrintPreferences((prev) => ({ ...prev, [key]: prev[key] === false }));
+    }
   };
 
   const handleSelectAll = () => {
-    const updated: Record<string, boolean> = {};
-    orderedChecklist.forEach((s) => {
-      updated[s.key] = true;
-    });
-    setEnabledSections(updated);
+    setOneTimeSections(null);
+    setIncludeProcedures(hasProcedures);
+    setIncludeDrawing(hasDrawing);
+    savePrintPreferences(Object.fromEntries(PRINT_SECTIONS_CHECKLIST.map(({ key }) => [key, true])));
   };
 
   const handleMedicinesOnly = () => {
-    const updated: Record<string, boolean> = {};
-    orderedChecklist.forEach((s) => {
-      updated[s.key] = s.key === 'medicines' || s.key === 'signature';
-    });
-    setEnabledSections(updated);
+    setOneTimeSections(null);
+    setIncludeProcedures(false);
+    setIncludeDrawing(false);
+    savePrintPreferences(Object.fromEntries(PRINT_SECTIONS_CHECKLIST.map(({ key }) =>
+      [key, key === 'medicines' || key === 'signature'],
+    )));
   };
 
-  const selectedCount = Object.values(enabledSections).filter(Boolean).length;
+  const selectedCount = orderedChecklist.filter(({ key }) => enabledSections[key] !== false).length;
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-hidden">
@@ -208,7 +243,7 @@ export default function PrescriptionPrintModal({
                 </div>
                 {printLanguage !== 'en' && <p className="mt-1.5 text-[10px] text-slate-500">Sound-based Devanagari conversion. Check medicine names and instructions before printing.</p>}
               </fieldset>
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <span className="text-xs font-black uppercase text-slate-800 tracking-wider flex items-center gap-1.5">
                   <SlidersHorizontal className="w-3.5 h-3.5 text-emerald-600" />
                   Sections to Print ({selectedCount}/{orderedChecklist.length})
@@ -228,6 +263,15 @@ export default function PrescriptionPrintModal({
                   >
                     Rx Only
                   </button>
+                  {hasDrawing && (
+                    <button
+                      type="button"
+                      onClick={() => setOneTimeSections(drawingOnlySections(enabledSections))}
+                      className="rounded border border-emerald-200 px-2 py-0.5 font-semibold text-emerald-700 hover:bg-emerald-50"
+                    >
+                      Drawing Only
+                    </button>
+                  )}
                 </div>
               </div>
               {/* Letterhead Stationary vs Plain Paper Mode Quick Switch */}
@@ -241,7 +285,7 @@ export default function PrescriptionPrintModal({
                 <div className="grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
-                    onClick={() => setEnabledSections((prev) => ({ ...prev, header_footer: true }))}
+                    onClick={() => setPaperMode(true)}
                     className={`py-1.5 px-2 rounded-lg border text-[11px] font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
                       enabledSections.header_footer !== false
                         ? 'bg-white border-emerald-500 text-emerald-800 shadow-2xs font-extrabold ring-1 ring-emerald-500/30'
@@ -253,7 +297,7 @@ export default function PrescriptionPrintModal({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setEnabledSections((prev) => ({ ...prev, header_footer: false }))}
+                    onClick={() => setPaperMode(false)}
                     className={`py-1.5 px-2 rounded-lg border text-[11px] font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
                       enabledSections.header_footer === false
                         ? 'bg-amber-50 border-amber-500 text-amber-900 shadow-2xs font-extrabold ring-1 ring-amber-500/30'
@@ -282,14 +326,14 @@ export default function PrescriptionPrintModal({
                 return (
                   <label
                     key={item.key}
-                    onClick={() => toggleSection(item.key)}
-                    className={`flex items-start gap-2.5 p-2.5 rounded-xl border transition cursor-pointer select-none ${
+                    className={`flex items-start gap-2.5 p-2.5 rounded-xl border transition cursor-pointer select-none focus-within:ring-2 focus-within:ring-emerald-600 ${
                       isChecked
                         ? 'bg-white border-emerald-400 shadow-2xs'
                         : 'bg-slate-100/70 border-slate-200 opacity-60'
                     }`}
                   >
-                    <div className="mt-0.5 shrink-0 text-emerald-600">
+                    <input type="checkbox" checked={isChecked} onChange={() => toggleSection(item.key)} className="sr-only" />
+                    <div aria-hidden="true" className="mt-0.5 shrink-0 text-emerald-600">
                       {isChecked ? (
                         <CheckSquare className="w-4 h-4 text-emerald-600" />
                       ) : (
@@ -312,7 +356,7 @@ export default function PrescriptionPrintModal({
               <div className="p-2.5 bg-amber-50/80 border border-amber-200 rounded-xl text-[11px] text-amber-900 flex items-start gap-2">
                 <Info className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                 <span className="leading-tight">
-                  <strong>Strict Exclusions:</strong> Doctor Notes and Treatment Done are kept private and never printed.
+                  Doctor Notes stay private. Selecting Procedure Done prints the procedure names and quantities.
                 </span>
               </div>
             </div>
@@ -356,12 +400,13 @@ export default function PrescriptionPrintModal({
             <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-6 w-full">
               <div className="w-full max-w-3xl mx-auto pb-20">
                 <PrescriptionLivePreview
-                  formData={form.formData}
+                  formData={{ ...form.formData, followupDate: form.effectiveFollowupDate }}
                   patientReferenceNumber={form.formData.reference_number || form.patientReferenceNumber}
                   selectedDoctorName={form.selectedDoctorName}
                   availableDoctors={form.availableDoctors}
                   includeSignature={enabledSections.signature !== false}
                   medicines={form.medicines}
+                  treatmentItems={form.treatmentItems}
                   handlePrintablePrescription={() => onConfirmPrint(enabledSections, printLanguage)}
                   loading={false}
                   saving={false}

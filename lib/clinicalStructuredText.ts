@@ -23,10 +23,16 @@ export function parseHistoryParts(raw?: string): HistoryParts {
   if (!raw || !raw.trim()) return { ...EMPTY_HISTORY_PARTS };
   const parts: HistoryParts = { ...EMPTY_HISTORY_PARTS };
   const legacyLines: string[] = [];
+  let continuationField: keyof HistoryParts | undefined;
 
   for (const line of raw.split('\n')) {
     const trimmed = line.trim();
     if (!trimmed) continue;
+    if (continuationField && line.startsWith('\t')) {
+      parts[continuationField] += `\n${trimmed}`;
+      continue;
+    }
+    continuationField = undefined;
     let matched = false;
     for (const def of HISTORY_PREFIXES) {
       const match = trimmed.match(def.regex);
@@ -34,6 +40,7 @@ export function parseHistoryParts(raw?: string): HistoryParts {
         const val = (match[1] || '').trim();
         if (val) {
           parts[def.key] = parts[def.key] ? `${parts[def.key]}\n${val}` : val;
+          continuationField = def.key;
         }
         matched = true;
         break;
@@ -57,7 +64,7 @@ export function formatHistoryParts(parts: HistoryParts): string {
   for (const def of HISTORY_PREFIXES) {
     const val = (parts[def.key] || '').trim();
     if (val) {
-      lines.push(`${def.label}: ${val}`);
+      lines.push(`${def.label}: ${val.replace(/\n/g, '\n\t')}`);
     }
   }
   return lines.join('\n');

@@ -42,8 +42,8 @@ function setup() {
  await assert.rejects(splitCase.run(saveBill, splitBill), /already billed/);
  assert.equal(splitCase.get().payment_transactions.length, 2);
  const visitLookup = { visits: [{ id: 'visit1', reference: 'U1' }] };
- assert.deepEqual(await splitCase.run(queuePayments, visitLookup), [{ id: 'visit1', paid: 300, due: 0 }]);
- const [summary] = await splitCase.run(queuePayments, { ...visitLookup, includePaymentDetails: true });
+ assert.deepEqual(await splitCase.run(queuePayments, { ...visitLookup, includePaymentDetails: false }), [{ id: 'visit1', paid: 300, due: 0 }]);
+ const [summary] = await splitCase.run(queuePayments, visitLookup);
  assert.deepEqual(summary.paymentDetails, {
    received: 300, isExempt: false, methods: [{ mode: 'Cash', amount: 150 }, { mode: 'UPI', amount: 150 }],
  });

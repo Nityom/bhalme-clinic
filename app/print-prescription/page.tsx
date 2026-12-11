@@ -4,50 +4,29 @@ import { normalizePatientReference } from "@/convex/patientReference";
 import { getBundledDoctorSignature, resolveDoctorSignature } from '@/lib/doctorSignature';
 import { useEffect, useMemo, useState, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { getPrescriptionById } from '@/services/prescription';
+import { getPrescriptionById, getPrescriptionsByPatient, type MedicineEntry } from '@/services/prescription';
+import { getPatientByReference } from '@/services/patients';
+import { PrescriptionPrintMedicines, PrescriptionPrintPatientHeader } from '@/components/prescription/PrescriptionPrintDetails';
 import { doctorService } from '@/services/doctors';
-import { calculateMedicineQuantity } from '@/lib/medicineQuantity';
-import { getTimingFromDosage } from '@/lib/prescriptionUtils';
 import { hospitalConfig, getDoctorProfile } from '@/config/hospital';
-import { formatMedicineWhere } from '@/lib/medicineSearch';
 import { transliteratePrescriptionDisplay, transliteratePrescriptionText, type PrescriptionPrintLanguage } from '@/lib/prescriptionPrintLanguage';
 import { formatHistoryParts, formatReferralEntryDisplay, parseReferralsFromLegacyFields, serializeReferralsToLegacyFields } from '@/lib/clinicalStructuredText';
 
-interface DosageSchedule {
-  dosage: string;
-  unit?: string;
-  time?: string;
-  when?: string;
-  where?: string;
-  frequency?: string;
-  duration?: string;
-  start_from?: string;
-  to_date?: string;
-  details?: string;
-  notes?: string;
-}
-
-interface MedicineEntry {
-  name: string;
-  dosage: string;
-  frequency?: string;
-  duration?: string;
-  quantity?: number;
-  composition?: string;
-  timing?: string;
-  freq_duration?: string;
-  note?: string;
-  unit?: string;
-  when?: string;
-  where?: string;
-  time?: string;
-  schedules?: DosageSchedule[];
-}
+// The stationery settings use a 1300-unit page. Scale that coordinate space to A4.
+const LETTERHEAD_MARGINS = Object.fromEntries(
+  Object.entries({ top: 176, right: 60, bottom: 20, left: 115 })
+    .map(([side, units]) => [side, Math.round(units * 2970 / 1300) / 10]),
+) as Record<'top' | 'right' | 'bottom' | 'left', number>;
+const LETTERHEAD_MARGINS_KEY = 'bhalme_rx_letterhead_margins_v5';
 
 interface PrescriptionData {
   id: string;
   patient_name: string;
   phone_number: string;
+  patient_address?: string;
+  visit_number?: number;
+  visit_time?: string;
+  marital_status?: string | null;
   age: string;
   sex: string;
   reference_number?: string;
@@ -139,8 +118,10 @@ function PrintPrescriptionContent() {
   const languageParam = searchParams.get('language');
   const printLanguage: PrescriptionPrintLanguage = languageParam === 'hi' || languageParam === 'mr' ? languageParam : 'en';
   const doctorNameParam = searchParams.get('doctorName') || 'Dr. Nitin Bhalme';
-  const includeSigParam = searchParams.get('includeSignature');
+  const includeSigParam = searchParams.get('includeSignature') ?? searchParams.get('withSignature');
   const headerFooterParam = searchParams.get('headerFooter');
+  const includeProcedures = searchParams.get('includeProcedures') === 'true';
+  const fromEditor = searchParams.get('fromEditor') === 'true';
 
   const [rawPrescriptionData, setPrescriptionData] = useState<PrescriptionData | null>(null);
   const prescriptionData = useMemo(() => transliteratePrescriptionDisplay(rawPrescriptionData, printLanguage), [rawPrescriptionData, printLanguage]);
@@ -151,33 +132,26 @@ function PrintPrescriptionContent() {
     return true;
   });
 
-  // Configurable letterhead paper margins in mm (2cm = 20mm left margin)
-  const [margins, setMargins] = useState<{ top: number; bottom: number; left: number; right: number }>(() => {
+  const [margins, setMargins] = useState(() => {
     if (typeof window !== 'undefined') {
       try {
-        const saved = localStorage.getItem('bhalme_rx_letterhead_margins_v4');
-        if (saved) {
-          const parsed = JSON.parse(saved);
-          return {
-            top: parsed.top ?? 50,
-            bottom: parsed.bottom !== undefined && parsed.bottom <= 15 ? parsed.bottom : 8,
-            left: Math.max(parsed.left ?? 20, 20),
-            right: parsed.right ?? 5,
-          };
-        }
+        const saved = JSON.parse(localStorage.getItem(LETTERHEAD_MARGINS_KEY) || '{}');
+        return {
+          top: Number.isFinite(saved.top) ? saved.top : LETTERHEAD_MARGINS.top,
+          bottom: Number.isFinite(saved.bottom) ? saved.bottom : LETTERHEAD_MARGINS.bottom,
+          left: Number.isFinite(saved.left) ? saved.left : LETTERHEAD_MARGINS.left,
+          right: Number.isFinite(saved.right) ? saved.right : LETTERHEAD_MARGINS.right,
+        };
       } catch {}
     }
-    return { top: 50, bottom: 8, left: 20, right: 5 };
+    return LETTERHEAD_MARGINS;
   });
 
-  const updateMargin = (key: 'top' | 'bottom' | 'left' | 'right', val: number) => {
+  const updateMargin = (key: keyof typeof LETTERHEAD_MARGINS, value: number) => {
     setMargins((prev) => {
-      const next = { ...prev, [key]: val };
-      if (typeof window !== 'undefined') {
-        try {
-          localStorage.setItem('bhalme_rx_letterhead_margins_v4', JSON.stringify(next));
-        } catch {}
-      }
+      const limit = key === 'top' || key === 'bottom' ? 120 : 80;
+      const next = { ...prev, [key]: Math.min(limit, Math.max(0, value)) };
+      try { localStorage.setItem(LETTERHEAD_MARGINS_KEY, JSON.stringify(next)); } catch {}
       return next;
     });
   };
@@ -187,7 +161,6 @@ function PrintPrescriptionContent() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [printTimeFormatted, setPrintTimeFormatted] = useState<string>('');
   const [printTimestampFull, setPrintTimestampFull] = useState<string>('');
 
   useEffect(() => {
@@ -197,7 +170,6 @@ function PrintPrescriptionContent() {
       minute: '2-digit',
       hour12: true,
     });
-    setPrintTimeFormatted(timeStr);
 
     const day = String(now.getDate()).padStart(2, '0');
     const month = String(now.getMonth() + 1).padStart(2, '0');
@@ -218,8 +190,17 @@ function PrintPrescriptionContent() {
       try {
         let data: any = null;
 
-        // 1. Try fetching from Convex if valid ID provided
-        if (prescriptionId && prescriptionId !== 'draft' && prescriptionId !== 'null' && prescriptionId !== 'undefined') {
+        if (fromEditor) {
+          const snapshot = sessionStorage.getItem('bhalme_rx_editor_print');
+          const parsed = snapshot ? JSON.parse(snapshot) : null;
+          if (!parsed || parsed.id !== prescriptionId) {
+            throw new Error('Open the prescription editor to prepare this print again.');
+          }
+          data = parsed;
+        }
+
+        // Fetch a saved prescription when opened from visit history.
+        if (!data && prescriptionId && prescriptionId !== 'draft' && prescriptionId !== 'null' && prescriptionId !== 'undefined') {
           try {
             data = await getPrescriptionById(prescriptionId);
           } catch (fetchErr) {
@@ -293,6 +274,7 @@ function PrintPrescriptionContent() {
                 timing: m?.timing ? String(m.timing) : undefined,
                 freq_duration: m?.freq_duration ? String(m.freq_duration) : undefined,
                 note: m?.note ? String(m.note) : undefined,
+                details: m?.details ? String(m.details) : undefined,
                 unit: m?.unit ? String(m.unit) : undefined,
                 when: m?.when ? String(m.when) : undefined,
                 where: m?.where ? String(m.where) : undefined,
@@ -374,16 +356,42 @@ function PrintPrescriptionContent() {
           enabled_sections: typeof data.enabled_sections === 'object' ? data.enabled_sections : undefined,
         };
 
+        const docName = searchParams.get('doctorName') || normalizedData.doctor_name || doctorNameParam;
+        const explicitSignature = signatureParam && !/^\/?sign1?\.png$/i.test(signatureParam) ? signatureParam : '';
+        const reference = normalizePatientReference(normalizedData.reference_number || '');
+        const [doctors, patient, visits] = await Promise.allSettled([
+          explicitSignature ? Promise.resolve([]) : doctorService.list({ status: 'ALL' }),
+          reference && !normalizedData.patient_address ? getPatientByReference(reference) : Promise.resolve(null),
+          reference && normalizedData.id !== 'draft' ? getPrescriptionsByPatient(reference) : Promise.resolve([]),
+        ]);
+        if (patient.status === 'fulfilled' && patient.value?.address) {
+          normalizedData.patient_address = patient.value.address;
+        }
+        let visitTimestamp: number | undefined = data._creationTime;
+        if (visits.status === 'fulfilled' && visits.value.length) {
+          const ordered = [...visits.value].sort((a, b) =>
+            a.prescription_date.localeCompare(b.prescription_date) || (a._creationTime || 0) - (b._creationTime || 0),
+          );
+          const index = ordered.findIndex((visit) => visit.id === normalizedData.id);
+          if (index !== -1) {
+            normalizedData.visit_number = new Set(ordered.slice(0, index + 1).map((visit) => visit.opd_visit_id || visit.id)).size;
+            visitTimestamp = ordered[index]._creationTime;
+          }
+        }
+        if (!normalizedData.visit_time && visitTimestamp && new Date(visitTimestamp).toLocaleDateString('en-CA', {
+          timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
+        }) === normalizedData.prescription_date) {
+          normalizedData.visit_time = new Date(visitTimestamp).toLocaleTimeString('en-IN', {
+            timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: true,
+          }).toUpperCase();
+        }
         if (isMounted) {
           setPrescriptionData(normalizedData);
-
-          const docName = searchParams.get('doctorName') || normalizedData.doctor_name || doctorNameParam;
           setResolvedDoctorName(docName);
-
-          const explicitSignature = signatureParam && !/^\/?sign1?\.png$/i.test(signatureParam) ? signatureParam : '';
-          const doctors = explicitSignature ? [] : await doctorService.list({ status: 'ALL' });
-          const match = doctors.find((doctor) => doctor.name.trim().toLowerCase() === docName.trim().toLowerCase());
-          if (isMounted) setResolvedSignature(resolveDoctorSignature(docName, explicitSignature || match?.signature_url));
+          const match = doctors.status === 'fulfilled'
+            ? doctors.value.find((doctor) => doctor.name.trim().toLowerCase() === docName.trim().toLowerCase())
+            : undefined;
+          setResolvedSignature(resolveDoctorSignature(docName, explicitSignature || match?.signature_url));
         }
       } catch (err) {
         console.error('Error fetching prescription:', err);
@@ -402,19 +410,17 @@ function PrintPrescriptionContent() {
     return () => {
       isMounted = false;
     };
-  }, [prescriptionId, doctorNameParam, signatureParam]);
+  }, [prescriptionId, doctorNameParam, signatureParam, fromEditor]);
 
   // Auto-print when data is loaded
   useEffect(() => {
     if (!loading && prescriptionData) {
       let cancelled = false;
       const timer = setTimeout(async () => {
-        const signature = document.querySelector<HTMLImageElement>('.sig-img');
-        if (signature && (!signature.complete || signature.naturalWidth === 0)) {
+        const images = Array.from(document.querySelectorAll<HTMLImageElement>('.sig-img, .clinical-sketch-img'));
+        if (images.length) {
           await Promise.race([
-            new Promise<void>((resolve) => {
-              signature.addEventListener('load', () => resolve(), { once: true });
-            }),
+            Promise.all(images.map((image) => image.decode().catch(() => {}))),
             new Promise<void>((resolve) => setTimeout(resolve, 2000)),
           ]);
         }
@@ -463,30 +469,6 @@ function PrintPrescriptionContent() {
     (Array.isArray(prescriptionData.selected_teeth) && prescriptionData.selected_teeth.length > 0
       ? prescriptionData.selected_teeth.map((t) => (t.disease ? `${t.disease}` : `#${t.id}`)).join(', ')
       : '');
-
-  const rawPatientName = (prescriptionData.patient_name || 'PATIENT').trim();
-  const hasSalutation = /^(mr|mrs|ms|dr|mast|master)\.?\s+/i.test(rawPatientName);
-  let salutationPrefix = '';
-  if (!hasSalutation) {
-    const s = (prescriptionData.sex || '').toLowerCase();
-    if (s.startsWith('f')) salutationPrefix = 'MRS./MS. ';
-    else if (s.startsWith('m')) salutationPrefix = 'MR. ';
-  }
-  const patientNameFormatted = `${salutationPrefix}${rawPatientName.toUpperCase()}`;
-
-  let refNumber = normalizePatientReference(prescriptionData.reference_number || '');
-  if (prescriptionData.patient_name?.toLowerCase() === 'testing' && (refNumber === 'BNH0001' || !refNumber)) {
-    refNumber = 'BNH0002';
-  } else if (refNumber === 'BNH0002' && prescriptionData.patient_name?.toLowerCase() !== 'testing') {
-    refNumber = 'BNH0003';
-  }
-  if (!refNumber) refNumber = '00000';
-  const rawAge = prescriptionData.age ? String(prescriptionData.age).trim() : '';
-  const ageDisplay = rawAge && rawAge !== '-' && rawAge !== '0' && rawAge !== 'null' && rawAge !== 'undefined'
-    ? `${rawAge.replace(/\s*y(ears?)?/i, '')} Yrs`
-    : '';
-  const sexDisplay = prescriptionData.sex ? prescriptionData.sex : '';
-  const phoneDisplay = prescriptionData.phone_number || '';
 
   const activeDoctorProfile = getDoctorProfile(resolvedDoctorName || prescriptionData.doctor_name);
   const isGyno =
@@ -677,168 +659,18 @@ function PrintPrescriptionContent() {
     if (!drawingData || (!drawingData.startsWith('data:image') && !drawingData.startsWith('http') && drawingData.length < 500)) return null;
     return (
       <div key="drawing_board" className="clinical-sketch-row">
-        <span className="clinical-strip-lbl">Clinical Sketch:</span>
-        <img src={drawingData} alt="Clinical Sketch" className="clinical-sketch-img" />
+        <img src={drawingData} alt="Drawing Board image" className="clinical-sketch-img" />
       </div>
     );
   };
 
-  const renderMedicines = () => {
-    if (enabledSections.medicines === false) return null;
-    return (
-      <div key="medicines" className="rx-wrapper">
-        <div className="rx-section-title"><span className="rx-section-mark">℞</span> Prescribed Medicines</div>
-        <table className="med-table">
-          <thead>
-            <tr>
-              <th className="col-med">Medicine</th>
-              <th className="col-dosage">Dosage</th>
-              <th
-                className="col-timing"
-                style={!isGyno ? { width: '24%' } : undefined}
-              >
-                {isGyno ? 'Timing - Freq. - Duration' : 'Timing'}
-              </th>
-              <th
-                className="col-qty"
-                style={!isGyno ? { width: '26%', textAlign: 'left' } : undefined}
-              >
-                {isGyno ? 'Qty' : 'Freq. - Duration'}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {Array.isArray(prescriptionData.medicines) && prescriptionData.medicines.length > 0 ? (
-              prescriptionData.medicines.map((med, index) => {
-                const qtyVal = typeof med.quantity === 'number' && med.quantity > 0
-                  ? med.quantity
-                  : calculateMedicineQuantity(med);
-
-                const resolveSingleTimingAndSchedule = () => {
-                  const parts: string[] = [];
-                  if (med.frequency && med.frequency !== 'Daily') {
-                    parts.push(String(med.frequency));
-                  }
-                  if (med.freq_duration) {
-                    parts.push(String(med.freq_duration));
-                  }
-                  if (
-                    med.duration &&
-                    (!med.freq_duration ||
-                      (!String(med.freq_duration).toLowerCase().includes(String(med.duration).toLowerCase()) &&
-                        !/दिवस|महिना|week|day/i.test(String(med.freq_duration))))
-                  ) {
-                    parts.push(`(${med.duration})`);
-                  }
-                  const isBefore = (med.when || '').toLowerCase().includes('before') || (med.when || '').includes('आधी') || (med.when || '').includes('पूर्वी');
-                  let timing = med.timing || med.note || med.time || getTimingFromDosage(med.dosage, med.when);
-                  if (isBefore && timing) {
-                    timing = timing
-                      .replace(/जेवणानंतर/g, 'जेवणाआधी')
-                      .replace(/नाश्त्यानंतर/g, 'नाश्त्याआधी')
-                      .replace(/जेवणापूर्वी/g, 'जेवणाआधी')
-                      .replace(/नाश्त्यापूर्वी/g, 'नाश्त्याआधी');
-                  }
-                  const whereText = formatMedicineWhere(med.where ?? med.schedules?.[0]?.where);
-                  const fullTiming = [timing, whereText].filter(Boolean).join(' • ');
-                  const scheduleText = parts.length > 0
-                    ? parts.join(' • ')
-                    : med.freq_duration ? String(med.freq_duration) : (med.duration ? String(med.duration) : (med.frequency ? String(med.frequency) : '—'));
-                  return { timing: fullTiming, scheduleText };
-                };
-
-                const singleDetails = !(med.schedules && med.schedules.length > 1) ? resolveSingleTimingAndSchedule() : null;
-
-                return (
-                  <tr key={index} className="med-row">
-                    <td>
-                      <div className="med-name-heading">
-                        {index + 1}) &nbsp;{med.name}
-                      </div>
-                    </td>
-                    <td>
-                      {med.schedules && med.schedules.length > 1 ? (
-                        <div className="space-y-1">
-                          {med.schedules.map((s, si) => (
-                            <div key={si} className="dosage-val">
-                              {s.dosage ? String(s.dosage).replace(/\s*[-–—]\s*/g, '-').trim() : '—'}
-                            </div>
-                          ))}
-                        </div>
-                      ) : (
-                        <div className="dosage-val">
-                          {med.dosage ? String(med.dosage).replace(/\s*[-–—]\s*/g, '-').trim() : '—'}
-                        </div>
-                      )}
-                    </td>
-                    <td>
-                      {med.schedules && med.schedules.length > 1 ? (
-                        <div className="space-y-1.5">
-                          {med.schedules.map((s, si) => {
-                            const sWhere = formatMedicineWhere(s.where ?? med.where);
-                            const sTimingLine = [s.notes || [s.time, s.when].filter(Boolean).join(' • '), sWhere]
-                              .filter(Boolean)
-                              .join(' • ');
-                            return (
-                              <div key={si} className="timing-val text-[8.5pt]">
-                                {sTimingLine && <div>{sTimingLine}</div>}
-                                {isGyno && (
-                                  <span className="font-medium">{[s.frequency, s.duration].filter(Boolean).join(' • ') || '—'}</span>
-                                )}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      ) : (
-                        <div className="timing-val">
-                          {singleDetails?.timing && <div>{singleDetails.timing}</div>}
-                          {isGyno && <div>{singleDetails?.scheduleText}</div>}
-                          {!isGyno && !singleDetails?.timing && <div>—</div>}
-                        </div>
-                      )}
-                    </td>
-                    {isGyno ? (
-                      <td className="med-qty-val">
-                        {qtyVal !== undefined && qtyVal !== null && !isNaN(Number(qtyVal))
-                          ? qtyVal
-                          : '—'}
-                      </td>
-                    ) : (
-                      <td>
-                        {med.schedules && med.schedules.length > 1 ? (
-                          <div className="space-y-1.5">
-                            {med.schedules.map((s, si) => (
-                              <div key={si} className="timing-val text-[8.5pt] font-medium">
-                                {[s.frequency, s.duration].filter(Boolean).join(' • ') || '—'}
-                              </div>
-                            ))}
-                          </div>
-                        ) : (
-                          <div className="timing-val font-medium">
-                            {singleDetails?.scheduleText || '—'}
-                          </div>
-                        )}
-                      </td>
-                    )}
-                  </tr>
-                );
-              })
-            ) : (
-              <tr className="med-row">
-                <td colSpan={4} className="text-center py-4 text-gray-500 italic">
-                  No medicines prescribed.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-    );
-  };
+  const renderMedicines = () => enabledSections.medicines !== false && (
+    <PrescriptionPrintMedicines key="medicines" medicines={prescriptionData.medicines || []} includeQuantity={isGyno} />
+  );
 
   const renderProcedure = () => {
     const items = prescriptionData.treatment_done || [];
-    if (enabledSections.procedure === false || items.length === 0) return null;
+    if (!includeProcedures || items.length === 0) return null;
     return (
       <div key="procedure" className="clinical-strip-section">
         <span className="clinical-strip-lbl">Procedure Done:</span>
@@ -979,77 +811,49 @@ function PrintPrescriptionContent() {
         @media print {
           @page {
             size: A4 portrait;
-            margin: ${includeHeaderFooter ? '5mm 6mm 5mm 6mm' : `${margins.top}mm ${margins.right || 5}mm ${margins.bottom}mm ${margins.left || 20}mm`};
+            margin: ${includeHeaderFooter ? '5mm 6mm' : `${margins.top}mm ${margins.right}mm ${margins.bottom}mm ${margins.left}mm`};
+            @top-left { content: ""; }
+            @top-center { content: ""; }
+            @top-right { content: ""; }
+            @bottom-left { content: ""; }
+            @bottom-center { content: ""; }
+            @bottom-right { content: ""; }
           }
 
           html, body {
             margin: 0 !important;
             padding: 0 !important;
-            height: 100% !important;
-            max-height: 100% !important;
-            overflow: hidden !important;
             background: #fff !important;
             color: #000 !important;
-            -webkit-print-color-adjust: exact !important;
-            print-color-adjust: exact !important;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
           }
 
           .no-print {
             display: none !important;
-            height: 0 !important;
-            margin: 0 !important;
-            padding: 0 !important;
           }
 
-          .prescription-sheet {
-            width: 100% !important;
-            max-width: 100% !important;
-            height: ${includeHeaderFooter ? '282mm' : `calc(297mm - ${margins.top + margins.bottom}mm)`} !important;
-            max-height: ${includeHeaderFooter ? '282mm' : `calc(297mm - ${margins.top + margins.bottom}mm)`} !important;
-            min-height: ${includeHeaderFooter ? '282mm' : `calc(297mm - ${margins.top + margins.bottom}mm)`} !important;
-            margin: 0 !important;
-            padding: 0 !important;
-            box-shadow: none !important;
-            border: ${includeHeaderFooter ? '1px solid #dadada' : 'none'} !important;
-            display: flex !important;
-            flex-direction: column !important;
-            justify-content: space-between !important;
-            box-sizing: border-box !important;
-            overflow: hidden !important;
-            page-break-after: avoid !important;
-            page-break-inside: avoid !important;
-            page-break-before: avoid !important;
-            break-after: avoid !important;
-            break-inside: avoid !important;
+          .prescription-sheet,
+          .sheet-content,
+          .sheet-top-and-body,
+          .sheet-body-padded {
+            width: 100%;
+            margin: 0;
+            display: block !important;
+            height: auto !important;
+            min-height: 0 !important;
+            overflow: visible !important;
           }
 
-          .sheet-content {
-            height: 100% !important;
-            max-height: ${includeHeaderFooter ? '282mm' : `calc(297mm - ${margins.top + margins.bottom}mm)`} !important;
-            min-height: ${includeHeaderFooter ? '282mm' : `calc(297mm - ${margins.top + margins.bottom}mm)`} !important;
-            display: flex !important;
-            flex-direction: column !important;
-            justify-content: space-between !important;
-            overflow: hidden !important;
-            page-break-inside: avoid !important;
-          }
-
-          .sheet-bottom-section {
-            margin-top: 6px !important;
-            page-break-inside: avoid !important;
-            padding-top: 2px !important;
+          .bhalme-header,
+          .patient-identity {
+            break-inside: avoid;
           }
 
           .sheet-footer-fixed-bottom {
-            margin-top: auto !important;
-            page-break-inside: avoid !important;
-            page-break-before: avoid !important;
-          }
-
-          .footer-banner-container {
-            page-break-inside: avoid !important;
-            page-break-before: avoid !important;
-            margin-top: 4px !important;
+            margin-top: 2mm;
+            break-before: avoid;
+            break-inside: avoid;
           }
         }
 
@@ -1071,7 +875,7 @@ function PrintPrescriptionContent() {
             background: #ffffff;
             border: ${includeHeaderFooter ? '1px solid #dadada' : 'none'};
             box-shadow: 0 4px 25px rgba(0, 0, 0, 0.15);
-            padding: ${includeHeaderFooter ? '0' : `${margins.top}mm ${margins.right || 5}mm ${margins.bottom}mm ${margins.left || 20}mm`};
+            padding: ${includeHeaderFooter ? '0' : `${margins.top}mm ${margins.right}mm ${margins.bottom}mm ${margins.left}mm`};
             box-sizing: border-box;
             display: flex;
             flex-direction: column;
@@ -1100,7 +904,8 @@ function PrintPrescriptionContent() {
 
         .prescription-sheet {
           position: relative;
-          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+          font-family: Helvetica, Arial, "Noto Sans Devanagari", sans-serif;
+          font-size: 14px;
           color: #000000;
           background: #ffffff;
           line-height: 1.3;
@@ -1152,18 +957,25 @@ function PrintPrescriptionContent() {
         }
 
         /* ── Bhalme PDF Letterhead Layout ── */
-        .bhalme-letterhead-img {
+        .bhalme-header {
+          aspect-ratio: 2162 / 495;
+          overflow: hidden;
+        }
+
+        .bhalme-header img {
+          display: block;
           width: 100%;
           height: auto;
-          display: block;
-          user-select: none;
+        }
+
+        .patient-identity.with-letterhead {
+          padding: 0 ${Math.max(0, margins.right - 6)}mm 0 ${Math.max(0, margins.left - 6)}mm;
+          background: #fff url('/bhalme_letterhead_header.png') center bottom / 100% auto no-repeat;
         }
 
         .sheet-body-padded {
-          padding: 2mm 6.5mm 2mm 6.5mm;
-          display: flex;
-          flex-direction: column;
-          flex: 1;
+          padding: 0.8mm ${Math.max(0, margins.right - 6)}mm 0 ${Math.max(0, margins.left - 6)}mm;
+          box-sizing: border-box;
         }
 
         .bhalme-validity-row {
@@ -1290,27 +1102,6 @@ function PrintPrescriptionContent() {
           margin-top: 1px;
         }
 
-        /* ── Patient Bar ── */
-        .patient-row {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          padding: 6px 0 5px 0;
-          font-size: 11pt;
-          font-weight: 500;
-          color: #000000;
-        }
-
-        .patient-info-left {
-          flex: 1;
-          letter-spacing: 0.1px;
-        }
-
-        .patient-date-right {
-          white-space: nowrap;
-          font-weight: 500;
-        }
-
         /* ── Vitals Row (BP, SpO2, Height, Weight) ── */
         .vitals-row {
           display: flex;
@@ -1377,20 +1168,18 @@ function PrintPrescriptionContent() {
         }
 
         .clinical-sketch-row {
-          display: flex;
-          align-items: center;
-          gap: 10px;
-          padding: 3px 0;
-          border-bottom: 1px dashed #cbd5e1;
+          padding: 2mm 0;
+          break-inside: avoid;
+          page-break-inside: avoid;
         }
 
         .clinical-sketch-img {
-          max-height: 70px;
-          max-width: 150px;
+          display: block;
+          width: 100%;
+          height: auto;
+          max-height: 130mm;
           object-fit: contain;
-          border: 1px solid #cbd5e1;
-          border-radius: 4px;
-          background: #ffffff;
+          object-position: left top;
         }
 
         /* ── Diagnosis Row ── */
@@ -1413,154 +1202,7 @@ function PrintPrescriptionContent() {
         }
 
         /* ── Rx Section ── */
-        .rx-wrapper {
-          margin-top: 2px;
-        }
 
-        .rx-section-title {
-          display: flex;
-          align-items: center;
-          gap: 6px;
-          width: fit-content;
-          margin: 0 0 5px;
-          padding: 3px 9px;
-          border-left: 3px solid #0f766e;
-          border-radius: 2px;
-          background: #ecfdf5;
-          color: #134e4a;
-          font-size: 9pt;
-          font-weight: 700;
-          letter-spacing: 0.04em;
-          text-transform: uppercase;
-        }
-
-        .rx-section-mark {
-          font-family: Georgia, "Times New Roman", serif;
-          font-size: 12pt;
-          line-height: 1;
-        }
-
-        .rx-symbol {
-          font-family: Georgia, "Times New Roman", serif;
-          font-size: 13pt;
-          font-weight: normal;
-          font-style: italic;
-          color: #1f2937;
-          line-height: 1;
-          margin-bottom: 1px;
-        }
-
-        .med-table {
-          width: 100%;
-          border-collapse: collapse;
-        }
-
-        .med-table th {
-          font-size: 10pt;
-          font-weight: 700;
-          color: #134e4a;
-          padding: 5px 6px;
-          border-top: 1px solid #a7f3d0;
-          border-bottom: 2px solid #0f766e;
-          background: #f0fdfa;
-        }
-
-        .med-table th.col-med {
-          width: 36%;
-          text-align: left;
-        }
-
-        .med-table th.col-dosage {
-          width: 14%;
-          text-align: center;
-        }
-
-        .med-table th.col-timing {
-          width: 38%;
-          text-align: left;
-        }
-
-        .med-table th.col-qty {
-          width: 12%;
-          text-align: center;
-          padding-left: 2px;
-          padding-right: 2px;
-        }
-
-        .med-row td {
-          padding: 6px 6px;
-          vertical-align: top;
-          border-bottom: 1px solid #e5e7eb;
-        }
-
-        .med-name-heading {
-          font-size: 12.5pt;
-          font-weight: 600;
-          color: #000000;
-          letter-spacing: 0.1px;
-          text-transform: uppercase;
-        }
-
-        .med-sub-line {
-          display: flex;
-          font-size: 9.5pt;
-          margin-top: 2px;
-          padding-left: 12px;
-          line-height: 1.35;
-        }
-
-        .med-sub-lbl {
-          width: 75px;
-          color: #4b5563;
-          font-weight: 600;
-          text-transform: uppercase;
-          flex-shrink: 0;
-          font-size: 9pt;
-        }
-
-        .med-sub-sep {
-          margin-right: 5px;
-          color: #555555;
-          flex-shrink: 0;
-        }
-
-        .med-sub-val {
-          color: #111111;
-          font-weight: normal;
-        }
-
-        .med-note-val {
-          color: #000000;
-          font-weight: normal;
-          text-decoration: underline;
-          text-decoration-color: #dc2626;
-        }
-
-        .dosage-val {
-          font-size: 11.5pt;
-          font-weight: normal;
-          color: #000000;
-          text-align: center;
-          letter-spacing: 0.2px;
-          white-space: nowrap;
-          padding-top: 1px;
-        }
-
-        .timing-val {
-          white-space: pre-wrap;
-          overflow-wrap: anywhere;
-          font-size: 11pt;
-          font-weight: normal;
-          color: #111111;
-          line-height: 1.35;
-        }
-
-        .med-qty-val {
-          font-size: 11.5pt;
-          font-weight: 600;
-          color: #000000;
-          text-align: center;
-        }
 
         /* ── Advice & Tests Section ── */
         .clinical-bottom-grid {
@@ -1596,6 +1238,28 @@ function PrintPrescriptionContent() {
           font-weight: normal;
           margin-top: 5px;
           color: #000000;
+        }
+
+        .preprinted-footer {
+          display: flex;
+          align-items: flex-end;
+          justify-content: space-between;
+          gap: 3mm;
+        }
+
+        .preprinted-footer .signature-block,
+        .bhalme-validity-row .signature-block {
+          min-width: 38mm;
+        }
+
+        .preprinted-footer .sig-img,
+        .bhalme-validity-row .sig-img {
+          height: 9mm;
+        }
+
+        .preprinted-footer .sig-doc-name,
+        .bhalme-validity-row .sig-doc-name {
+          font-size: 10pt;
         }
 
         .prescription-validity-note {
@@ -1761,42 +1425,26 @@ function PrintPrescriptionContent() {
 
         <div className="sheet-content">
           <div className="sheet-top-and-body">
-            {/* Official Bhalme Clinic Letterhead Header + Wave Pattern */}
             {includeHeaderFooter && (
-              <img
-                src="/bhalme_letterhead_header.png"
-                alt="Bhalme Clinic — Dr. Nitin Bhalme & Dr. Minal Bhalme"
-                className="bhalme-letterhead-img"
-              />
-            )}
-
-            <div className={includeHeaderFooter ? 'sheet-body-padded' : ''}>
-              {/* Patient Info Bar */}
-              <div
-                className="patient-row"
-                style={includeHeaderFooter ? { borderBottom: '1px solid #e1c8b2', marginBottom: '2px' } : undefined}
-              >
-                <div className="patient-info-left">
-                  <span>{refNumber}</span>
-                  {prescriptionData.token ? (
-                    <span style={{ marginLeft: '4px', fontSize: '8pt', fontWeight: 'bold' }}>
-                      [Token #{prescriptionData.token}]
-                    </span>
-                  ) : null}{' '}
-                  : <span>{patientNameFormatted}</span>{' '}
-                  {(ageDisplay || sexDisplay) ? (
-                    <span>
-                      ({[ageDisplay, sexDisplay].filter(Boolean).join(', ')})
-                    </span>
-                  ) : null}
-                  {phoneDisplay ? <span> - {phoneDisplay}</span> : ''}
-                </div>
-                <div className="patient-date-right">
-                  Date: {formatPrescriptionDate(prescriptionData.prescription_date)}
-                  {printTimeFormatted ? ` | Time: ${printTimeFormatted}` : ''}
-                </div>
+              <div className="bhalme-header">
+                <img src="/bhalme_letterhead_header.png" alt="Bhalme Clinic — Dr. Nitin Bhalme & Dr. Minal Bhalme" />
               </div>
-
+            )}
+            <div className={`patient-identity${includeHeaderFooter ? ' with-letterhead' : ''}`}>
+              <PrescriptionPrintPatientHeader patient={{
+                name: prescriptionData.patient_name,
+                age: prescriptionData.age,
+                sex: prescriptionData.sex,
+                maritalStatus: prescriptionData.marital_status,
+                phone: prescriptionData.phone_number,
+                reference: normalizePatientReference(prescriptionData.reference_number || ''),
+                address: prescriptionData.patient_address,
+                date: formatPrescriptionDate(prescriptionData.prescription_date),
+                time: prescriptionData.visit_time,
+                visitNumber: prescriptionData.visit_number,
+              }} />
+            </div>
+            <div className={includeHeaderFooter ? 'sheet-body-padded' : ''}>
               {/* Dynamic Body Sections in Doctor Custom Order */}
               {effectiveOrder.map((sectionKey) => {
                 switch (sectionKey) {
@@ -1824,15 +1472,10 @@ function PrintPrescriptionContent() {
                     return null;
                 }
               })}
-
-              {/* Doctor Signature (Immediately after content on the right) */}
-              <div className="sheet-signature-section" style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '4mm' }}>
-                {renderSignature()}
-              </div>
             </div>
           </div>
 
-          {/* Bottom Fixed Footer matching bhalme_prescription_2026.pdf */}
+          {/* Clinic footer and signature */}
           <div className="sheet-footer-fixed-bottom">
             {includeHeaderFooter ? (
               <>
@@ -1843,9 +1486,7 @@ function PrintPrescriptionContent() {
                     )}
                     <div className="generic-rule">* Medicine can be purchased from any medical store and in a generic form also</div>
                   </div>
-                  <span style={{ fontSize: '9pt', fontWeight: 700, color: '#64748b', letterSpacing: '0.5px', flexShrink: 0 }}>
-                    P.T.O.
-                  </span>
+                  {renderSignature()}
                 </div>
 
                 <div className="bhalme-footer-strip">
@@ -1874,21 +1515,14 @@ function PrintPrescriptionContent() {
                 <div className="bhalme-bottom-bar" />
               </>
             ) : (
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', width: '100%', gap: '12px' }}>
-                <div className="prescription-validity-note" style={{ flex: 1 }}>
+              <div className="preprinted-footer">
+                <div className="prescription-validity-note">
                   {!isGyno && (
                     <div className="validity-rule">* Prescription is valid for 30 days only</div>
                   )}
                   <div className="generic-rule">* Medicine can be purchased from any medical store and in a generic form also</div>
                 </div>
-
-                {hospitalConfig.branding.poweredBySvasth && (
-                  <div className="footer-hms-branding" style={{ margin: 0, padding: 0, flexShrink: 0 }}>
-                    <span>Powered by</span>
-                    <img src={hospitalConfig.branding.svasthLogoUrl} alt="Svaasth HMS" />
-                    <strong>Svaasth-HMS</strong>
-                  </div>
-                )}
+                {renderSignature()}
               </div>
             )}
           </div>
@@ -1977,6 +1611,7 @@ function PrintPrescriptionContent() {
               Top:
               <input
                 type="number"
+                step="0.1"
                 min="0"
                 max="120"
                 value={margins.top}
@@ -1988,6 +1623,7 @@ function PrintPrescriptionContent() {
               Bottom:
               <input
                 type="number"
+                step="0.1"
                 min="0"
                 max="120"
                 value={margins.bottom}
@@ -1999,6 +1635,7 @@ function PrintPrescriptionContent() {
               Left:
               <input
                 type="number"
+                step="0.1"
                 min="0"
                 max="80"
                 value={margins.left}
@@ -2010,6 +1647,7 @@ function PrintPrescriptionContent() {
               Right:
               <input
                 type="number"
+                step="0.1"
                 min="0"
                 max="80"
                 value={margins.right}

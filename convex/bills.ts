@@ -2,6 +2,7 @@ import { normalizePatientReference } from "./patientReference";
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import { requireBillEncounter } from "./paymentValidation";
+import { findSalesPatient, getPatientCohort } from "./patientSales";
 
 export const create = mutation({
     args: {
@@ -231,5 +232,27 @@ export const list = query({
                 doctor_name: resolvedDoctor,
             };
         });
+    },
+});
+
+export const patientSalesProfiles = query({
+    args: {
+        startDay: v.string(),
+        subjects: v.array(v.object({ reference: v.string(), patientId: v.optional(v.string()) })),
+    },
+    handler: async (ctx, { startDay, subjects }) => {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(startDay) || !Number.isFinite(Date.parse(startDay))) {
+            throw new Error("Choose a valid start date for the sales report.");
+        }
+        if (subjects.length > 30) throw new Error("Too many patients in one sales analysis request.");
+        return await Promise.all(subjects.map(async ({ reference, patientId }) => {
+            const patient = await findSalesPatient(ctx, reference, patientId);
+            return {
+                reference,
+                patientKey: normalizePatientReference(patient?.reference_number || reference) || String(patient?._id || ""),
+                address: patient?.address?.trim() || "",
+                cohort: await getPatientCohort(ctx, patient, reference, startDay),
+            };
+        }));
     },
 });

@@ -211,7 +211,7 @@ export const queuePayments = query({
     visits: v.array(v.object({ id: v.string(), reference: v.string() })),
     includePaymentDetails: v.optional(v.boolean()),
   },
-  handler: async (ctx, { visits, includePaymentDetails }) => {
+  handler: async (ctx, { visits, includePaymentDetails = visits.length === 1 }) => {
     return await Promise.all(visits.map(async visit => {
       const direct = await ctx.db.query('bills').withIndex('by_prescription', q => q.eq('prescription_id', `OPD_VISIT:${visit.id}`)).collect();
       const prescriptions = visit.reference ? await findPrescriptions(ctx, visit.reference) : [];

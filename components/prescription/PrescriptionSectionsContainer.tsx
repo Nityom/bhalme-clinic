@@ -79,7 +79,7 @@ export const RX_SECTION_TITLES: Record<PrescriptionSectionKey, string> = {
   quick_notes: 'Quick Notes',
   doctor_notes: 'Dr Notes · Private',
   procedure: 'Procedure Done',
-  signature: 'Doctor Signature & Print / Save',
+  signature: 'Doctor & Signature',
 };
 
 interface PrescriptionSectionsContainerProps {
@@ -104,7 +104,6 @@ export default function PrescriptionSectionsContainer({ form }: PrescriptionSect
     return () => window.removeEventListener('bhalme_expand_section', handleExpandCustom);
   }, []);
 
-  const [activeDragHandleKey, setActiveDragHandleKey] = useState<PrescriptionSectionKey | null>(null);
   const [draggedSection, setDraggedSection] = useState<PrescriptionSectionKey | null>(null);
   const [dragOverSection, setDragOverSection] = useState<PrescriptionSectionKey | null>(null);
 
@@ -281,7 +280,7 @@ export default function PrescriptionSectionsContainer({ form }: PrescriptionSect
             setGestationalDays={form.setGestationalDays}
             showObstetrics={form.showObstetrics}
             setShowObstetrics={form.setShowObstetrics}
-            isGynae={isGynae}
+            showAntenatalControls={form.formData.sex === 'Female' || isGynae}
             onRestorePreviousVitals={form.restorePreviousVitals}
           />
         );
@@ -395,7 +394,9 @@ export default function PrescriptionSectionsContainer({ form }: PrescriptionSect
             setFollowupCount={form.setFollowupCount}
             followupUnit={form.followupUnit}
             setFollowupUnit={form.setFollowupUnit}
-            followupDate={form.formData.followupDate}
+            followupDate={form.effectiveFollowupDate}
+            prescriptionDate={form.formData.date}
+            isAutomatic={!form.formData.followupDate && Boolean(form.automaticFollowupDate)}
             onUpdateFollowupDate={(d) => form.setFormData((prev: any) => ({ ...prev, followupDate: d }))}
           />
         );
@@ -435,6 +436,7 @@ export default function PrescriptionSectionsContainer({ form }: PrescriptionSect
           <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
             <HealthPlixDrawingBoard
               onChange={form.setDrawingDataUrl}
+              onPrint={form.handlePrintDrawing}
               value={form.drawingDataUrl}
               category={doctorCategory}
               storageKey={
@@ -451,24 +453,6 @@ export default function PrescriptionSectionsContainer({ form }: PrescriptionSect
             handleDoctorSelect={form.handleDoctorSelect}
             includeSignature={form.includeSignature}
             setIncludeSignature={form.setIncludeSignature}
-            loading={form.loading}
-            saving={form.saving}
-            isEditMode={form.isEditMode}
-            handlePrintablePrescription={form.handlePrintablePrescription}
-            onEmailPrescription={form.handleOpenEmailModal}
-            nextReadyPatientName={form.nextReadyPatient?.name}
-            onMoveToNextPatient={form.moveToNextReadyPatient}
-            movingToNextPatient={form.movingToNextPatient}
-            isOpdVisit={Boolean(form.opdVisitId)}
-            onOpenSaveTemplate={() => {
-              const diag =
-                form.formData.de ||
-                (form.diagnosesList && form.diagnosesList.length > 0
-                  ? form.diagnosesList.map((d: any) => d.diagnosis).filter(Boolean).join(', ')
-                  : '');
-              form.setTemplateNameInput(diag ? `${diag} Protocol` : '');
-              form.setIsSaveTemplateModalOpen(true);
-            }}
           />
         );
       default:
@@ -517,20 +501,39 @@ export default function PrescriptionSectionsContainer({ form }: PrescriptionSect
           .filter((sectionKey) => DEFAULT_RX_SECTION_ORDER.includes(sectionKey))
           .map((sectionKey, idx) => {
             const isBeingDragged = draggedSection === sectionKey;
-            const isOver = dragOverSection === sectionKey && !isBeingDragged;
+            const isOver = draggedSection && dragOverSection === sectionKey && !isBeingDragged;
             const isCollapsed = sectionKey === 'drawing_board' && !isDrawingBoardOpen;
+
+            const reorderHandle = (
+              <button
+                type="button"
+                draggable
+                aria-label={`Reorder ${RX_SECTION_TITLES[sectionKey]}`}
+                title="Drag to reorder or use Alt + ↑ / ↓"
+                onClick={event => event.stopPropagation()}
+                onDragStart={event => {
+                  event.dataTransfer.setData('application/x-rx-section', sectionKey);
+                  event.dataTransfer.effectAllowed = 'move';
+                  setDraggedSection(sectionKey);
+                }}
+                onKeyDown={event => {
+                  if (!event.altKey || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
+                  event.preventDefault();
+                  const from = rxSectionOrder.indexOf(sectionKey);
+                  handleMoveSection(from, from + (event.key === 'ArrowUp' ? -1 : 1));
+                }}
+                className="shrink-0 cursor-grab rounded p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-800 active:cursor-grabbing"
+              >
+                <GripVertical aria-hidden="true" className="h-4 w-4" />
+              </button>
+            );
 
             return (
               <div
                 key={sectionKey}
                 id={`rx-section-${sectionKey}`}
-                draggable={activeDragHandleKey === sectionKey}
-                onDragStart={(e) => {
-                  setDraggedSection(sectionKey);
-                  e.dataTransfer.setData('text/plain', sectionKey);
-                  e.dataTransfer.effectAllowed = 'move';
-                }}
                 onDragOver={(e) => {
+                  if (!e.dataTransfer.types.includes('application/x-rx-section')) return;
                   e.preventDefault();
                   e.dataTransfer.dropEffect = 'move';
                   if (dragOverSection !== sectionKey) {
@@ -543,8 +546,9 @@ export default function PrescriptionSectionsContainer({ form }: PrescriptionSect
                   }
                 }}
                 onDrop={(e) => {
+                  if (!e.dataTransfer.types.includes('application/x-rx-section')) return;
                   e.preventDefault();
-                  const sourceKey = (e.dataTransfer.getData('text/plain') || draggedSection) as PrescriptionSectionKey;
+                  const sourceKey = e.dataTransfer.getData('application/x-rx-section') as PrescriptionSectionKey;
                   if (sourceKey && sourceKey !== sectionKey) {
                     const fromIdx = rxSectionOrder.indexOf(sourceKey);
                     const toIdx = rxSectionOrder.indexOf(sectionKey);
@@ -554,12 +558,10 @@ export default function PrescriptionSectionsContainer({ form }: PrescriptionSect
                   }
                   setDraggedSection(null);
                   setDragOverSection(null);
-                  setActiveDragHandleKey(null);
                 }}
                 onDragEnd={() => {
                   setDraggedSection(null);
                   setDragOverSection(null);
-                  setActiveDragHandleKey(null);
                 }}
                 style={{ zIndex: Math.max(1, 20 - idx) }}
                 className={`relative rounded-2xl transition-all duration-150 ${isBeingDragged ? 'opacity-40 scale-[0.98]' : 'opacity-100'
@@ -569,7 +571,7 @@ export default function PrescriptionSectionsContainer({ form }: PrescriptionSect
                 {/* Visual Drop Target Indicator */}
                 {isOver && (
                   <div className="absolute -top-3 left-1/2 -translate-x-1/2 z-30 px-2.5 py-0.5 bg-slate-900 text-white text-xs font-semibold rounded-md shadow-sm pointer-events-none flex items-center gap-1.5">
-                    <span>Drop here to place above {RX_SECTION_TITLES[sectionKey]}</span>
+                    <span>Place {rxSectionOrder.indexOf(draggedSection) < idx ? 'after' : 'before'} {RX_SECTION_TITLES[sectionKey]}</span>
                   </div>
                 )}
 
@@ -580,19 +582,7 @@ export default function PrescriptionSectionsContainer({ form }: PrescriptionSect
                     className="bg-white rounded-2xl border border-slate-200/90 shadow-xs hover:border-slate-300 hover:shadow-sm px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 cursor-pointer transition-all duration-150 select-none group"
                   >
                     <div className="flex items-center gap-3.5 min-w-0">
-                      <button
-                        type="button"
-                        onMouseDown={(e) => {
-                          e.stopPropagation();
-                          setActiveDragHandleKey(sectionKey);
-                        }}
-                        onMouseUp={() => setActiveDragHandleKey(null)}
-                        onClick={(e) => e.stopPropagation()}
-                        title="Click and drag here to move section"
-                        className="opacity-0 group-hover:opacity-100 p-1 text-slate-300 hover:text-slate-600 transition -ml-2 cursor-grab active:cursor-grabbing shrink-0"
-                      >
-                        <GripVertical className="w-4 h-4" />
-                      </button>
+                      {reorderHandle}
 
                       <div className="text-slate-700 shrink-0">
                         {getSectionIcon(sectionKey)}
@@ -628,15 +618,7 @@ export default function PrescriptionSectionsContainer({ form }: PrescriptionSect
                     /* Single-line Horizontal Card: Title on Left, Input Box on Right */
                     <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-visible px-3 py-2.5 sm:px-4 grid grid-cols-1 items-start gap-2 md:grid-cols-[10.625rem_minmax(0,1fr)] md:gap-4">
                       <div className="flex min-w-0 flex-wrap items-center gap-1.5 md:pt-1.5">
-                        <button
-                          type="button"
-                          onMouseDown={() => setActiveDragHandleKey(sectionKey)}
-                          onMouseUp={() => setActiveDragHandleKey(null)}
-                          title="Click and drag to reorder section"
-                          className="p-1 text-slate-400 hover:text-slate-700 transition -ml-1 cursor-grab active:cursor-grabbing shrink-0"
-                        >
-                          <GripVertical className="w-4 h-4" />
-                        </button>
+                        {reorderHandle}
                         <div className="text-slate-700 shrink-0">
                           {getSectionIcon(sectionKey)}
                         </div>
@@ -658,18 +640,13 @@ export default function PrescriptionSectionsContainer({ form }: PrescriptionSect
                   ) : (
                     /* Full-Width Stacked Card (Medicines, Notes, Drawing Board, Signature) */
                     <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-visible">
+                      {['clinical_notes', 'history', 'quick_notes', 'doctor_notes'].includes(sectionKey) && (
+                        <div className="flex justify-end px-2 pt-1">{reorderHandle}</div>
+                      )}
                       {!['clinical_notes', 'history', 'quick_notes', 'doctor_notes'].includes(sectionKey) && (
                         <div className="px-5 py-3.5 flex items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/50 rounded-t-2xl">
                           <div className="flex items-center gap-3 min-w-0">
-                            <button
-                              type="button"
-                              onMouseDown={() => setActiveDragHandleKey(sectionKey)}
-                              onMouseUp={() => setActiveDragHandleKey(null)}
-                              title="Click and drag to reorder section"
-                              className="p-1 text-slate-400 hover:text-slate-700 transition -ml-1 cursor-grab active:cursor-grabbing shrink-0"
-                            >
-                              <GripVertical className="w-4 h-4" />
-                            </button>
+                            {reorderHandle}
                             <div className="text-slate-700 shrink-0">
                               {getSectionIcon(sectionKey)}
                             </div>

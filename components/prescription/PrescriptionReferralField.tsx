@@ -62,15 +62,41 @@ export default function PrescriptionReferralField({ value, onChange, onRestore }
     return getFieldSuggestions('referral', 'reason', DEFAULT_FIELD_SUGGESTIONS.referral.reason);
   }, [historyVersion]);
 
+  const getEntry = (candidate: ReferralEntry): ReferralEntry => ({
+    name: candidate.name.trim().replace(/^dr\.?\s+/i, ''),
+    speciality: candidate.speciality.trim(),
+    reason: candidate.reason.trim(),
+    phone: candidate.phone.trim(),
+    email: candidate.email.trim(),
+  });
+
+  const publish = (entry: ReferralEntry) => {
+    const index = editingIdx ?? referrals.length;
+    const next = [...referrals];
+    next[index] = entry;
+    onChange(serializeReferralsToLegacyFields(next));
+    setEditingIdx(index);
+  };
+
+  const remember = (entry: ReferralEntry) => {
+    savePair(REFERRAL_PAIR_KEY, entry.name, entry);
+    recordFieldHistory('referral', 'doctor_name', entry.name);
+    if (entry.reason) recordFieldHistory('referral', 'reason', entry.reason);
+    setHistoryVersion((version) => version + 1);
+  };
+
   const update = (field: keyof ReferralEntry, text: string) => {
     const pair = field === 'name' ? getSavedPair<ReferralEntry>(REFERRAL_PAIR_KEY, text.replace(/^dr\.?\s+/i, '')) : undefined;
-    setDraft((previous) => ({ ...(previous ?? EMPTY_REFERRAL), ...(pair || {}), [field]: text }));
+    const next = { ...fields, ...pair, [field]: text };
+    setDraft(next);
     setError('');
+    const entry = getEntry(next);
+    if (entry.name && !emailInput.current?.validity.typeMismatch) publish(entry);
   };
 
   const commit = () => {
-    const name = fields.name.trim().replace(/^dr\.?\s+/i, '');
-    if (!name) {
+    const entry = getEntry(fields);
+    if (!entry.name) {
       setError('Enter the referring doctor’s name.');
       doctorInput.current?.focus();
       return;
@@ -82,24 +108,8 @@ export default function PrescriptionReferralField({ value, onChange, onRestore }
       return;
     }
 
-    const entry: ReferralEntry = {
-      name,
-      speciality: (fields.speciality || '').trim(),
-      reason: (fields.reason || '').trim(),
-      phone: (fields.phone || '').trim(),
-      email: (fields.email || '').trim(),
-    };
-
-    const nextList =
-      editingIdx !== null && editingIdx >= 0 && editingIdx < referrals.length
-        ? referrals.map((item, idx) => (idx === editingIdx ? entry : item))
-        : [...referrals, entry];
-
-    onChange(serializeReferralsToLegacyFields(nextList));
-    savePair(REFERRAL_PAIR_KEY, name, entry);
-    recordFieldHistory('referral', 'doctor_name', name);
-    if (entry.reason) recordFieldHistory('referral', 'reason', entry.reason);
-    setHistoryVersion((v) => v + 1);
+    publish(entry);
+    remember(entry);
     setDraft(null);
     setEditingIdx(null);
     setIsAddingAnother(false);
@@ -112,6 +122,9 @@ export default function PrescriptionReferralField({ value, onChange, onRestore }
     if (editingIdx === idx) {
       setDraft(null);
       setEditingIdx(null);
+      setIsAddingAnother(false);
+    } else if (editingIdx !== null && idx < editingIdx) {
+      setEditingIdx(editingIdx - 1);
     }
   };
 
@@ -227,6 +240,11 @@ export default function PrescriptionReferralField({ value, onChange, onRestore }
 
         {showEditor && (
           <div
+            onBlur={(event) => {
+              if (!draft || event.currentTarget.contains(event.relatedTarget)) return;
+              const entry = getEntry(fields);
+              if (entry.name && !emailInput.current?.validity.typeMismatch) remember(entry);
+            }}
             onKeyDown={(event) => {
               if (event.key === 'Enter' && event.target instanceof HTMLInputElement && !event.nativeEvent.isComposing) {
                 event.preventDefault();
@@ -310,9 +328,9 @@ export default function PrescriptionReferralField({ value, onChange, onRestore }
                   className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-700 px-3 text-xs font-semibold whitespace-nowrap text-white hover:bg-emerald-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
                 >
                   {editingIdx !== null ? <Check className="size-4" /> : <Plus className="size-4" />}
-                  {editingIdx !== null ? 'Update referral' : 'Add referral'}
+                  {editingIdx !== null ? 'Done' : 'Add referral'}
                 </button>
-                {(editingIdx !== null || isAddingAnother) && (
+                {editingIdx === null && isAddingAnother && (
                   <button
                     type="button"
                     onClick={() => {

@@ -70,14 +70,18 @@ export interface TreatmentItem {
   quantity: number;
   unit_price: number;
   total: number;
+  date?: string;
+  surgeon?: string;
 }
 
 export interface Prescription {
   id?: string;
+  _creationTime?: number;
   patient_name: string;
   phone_number: string;
   age: string;
   sex: string;
+  marital_status?: 'Married' | 'Unmarried' | null;
   prescription_date: string;
   reference_number?: string;
   email?: string;
@@ -114,6 +118,7 @@ export interface Prescription {
   treatment_done?: TreatmentItem[];
   advice?: string;
   followup_date?: string;
+  followup_date_automatic?: boolean;
   doctor_name?: string;
   opd_visit_id?: string;
   vitals?: any;

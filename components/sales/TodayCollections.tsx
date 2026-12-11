@@ -5,6 +5,7 @@ import { useQuery } from "convex/react";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import { api } from "@/convex/_generated/api";
 import { clinicDay } from "@/convex/clinicDate";
+import { PatientSalesAnalysis } from "./PatientSalesAnalysis";
 
 const currency = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
 const paymentColors: Record<string, string> = {
@@ -97,6 +98,17 @@ export function TodayCollections() {
                 <p className="flex h-52 items-center justify-center text-center text-sm text-slate-600">No payments recorded today.</p>
               )}
             </figure>
+          </div>
+          <div className="px-5 pb-5 sm:px-6">
+            <PatientSalesAnalysis
+              periodLabel="Today"
+              rows={entries.map(entry => ({
+                patientKey: entry.patientKey,
+                address: entry.address,
+                cohort: entry.cohort,
+                received: entry.amount,
+              }))}
+            />
           </div>
           {entries.length > 0 && (
             <div className="overflow-x-auto border-t border-slate-100">

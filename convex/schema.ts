@@ -96,6 +96,7 @@ export default defineSchema({
 
   prescriptions: defineTable({
     patient_name: v.string(),
+    marital_status: v.optional(v.union(v.literal("Married"), v.literal("Unmarried"), v.null())),
     phone_number: v.string(),
     age: v.string(),
     sex: v.union(v.literal("Male"), v.literal("Female"), v.literal("Other")),
@@ -125,6 +126,7 @@ export default defineSchema({
     systemic_exam: v.optional(v.string()),
     general_exam: v.optional(v.string()),
     followup_date: v.optional(v.string()), // YYYY-MM-DD
+    followup_date_automatic: v.optional(v.boolean()),
     doctor_name: v.optional(v.string()),
     vitals: v.optional(v.any()),
     opd_visit_id: v.optional(v.string()),
@@ -689,6 +691,7 @@ export default defineSchema({
     .index("by_queue_id", ["queue_id"])
     .index("by_status", ["status"])
     .index("by_doctor", ["doctor"])
+    .index("by_uhid_registered_at", ["uhid", "registeredAt"])
     .index("by_registered_at", ["registeredAt"]),
 
   ipd_admissions: defineTable({
@@ -742,6 +745,7 @@ export default defineSchema({
     .index("by_admission_id", ["admission_id"])
     .index("by_status", ["status"])
     .index("by_uhid", ["uhid"])
+    .index("by_uhid_admission_date", ["uhid", "admissionDate"])
     .index("by_ipd_number", ["ipdNumber"])
     .index("by_admission_date", ["admissionDate"]),
 

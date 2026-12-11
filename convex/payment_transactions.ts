@@ -3,6 +3,8 @@ import { v } from "convex/values";
 import { requireBillEncounter } from "./paymentValidation";
 import { normalizePatientReference } from "./patientReference";
 import { clinicDay } from "./clinicDate";
+import type { Doc } from "./_generated/dataModel";
+import { findSalesPatient, getPatientCohort } from "./patientSales";
 
 function collectionMethod(mode?: string): string {
     const label = mode?.trim();
@@ -51,14 +53,32 @@ export const todayCollections = query({
             const timestamp = Date.parse(receipt.payment_date);
             return timestamp >= start.getTime() && timestamp < end.getTime();
         });
+        const patients = new Map<string, Promise<Doc<"patients"> | null>>();
+        const cohorts = new Map<string, ReturnType<typeof getPatientCohort>>();
+        const analysisFor = async (reference: string, patientId?: string, fallbackAddress?: string) => {
+            const uhid = normalizePatientReference(reference);
+            const lookupKey = uhid || patientId || "";
+            let patientRequest = patients.get(lookupKey);
+            if (!patientRequest) {
+                patientRequest = findSalesPatient(ctx, uhid, patientId);
+                patients.set(lookupKey, patientRequest);
+            }
+            const patient = await patientRequest;
+            const patientKey = normalizePatientReference(patient?.reference_number || uhid) || String(patient?._id || "");
+            let cohortRequest = cohorts.get(patientKey);
+            if (!cohortRequest) {
+                cohortRequest = getPatientCohort(ctx, patient, uhid, day);
+                cohorts.set(patientKey, cohortRequest);
+            }
+            return { patient, patientKey, cohort: await cohortRequest, address: patient?.address?.trim() || fallbackAddress?.trim() || "" };
+        };
         const payments = await Promise.all(todayReceipts.map(async (receipt) => {
-            const patientId = ctx.db.normalizeId("patients", receipt.patient_id);
             const billId = ctx.db.normalizeId("bills", receipt.bill_id);
-            const [patient, bill] = await Promise.all([
-                patientId ? ctx.db.get(patientId) : null,
-                billId ? ctx.db.get(billId) : null,
-            ]);
+            const bill = billId ? await ctx.db.get(billId) : null;
+            const visit = visits.find(row => `OPD_VISIT:${row.queue_id}` === bill?.prescription_id);
+            const { patient, ...analysis } = await analysisFor(bill?.reference_number || "", receipt.patient_id, visit?.address);
             return {
+                ...analysis,
                 id: String(receipt._id),
                 name: patient?.name || "Patient",
                 uhid: normalizePatientReference(patient?.reference_number || bill?.reference_number || ""),
@@ -68,19 +88,23 @@ export const todayCollections = query({
                 recordedAt: receipt._creationTime,
             };
         }));
-        const freeVisits = visits
+        const freeVisits = await Promise.all(visits
             .filter((visit) =>
                 visit.status.toLowerCase() !== "cancelled" &&
                 /^(free\s*(\/\s*exempt)?|exempt)$/i.test(visit.paymentMode?.trim() || "")
             )
-            .map((visit) => ({
-                id: String(visit._id),
-                name: visit.name,
-                uhid: normalizePatientReference(visit.uhid),
-                method: "Free / Exempt",
-                amount: 0,
-                receiptNumber: "",
-                recordedAt: visit._creationTime,
+            .map(async (visit) => {
+                const { patient, ...analysis } = await analysisFor(visit.uhid, visit.patientId, visit.address);
+                return {
+                    ...analysis,
+                    id: String(visit._id),
+                    name: patient?.name || visit.name,
+                    uhid: normalizePatientReference(visit.uhid),
+                    method: "Free / Exempt",
+                    amount: 0,
+                    receiptNumber: "",
+                    recordedAt: visit._creationTime,
+                };
             }));
 
         return [...payments, ...freeVisits].sort((a, b) => b.recordedAt - a.recordedAt);

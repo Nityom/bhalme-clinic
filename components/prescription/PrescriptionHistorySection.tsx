@@ -53,7 +53,15 @@ export default function PrescriptionHistorySection({
 }: PrescriptionHistorySectionProps) {
   const firstInputRef = useRef<HTMLTextAreaElement>(null);
   const [historyVersion, setHistoryVersion] = useState(0);
-  const parts = useMemo(() => parseHistoryParts(value), [value]);
+  const [draft, setDraft] = useState<{ serialized: string; parts: HistoryParts } | null>(null);
+  const savedParts = useMemo(() => parseHistoryParts(value), [value]);
+  // Keep the characters being typed while publishing normalized text to the form.
+  const parts = draft?.serialized === value ? draft.parts : savedParts;
+
+  const replaceHistory = (next: string) => {
+    setDraft(null);
+    onChange(next);
+  };
 
   const suggestionsMap = useMemo(() => {
     void historyVersion;
@@ -67,7 +75,9 @@ export default function PrescriptionHistorySection({
 
   const updateField = (key: keyof HistoryParts, text: string) => {
     const nextParts: HistoryParts = { ...parts, [key]: text };
-    onChange(formatHistoryParts(nextParts));
+    const serialized = formatHistoryParts(nextParts);
+    setDraft({ serialized, parts: nextParts });
+    onChange(serialized);
   };
 
   const commitField = (key: keyof HistoryParts, text: string) => {
@@ -100,12 +110,12 @@ export default function PrescriptionHistorySection({
             sectionTitle="History & Allergies"
             currentValue={value}
             align="left"
-            onApplyPreset={(val) => onChange(typeof val === 'string' ? val : JSON.stringify(val))}
+            onApplyPreset={(val) => replaceHistory(typeof val === 'string' ? val : JSON.stringify(val))}
           />
           <button
             type="button"
             title="Restore previous medical history"
-            onClick={onRestore}
+            onClick={() => { setDraft(null); onRestore?.(); }}
             className="rounded p-1 hover:bg-emerald-50 hover:text-emerald-700"
           >
             <Undo2 className="size-3.5" />
@@ -113,7 +123,7 @@ export default function PrescriptionHistorySection({
           <button
             type="button"
             title="Clear history & allergies"
-            onClick={() => onChange('')}
+            onClick={() => replaceHistory('')}
             className="rounded p-1 hover:bg-rose-50 hover:text-rose-700"
           >
             <Trash2 className="size-3.5" />

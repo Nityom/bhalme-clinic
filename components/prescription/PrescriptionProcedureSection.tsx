@@ -14,6 +14,7 @@ export interface TreatmentItem {
   unitPrice: number;
   total: number;
   date?: string;
+  surgeon?: string;
 }
 
 export interface ProcedureOption {
@@ -26,8 +27,8 @@ interface PrescriptionProcedureSectionProps {
   dentalProcedures: ProcedureOption[];
   treatmentItems: TreatmentItem[];
   setTreatmentItems: React.Dispatch<React.SetStateAction<TreatmentItem[]>>;
-  procedureEntry: { name: string; price: string; quantity: number; date: string };
-  setProcedureEntry: React.Dispatch<React.SetStateAction<{ name: string; price: string; quantity: number; date: string }>>;
+  procedureEntry: { name: string; price: string; quantity: number; date: string; surgeon?: string };
+  setProcedureEntry: React.Dispatch<React.SetStateAction<{ name: string; price: string; quantity: number; date: string; surgeon?: string }>>;
   applyConsultationCharge: boolean;
   setApplyConsultationCharge: (val: boolean) => void;
   consultationCharge: number;
@@ -141,6 +142,7 @@ export default function PrescriptionProcedureSection({
       unitPrice: priceNum,
       total: Math.round(priceNum * qtyNum * 100) / 100,
       date: selectedTreatmentDate || defaultDate,
+      surgeon: procedureEntry.surgeon?.trim() || undefined,
     };
 
     setTreatmentItems((previous) => [...previous, newItem]);
@@ -231,7 +233,7 @@ export default function PrescriptionProcedureSection({
 
       {/* Procedure Entry Row */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-12 lg:items-end">
-        <div className="relative lg:col-span-5">
+        <div className="relative lg:col-span-3">
           <label className="block text-sm font-semibold text-slate-700 mb-1.5">
             Treatment / Procedure Name
           </label>
@@ -372,6 +374,18 @@ export default function PrescriptionProcedureSection({
           />
         </div>
 
+        <label className="block text-sm font-semibold text-slate-700 lg:col-span-2">
+          Surgeon / Doctor <span className="font-normal text-slate-500">(optional)</span>
+          <input
+            type="text"
+            value={procedureEntry.surgeon ?? ''}
+            onChange={(event) => {
+              const surgeon = event.target.value;
+              setProcedureEntry((previous) => ({ ...previous, surgeon }));
+            }}
+            className="mt-1.5 h-12 w-full min-w-0 rounded-lg border border-slate-300 px-3 font-normal text-slate-800 outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
+          />
+        </label>
         <div className="lg:col-span-1">
           <button
             type="button"
@@ -408,7 +422,10 @@ export default function PrescriptionProcedureSection({
               )}
               {treatmentItems.map((item, index) => (
                 <tr key={item.id || index} className="hover:bg-slate-50/70">
-                  <td className="px-4 py-4 font-semibold text-slate-800">{item.description}</td>
+                  <td className="px-4 py-4 font-semibold text-slate-800">
+                    {item.description}
+                    {item.surgeon && <div className="mt-0.5 text-xs font-normal text-slate-600">{item.surgeon}</div>}
+                  </td>
                   <td className="px-4 py-3 text-right">
                     <div className="inline-flex items-center justify-end gap-1">
                       <span className="text-slate-400">₹</span>

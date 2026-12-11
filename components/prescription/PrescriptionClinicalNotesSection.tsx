@@ -409,12 +409,13 @@ export default function PrescriptionClinicalNotesSection({
     if (typeof suggested === 'object' && suggested.data && Array.isArray(suggested.data) && suggested.data.length > 0) {
       const parsed = parseTestsFromTemplate(suggested.data).map((item) => {
         const savedPair = getSavedPair<TestPair>(TEST_PAIR_KEY, item.name);
-        if (savedPair) return { ...item, by_when: savedPair.by_when };
+        const name = item.name.toUpperCase();
+        if (savedPair) return { ...item, name, by_when: savedPair.by_when };
         if (item.by_when) {
           savePair(TEST_PAIR_KEY, item.name, { by_when: item.by_when });
           recordFieldHistory('tests_requested', 'by_when', item.by_when);
         }
-        return item;
+        return { ...item, name };
       });
       if (parsed.length > 0) {
         setTestsRequested((prev) => {
@@ -444,7 +445,7 @@ export default function PrescriptionClinicalNotesSection({
     // Support comma-separated tests: e.g. "CBC, X-Ray Knee, Blood Sugar"
     const testNames = rawName
       .split(/[,;\n]+/)
-      .map((s) => s.trim())
+      .map((s) => s.trim().toUpperCase())
       .filter((s) => s.length > 0);
 
     if (testNames.length === 0) return;
@@ -637,7 +638,7 @@ export default function PrescriptionClinicalNotesSection({
         </p>
       </PrescriptionFieldRow>
       <PrescriptionFieldRow title="Investigation Advice" htmlFor="rx-test-name">
-        <PrescriptionEntryDetails rows={testsRequested} name="name" label="Investigation Advice"
+        <PrescriptionEntryDetails rows={testsRequested.map((test) => ({ ...test, name: test.name.toUpperCase() }))} name="name" label="Investigation Advice"
           columns={[{ key: 'by_when', label: 'By When', suggestions: testByWhenSuggestions }]}
           actions={<>
             <div className="flex items-center gap-1 text-slate-400 shrink-0">
@@ -646,18 +647,18 @@ export default function PrescriptionClinicalNotesSection({
                 sectionTitle="Investigation Advice"
                 currentValue={
                   testsRequested.length > 0
-                    ? testsRequested.map((t) => ({ name: t.name, by_when: t.by_when }))
+                    ? testsRequested.map((t) => ({ name: t.name.toUpperCase(), by_when: t.by_when }))
                     : newTestName.trim()
                     ? [{ name: newTestName.trim(), by_when: '' }]
                     : []
                 }
                 category={docCategory}
                 align="right"
-                currentPreview={<PrescriptionEntryDetails rows={testsRequested} name="name" label="Investigation Advice"
+                currentPreview={<PrescriptionEntryDetails rows={testsRequested.map((test) => ({ ...test, name: test.name.toUpperCase() }))} name="name" label="Investigation Advice"
                   columns={[{ key: 'by_when', label: 'By When' }]} />}
                 onApplyPreset={(val) => {
                   const parsed = parseTestsFromTemplate(val);
-                  if (parsed.length) setTestsRequested(parsed);
+                  if (parsed.length) setTestsRequested(parsed.map((test) => ({ ...test, name: test.name.toUpperCase() })));
                 }}
               />
               <button
@@ -683,7 +684,7 @@ export default function PrescriptionClinicalNotesSection({
                   setHighlightedSuggestionIdx(-1);
                 }}
                 onChange={(e) => {
-                  setNewTestName(e.target.value);
+                  setNewTestName(e.target.value.toUpperCase());
                   setShowTestSuggestions(true);
                   setHighlightedSuggestionIdx(-1);
                 }}
@@ -760,7 +761,7 @@ export default function PrescriptionClinicalNotesSection({
                               : 'hover:bg-slate-50 text-slate-700'
                           }`}
                         >
-                          <span className="truncate">{item.name}</span>
+                          <span className="truncate uppercase">{item.name}</span>
                           {savedPair?.by_when && (
                             <span className="shrink-0 text-[10px] font-medium text-emerald-700">
                               {savedPair.by_when}
