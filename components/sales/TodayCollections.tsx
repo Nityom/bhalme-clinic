@@ -26,7 +26,7 @@ function shiftDay(day: string, offset: number) {
   return clinicDay(new Date(date.getTime() + offset * 86_400_000));
 }
 
-export function TodayCollections() {
+export function TodayCollections({ showReportControls = true }: { showReportControls?: boolean }) {
   const [today, setToday] = useState(clinicDay);
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const day = selectedDay ?? today;
@@ -96,7 +96,7 @@ export function TodayCollections() {
             {dayLabel} IST · Posted receipts and free OPD visits
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        {showReportControls && <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center rounded-lg border border-slate-300 bg-white">
             <button type="button" aria-label="Previous collection day" onClick={() => selectDay(shiftDay(day, -1))} className="p-2 text-slate-700 hover:bg-slate-50">
               <ChevronLeft size={18} aria-hidden="true" />
@@ -107,7 +107,7 @@ export function TodayCollections() {
             </button>
           </div>
           <BillingRegisterButton disabled={!entries?.length} onClick={printCollections} label="Print collections" />
-        </div>
+        </div>}
         {printLayout}
       </header>
       {entries == null ? (

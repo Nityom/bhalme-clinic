@@ -107,7 +107,7 @@ export default function SalesReportPage() {
 
   return (
     <div className="space-y-6">
-      {role === 'admin' ? <HistoricalSalesReport /> : <TodayCollections />}
+      {role === 'admin' ? <HistoricalSalesReport /> : <TodayCollections showReportControls={false} />}
     </div>
   );
 }
