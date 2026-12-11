@@ -1,6 +1,7 @@
 import type { MedicineEntry } from '@/services/prescription';
 import { calculateMedicineQuantity } from '@/lib/medicineQuantity';
 import { getTimingFromDosage } from '@/lib/prescriptionUtils';
+import { isMealTimingText, isTopicalMedicineUnit } from '@/lib/medicineRoute';
 import styles from './PrescriptionPrintDetails.module.css';
 
 export interface PrescriptionPrintPatient {
@@ -51,16 +52,22 @@ function getPrintSchedules(medicine: MedicineEntry) {
   return schedules.map((schedule, index) => {
     const dosage = schedule?.dosage ?? medicine.dosage;
     const unit = schedule?.unit ?? medicine.unit;
+    const isTopical = isTopicalMedicineUnit(unit);
     const when = schedule?.when ?? medicine.when;
     const where = (schedule?.where ?? medicine.where ?? '').trim();
     const applicationSite = where && !/^oral$/i.test(where) ? where : '';
     const frequency = schedule?.frequency ?? medicine.frequency;
     const duration = schedule?.duration ?? medicine.duration;
     const legacyFrequencyDuration = !schedule ? medicine.freq_duration?.trim() || '' : '';
-    const timing = schedule?.time || (!schedule ? medicine.timing || medicine.time : '') ||
-      (!applicationSite && when ? getTimingFromDosage(dosage, when) : '');
-    const notes = schedule?.notes ?? (index === 0 ? medicine.note : '');
-    const scheduleText = [when, legacyFrequencyDuration,
+    const savedTiming = schedule?.time || (!schedule ? medicine.timing || medicine.time : '') || '';
+    const timing = unit?.trim().toLowerCase() === 'ml'
+      ? getTimingFromDosage(dosage, when, unit) || savedTiming
+      : isTopical && isMealTimingText(savedTiming)
+      ? getTimingFromDosage(dosage, undefined, unit)
+      : savedTiming || getTimingFromDosage(dosage, when, unit);
+    const savedNotes = schedule?.notes ?? (index === 0 ? medicine.note : '');
+    const notes = isTopical && isMealTimingText(savedNotes) ? '' : savedNotes;
+    const scheduleText = [isTopical && isMealTimingText(when) ? '' : when, legacyFrequencyDuration,
       frequency && !legacyFrequencyDuration.toLowerCase().includes(frequency.toLowerCase()) ? frequency : '',
       duration && !legacyFrequencyDuration.toLowerCase().includes(duration.toLowerCase()) ? duration : '',
     ].filter(Boolean).join(' - ');
@@ -71,7 +78,7 @@ function getPrintSchedules(medicine: MedicineEntry) {
       details: [
         ['Timing', timing],
         ['Where', applicationSite],
-        ['Details', schedule?.details ?? (index === 0 ? medicine.details : '')],
+        ['Details', schedule?.details?.trim() || (index === 0 ? medicine.details : '')],
         ['Notes', notes],
       ].filter(([, value]) => value?.trim()),
     };

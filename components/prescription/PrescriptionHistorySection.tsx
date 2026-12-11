@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { Trash2, Undo2 } from 'lucide-react';
 import SectionTemplatePicker from '@/components/SectionTemplatePicker';
 import AutoResizeTextarea from './AutoResizeTextarea';
@@ -12,6 +12,7 @@ interface PrescriptionHistorySectionProps {
   value: string;
   onChange: (val: string) => void;
   onRestore?: () => void;
+  titlePrefix?: ReactNode;
 }
 
 const HISTORY_FIELDS: Array<{
@@ -50,6 +51,7 @@ export default function PrescriptionHistorySection({
   value,
   onChange,
   onRestore,
+  titlePrefix,
 }: PrescriptionHistorySectionProps) {
   const firstInputRef = useRef<HTMLTextAreaElement>(null);
   const [historyVersion, setHistoryVersion] = useState(0);
@@ -102,6 +104,7 @@ export default function PrescriptionHistorySection({
   return (
     <PrescriptionFieldRow
       title="History & Allergies"
+      titlePrefix={titlePrefix}
       htmlFor="rx-history-pastMedical"
       actions={
         <>

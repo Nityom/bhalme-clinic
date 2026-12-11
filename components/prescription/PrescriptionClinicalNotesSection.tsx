@@ -5,6 +5,7 @@ import { Edit2, Undo2, Sparkles, Check, X, Search, Trash2 } from 'lucide-react';
 import SectionTemplatePicker from '@/components/SectionTemplatePicker';
 import AutoResizeTextarea from './AutoResizeTextarea';
 import PrescriptionFieldRow from './PrescriptionFieldRow';
+import PrescriptionSystemicExamination from './PrescriptionSystemicExamination';
 import PrescriptionReferralField from './PrescriptionReferralField';
 import PrescriptionEntryDetails from './PrescriptionEntryDetails';
 import PrescriptionTypingSuggestions from './PrescriptionTypingSuggestions';
@@ -131,6 +132,7 @@ interface PrescriptionClinicalNotesSectionProps {
   setGeneralExam: React.Dispatch<React.SetStateAction<string>>;
   selectedDoctorName?: string;
   onRestorePreviousNote?: (fieldKey: string) => void;
+  titlePrefix?: React.ReactNode;
 }
 
 export default function PrescriptionClinicalNotesSection({
@@ -160,6 +162,7 @@ export default function PrescriptionClinicalNotesSection({
   setGeneralExam,
   selectedDoctorName,
   onRestorePreviousNote,
+  titlePrefix,
 }: PrescriptionClinicalNotesSectionProps) {
   const isGynae = (selectedDoctorName || "").toLowerCase().includes("minal") || (selectedDoctorName || "").toLowerCase().includes("swati") || (selectedDoctorName || "").toLowerCase().includes("gyn");
   const docCategory = isGynae ? "Obstetrics & Gynaecology" : "Dermatology";
@@ -498,13 +501,13 @@ export default function PrescriptionClinicalNotesSection({
     { key: 'diet_exercise', title: 'Diet and Exercise', value: dietExercise, onChange: setDietExercise, placeholder: 'Add diet and exercise recommendations' },
     { key: 'investigations', title: 'Investigations', value: investigationText, onChange: setInvestigationText, placeholder: 'Add investigation findings or notes' },
     { key: 'past_medications', title: 'Past Medication', value: pastMedication, onChange: setPastMedication, placeholder: 'Add past medications' },
-    { key: 'systemic_examinations', title: 'Systemic Examination', value: systemicExam, onChange: setSystemicExam, placeholder: 'Add systemic examination findings' },
     { key: 'general_examinations', title: 'General Examinations', value: generalExam, onChange: setGeneralExam, placeholder: 'Add general examination findings' },
   ];
 
   return (
     <div className="divide-y divide-slate-100">
       <ClinicalNoteField fieldKey="procedure_advice" templateKey="procedure_done" title="Procedure Advice"
+        titlePrefix={titlePrefix}
         value={procedureAdvice} onChange={setProcedureAdvice} placeholder="Add procedure advice"
         category={docCategory} onRestore={onRestorePreviousNote} />
       <PrescriptionFieldRow title="Advice" htmlFor="rx-general-advice">
@@ -808,14 +811,24 @@ export default function PrescriptionClinicalNotesSection({
         }}
       />
       {noteFields.map(({ key, ...field }) => (
-        <ClinicalNoteField key={key} fieldKey={key} {...field}
-          category={docCategory} onRestore={onRestorePreviousNote} />
+        <React.Fragment key={key}>
+          <ClinicalNoteField fieldKey={key} {...field}
+            category={docCategory} onRestore={onRestorePreviousNote} />
+          {key === 'past_medications' && (
+            <PrescriptionSystemicExamination
+              value={systemicExam}
+              onChange={setSystemicExam}
+              category={docCategory}
+              onRestore={onRestorePreviousNote ? () => onRestorePreviousNote('systemic_examinations') : undefined}
+            />
+          )}
+        </React.Fragment>
       ))}
     </div>
   );
 }
 
-function ClinicalNoteField({ fieldKey, templateKey = fieldKey, title, value, onChange, placeholder, category, onRestore }: {
+function ClinicalNoteField({ fieldKey, templateKey = fieldKey, title, value, onChange, placeholder, category, onRestore, titlePrefix }: {
   fieldKey: string;
   templateKey?: string;
   title: string;
@@ -824,10 +837,11 @@ function ClinicalNoteField({ fieldKey, templateKey = fieldKey, title, value, onC
   placeholder: string;
   category: string;
   onRestore?: (key: string) => void;
+  titlePrefix?: React.ReactNode;
 }) {
   const id = `rx-${fieldKey}`;
   return (
-    <PrescriptionFieldRow title={title} htmlFor={id} actions={
+    <PrescriptionFieldRow title={title} htmlFor={id} titlePrefix={titlePrefix} actions={
       <>
         <SectionTemplatePicker sectionKey={templateKey} sectionTitle={title} currentValue={value}
           category={category} align="left" onApplyPreset={(preset) => {

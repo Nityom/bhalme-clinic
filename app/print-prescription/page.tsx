@@ -735,7 +735,7 @@ function PrintPrescriptionContent() {
         {prescriptionData.systemic_exam && (
           <div className="marathi-item" style={{ marginTop: '5px' }}>
             <span className="marathi-label">Systemic Examination:</span>
-            <span>{prescriptionData.systemic_exam}</span>
+            <span style={{ whiteSpace: 'pre-line' }}>{prescriptionData.systemic_exam}</span>
           </div>
         )}
         {prescriptionData.general_exam && (

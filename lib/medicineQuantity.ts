@@ -23,7 +23,9 @@ function dosesPerDay(dosage?: string): number | undefined {
   const parts = dosage.split('-');
   if (parts.length !== 3) return undefined;
   const values = parts.map((part) => {
-    const value = Number(part.trim().replace(',', '.'));
+    const cleaned = part.trim().replace(',', '.');
+    const fraction = cleaned.match(/^(\d+)\/(\d+)$/);
+    const value = fraction ? Number(fraction[1]) / Number(fraction[2]) : Number(cleaned);
     return Number.isFinite(value) && value >= 0 ? value : NaN;
   });
   if (values.some(Number.isNaN)) return undefined;

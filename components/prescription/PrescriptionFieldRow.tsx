@@ -4,6 +4,7 @@ interface PrescriptionFieldRowProps {
   title: string;
   htmlFor?: string;
   actions?: ReactNode;
+  titlePrefix?: ReactNode;
   children: ReactNode;
 }
 
@@ -18,10 +19,11 @@ export function PrescriptionInputBox({ actions, children }: { actions: ReactNode
   );
 }
 
-export default function PrescriptionFieldRow({ title, htmlFor, actions, children }: PrescriptionFieldRowProps) {
+export default function PrescriptionFieldRow({ title, htmlFor, actions, titlePrefix, children }: PrescriptionFieldRowProps) {
   return (
     <div className="grid min-w-0 grid-cols-1 items-start gap-2 py-2 md:grid-cols-[10.625rem_minmax(0,1fr)] md:gap-4">
-      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 md:block md:pt-1.5">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 md:pt-1.5">
+        {titlePrefix}
         {htmlFor ? <label htmlFor={htmlFor} className="text-sm font-semibold text-slate-900">{title}</label>
           : <div className="text-sm font-semibold text-slate-900">{title}</div>}
       </div>

@@ -1,3 +1,5 @@
+import { isTopicalMedicineUnit } from './medicineRoute';
+
 function formatSegmentsWithAani(segments: string[]): string {
   if (segments.length === 0) return '';
   if (segments.length === 1) return segments[0];
@@ -14,7 +16,7 @@ function formatDoseCount(val: string): string {
   return `${v} -`;
 }
 
-export function getTimingFromDosage(dosage?: string, when?: string): string {
+export function getTimingFromDosage(dosage?: string, when?: string, unit?: string): string {
   if (!dosage || typeof dosage !== 'string') return '';
   const trimmed = dosage.trim();
   const clean = trimmed.toLowerCase().replace(/\s+/g, '');
@@ -22,6 +24,23 @@ export function getTimingFromDosage(dosage?: string, when?: string): string {
   const isBefore = wLower.includes('before') || (when || '').includes('आधी') || (when || '').includes('पूर्वी');
   const isEmpty = wLower.includes('empty') || (when || '').includes('उपाशी');
   const isBedtime = wLower.includes('bedtime') || (when || '').includes('झोपण्या');
+
+  if (isTopicalMedicineUnit(unit) || (unit || '').trim().toLowerCase() === 'ml') {
+    const parts = clean.split('-');
+    if (parts.length === 3 && parts.every(part => /^(?:\d+(?:\.\d+)?|\d+\/\d+)$/.test(part))) {
+      const periods = ['सकाळी', 'दुपारी', 'रात्री'];
+      const isTopical = isTopicalMedicineUnit(unit);
+      return formatSegmentsWithAani(parts.flatMap((part, index) => {
+        if (Number(part) === 0) return [];
+        const amount = isTopical ? '' : ` ${part} ml`;
+        const meal = isTopical || !/before food|after food/i.test(wLower)
+          ? '' : index === 0
+            ? (wLower.includes('before') ? ' नाश्त्याआधी' : ' नाश्त्यानंतर')
+            : (wLower.includes('before') ? ' जेवणाआधी' : ' जेवणानंतर');
+        return [`${periods[index]}${amount}${meal}`];
+      }));
+    }
+  }
 
   if (isEmpty) return 'सकाळी उपाशीपोटी';
   if (isBedtime) return 'रात्री झोपण्यापूर्वी';

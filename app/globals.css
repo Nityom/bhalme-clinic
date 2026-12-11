@@ -274,6 +274,7 @@ aside h3 {
 
 /* Match the Svaasth HMS workspace frame and type system. */
 html, body { min-height: 100%; }
+html:has(.prescription-page), body:has(.prescription-page) { overflow-x: clip; }
 body { background: #f3f7f3; font-family: var(--font-dm-sans), sans-serif; }
 .admin-app-frame {
   height: calc(100dvh - 36px);

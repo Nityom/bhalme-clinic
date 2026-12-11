@@ -30,6 +30,7 @@ import { Medicine } from '@/services/medicine';
 import { parseMedicineCodeAndName } from '@/lib/medicineSearch';
 import { findMasterMedicine } from '@/services/defaultMedicinesCatalog';
 import { MedicineEntry, DosageSchedule } from '@/services/prescription';
+import { isMealTimingText, isTopicalMedicineUnit } from '@/lib/medicineRoute';
 import { medicineEndDate as calculateEndDate } from '@/lib/prescriptionUtils';
 import { calculateMedicineQuantity } from '@/lib/medicineQuantity';
 import {
@@ -108,13 +109,23 @@ const DOSAGE_OPTIONS = [
   '1-1-0',
   '0-1-1',
   '1-1-1',
+  '1/2-0-0',
+  '0-1/2-0',
+  '0-0-1/2',
+  '1/2-0-1/2',
+  '1/2-1/2-0',
+  '0-1/2-1/2',
+  '1/2-1/2-1/2',
+  '1-0-1/2',
+  '1/2-0-1',
+  '3-0-4',
   '1-1-1-1',
   '1-0-0-1',
   'Stat',
   'SOS',
   'As Directed',
 ];
-const UNIT_OPTIONS = ['tab', 'cap', 'ml', 'lotion', 'ointment', 'drops', 'sachet', 'spray', 'syrup', 'inj'];
+const UNIT_OPTIONS = ['tab', 'cap', 'ml', 'cream', 'ointment', 'lotion', 'gel', 'drops', 'sachet', 'spray', 'syrup', 'inj'];
 const TIME_OPTIONS = [
   '',
   'Morning',
@@ -240,6 +251,11 @@ export function getTimeFromDosage(dosage?: string): string {
   if (d === '1-1-1-1') return '4 Times a Day';
   if (d === '1-0-0-1') return 'Morning & Night';
   if (d === '1/2-0-1/2' || d === '0.5-0-0.5') return 'Morning & Night';
+  const parts = d.split('-');
+  if (parts.length === 3 && parts.every(part => /^(?:\d+(?:\.\d+)?|\d+\/\d+)$/.test(part))) {
+    return [parts[0] !== '0' && 'Morning', parts[1] !== '0' && 'Afternoon', parts[2] !== '0' && 'Night']
+      .filter(Boolean).join(' & ');
+  }
   if (d === '2-0-2') return 'Morning & Night';
   if (d === 'sos') return 'SOS';
   if (d === 'stat') return 'Stat';
@@ -797,12 +813,20 @@ export default function HealthPlixMedicineTable({
         currentNotes.includes('SOS') ||
         currentNotes.includes('STAT');
 
-      if (isAutoNote) {
+      if (isAutoNote && isTopicalMedicineUnit(sch.unit)) {
+        sch.notes = '';
+      } else if (isAutoNote) {
         const autoNote = getMarathiNoteForDosage(value, sch.when || 'After Food');
         if (autoNote) {
           sch.notes = autoNote;
         }
       }
+    }
+
+    if (field === 'unit' && isTopicalMedicineUnit(value)) {
+      if (!sch.when || /^(?:after food|before food|empty stomach)$/i.test(sch.when)) sch.when = 'As Directed';
+      if (isMealTimingText(sch.notes)) sch.notes = '';
+      if (!sch.where || /^oral$/i.test(sch.where)) sch.where = 'affected area';
     }
 
     if (field === 'when') {
@@ -816,7 +840,9 @@ export default function HealthPlixMedicineTable({
         currentNotes.includes('उपाशी') ||
         currentNotes.includes('झोपण्या');
 
-      if (isAutoNote) {
+      if (isAutoNote && isTopicalMedicineUnit(sch.unit)) {
+        sch.notes = '';
+      } else if (isAutoNote) {
         const autoNote = getMarathiNoteForDosage(sch.dosage || '', value);
         if (autoNote) {
           sch.notes = autoNote;
@@ -851,12 +877,18 @@ export default function HealthPlixMedicineTable({
       if (field === 'duration') target.duration = value;
       if (field === 'time') target.time = value;
       if (field === 'notes') target.note = value;
+      if (field === 'details') target.details = value;
       if (field === 'when') {
         target.when = value;
         target.note = sch.notes;
       }
       if (field === 'where') target.where = value;
-      if (field === 'unit') target.unit = value;
+      if (field === 'unit') {
+        target.unit = value;
+        target.when = sch.when;
+        target.where = sch.where;
+        target.note = sch.notes;
+      }
     } else {
       target.dosage = currentSchedules.map(s => s.dosage).join(' / ');
       target.frequency = currentSchedules.map(s => s.frequency).join(' / ');

@@ -42,7 +42,7 @@ export default function PrescriptionPage() {
 
 
   return (
-    <div className="min-h-screen w-full bg-slate-50/70 p-2 sm:p-3 lg:p-4 space-y-5">
+    <div className="prescription-page min-h-screen w-full bg-slate-50/70 p-2 sm:p-3 lg:p-4 space-y-5">
       {/* Toast Notification */}
       {form.templateToastMessage && (
         <div role={form.templateToastMessage.startsWith('Failed') ? 'alert' : 'status'} className={`fixed top-5 right-5 z-[100] max-w-md rounded-xl border px-4 py-3 text-sm font-semibold shadow-2xl flex items-center gap-2 ${form.templateToastMessage.startsWith('Failed') ? 'border-red-300 bg-red-50 text-red-900' : 'border-emerald-200 bg-white text-emerald-900'}`}>

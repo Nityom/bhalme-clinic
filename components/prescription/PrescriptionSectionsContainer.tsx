@@ -248,7 +248,7 @@ export default function PrescriptionSectionsContainer({ form }: PrescriptionSect
     (form.selectedDoctorName || '').toLowerCase().includes('gynae');
   const doctorCategory = isGynae ? 'Obstetrics & Gynaecology' : 'Dermatology';
 
-  const renderSectionContent = (sectionKey: PrescriptionSectionKey) => {
+  const renderSectionContent = (sectionKey: PrescriptionSectionKey, reorderHandle?: React.ReactNode) => {
     switch (sectionKey) {
       case 'vitals':
         return (
@@ -287,6 +287,7 @@ export default function PrescriptionSectionsContainer({ form }: PrescriptionSect
       case 'history':
         return (
           <PrescriptionHistorySection
+            titlePrefix={reorderHandle}
             value={form.formData.mh || ''}
             onChange={(value) => form.setFormData((prev: any) => ({ ...prev, mh: value }))}
             onRestore={() => form.restorePreviousClinicalNote?.('medical_history')}
@@ -300,7 +301,7 @@ export default function PrescriptionSectionsContainer({ form }: PrescriptionSect
         const fieldKey = isDoctorNotes ? 'dr_notes' : 'quick_notes';
         const title = isDoctorNotes ? 'Dr Notes' : 'Quick Notes';
         return (
-          <PrescriptionFieldRow title={title} htmlFor={`${fieldKey}-input`} actions={
+          <PrescriptionFieldRow title={title} htmlFor={`${fieldKey}-input`} titlePrefix={reorderHandle} actions={
             <>
               <button type="button" title={`Edit ${title}`} onClick={() => document.getElementById(`${fieldKey}-input`)?.focus()} className="rounded p-1 hover:text-slate-700"><Edit2 className="size-3.5" /></button>
               <SectionTemplatePicker sectionKey={fieldKey} sectionTitle={title} currentValue={value} category={doctorCategory} align="left" onApplyPreset={(val) => setValue(typeof val === 'string' ? val : JSON.stringify(val))} />
@@ -403,6 +404,7 @@ export default function PrescriptionSectionsContainer({ form }: PrescriptionSect
       case 'clinical_notes':
         return (
           <PrescriptionClinicalNotesSection
+            titlePrefix={reorderHandle}
             procedureAdvice={form.procedureAdvice}
             setProcedureAdvice={form.setProcedureAdvice}
             advice={form.formData.advice}
@@ -640,9 +642,6 @@ export default function PrescriptionSectionsContainer({ form }: PrescriptionSect
                   ) : (
                     /* Full-Width Stacked Card (Medicines, Notes, Drawing Board, Signature) */
                     <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-visible">
-                      {['clinical_notes', 'history', 'quick_notes', 'doctor_notes'].includes(sectionKey) && (
-                        <div className="flex justify-end px-2 pt-1">{reorderHandle}</div>
-                      )}
                       {!['clinical_notes', 'history', 'quick_notes', 'doctor_notes'].includes(sectionKey) && (
                         <div className="px-5 py-3.5 flex items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/50 rounded-t-2xl">
                           <div className="flex items-center gap-3 min-w-0">
@@ -674,7 +673,7 @@ export default function PrescriptionSectionsContainer({ form }: PrescriptionSect
                       )}
 
                       <div className={sectionKey === 'medicines' ? 'min-w-0' : 'px-3 py-1 sm:px-4'}>
-                        {renderSectionContent(sectionKey)}
+                        {renderSectionContent(sectionKey, reorderHandle)}
                       </div>
                     </div>
                   )
