@@ -485,10 +485,7 @@ function HistoricalSalesReport() {
 
   return (
     <>
-      <TodayCollections action={
-        <BillingRegisterButton disabled={!canPrint} onClick={() => printRegister(registerBills)} />
-      } />
-      {printLayout}
+      <TodayCollections />
     <div className="w-full min-h-screen px-6 pt-6 pb-6 overflow-x-hidden">
       {/* Header */}
       <div className="mb-6">
@@ -693,6 +690,9 @@ function HistoricalSalesReport() {
             <RefreshCw size={16} className={`mr-2 ${isLoading ? 'animate-spin' : ''}`} />
             {isLoading ? 'Refreshing Report...' : 'Refresh Report'}
           </button>
+
+          <BillingRegisterButton disabled={!canPrint} onClick={() => printRegister(registerBills)} label="Print filtered bill register" />
+          {printLayout}
 
           <div className="text-xs text-slate-500 font-medium">
             Showing: <span className="font-bold text-slate-800">{departmentFilter === 'ALL' ? 'All Hospital Bills' : departmentFilter === 'OPD' ? 'OPD Outpatient Only' : 'IPD Inpatient Only'}</span> ({displayedSales.length} records)

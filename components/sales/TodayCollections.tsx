@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { BillingRegisterButton, useRegisterPrint } from "@/components/BillingRegisterPrint";
 import { useQuery } from "convex/react";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import { api } from "@/convex/_generated/api";
@@ -19,12 +21,26 @@ const paymentColors: Record<string, string> = {
 };
 const freeMethod = "Free / Exempt";
 
-export function TodayCollections({ action }: { action?: ReactNode }) {
-  const [day, setDay] = useState(clinicDay);
+function shiftDay(day: string, offset: number) {
+  const date = new Date(`${day}T00:00:00+05:30`);
+  return clinicDay(new Date(date.getTime() + offset * 86_400_000));
+}
+
+export function TodayCollections() {
+  const [today, setToday] = useState(clinicDay);
+  const [selectedDay, setSelectedDay] = useState<string | null>(null);
+  const day = selectedDay ?? today;
+  const dayLabel = day.split("-").reverse().join("-");
+  const { print, printLayout } = useRegisterPrint();
+
   useEffect(() => {
-    const timer = window.setInterval(() => setDay(clinicDay()), 15_000);
+    const timer = window.setInterval(() => setToday(clinicDay()), 15_000);
     return () => window.clearInterval(timer);
   }, []);
+
+  function selectDay(value: string) {
+    if (value && value <= today) setSelectedDay(value === today ? null : value);
+  }
 
   const entries = useQuery(api.payment_transactions.todayCollections, { day });
   const totalsByMethod = new Map<string, number>();
@@ -47,19 +63,55 @@ export function TodayCollections({ action }: { action?: ReactNode }) {
   });
   const methods = ["Cash", "UPI", ...chartData.map(({ method }) => method).filter((method) => method !== "Cash" && method !== "UPI")];
 
+  function printCollections() {
+    if (!entries?.length) return;
+    print(
+      <table aria-label="Daily collections">
+        <colgroup><col style={{ width: "44%" }} /><col style={{ width: "20%" }} /><col style={{ width: "20%" }} /><col style={{ width: "16%" }} /></colgroup>
+        <thead>
+          <tr><th colSpan={4}>Collections · {dayLabel} IST · Total received {currency.format(total / 100)} · Free / Exempt visits {freeCount}</th></tr>
+          <tr><th scope="col">Patient</th><th scope="col">Method</th><th scope="col">Receipt</th><th scope="col" className="register-amount">Amount</th></tr>
+        </thead>
+        <tbody>
+          {entries.map((entry) => (
+            <tr key={entry.id}>
+              <td>{entry.name}{entry.uhid && ` (${entry.uhid})`}</td>
+              <td>{entry.method}</td>
+              <td>{entry.receiptNumber || "—"}</td>
+              <td className="register-amount">{currency.format(entry.amount)}</td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot aria-hidden="true"><tr><td colSpan={4} /></tr></tfoot>
+      </table>,
+    );
+  }
+
   return (
     <section aria-labelledby="today-collections" className="rounded-xl border border-slate-200/80 bg-white shadow-sm">
       <header className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 px-5 py-5 sm:px-6">
         <div>
-          <h1 id="today-collections" className="text-2xl font-bold text-slate-900">Today’s collections</h1>
+          <h1 id="today-collections" className="text-2xl font-bold text-slate-900">{day === today ? "Today’s collections" : "Daily collections"}</h1>
           <p className="mt-1 text-sm text-slate-600">
-            {day.split("-").reverse().join("-")} IST · Posted receipts and free OPD visits
+            {dayLabel} IST · Posted receipts and free OPD visits
           </p>
         </div>
-        {action}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center rounded-lg border border-slate-300 bg-white">
+            <button type="button" aria-label="Previous collection day" onClick={() => selectDay(shiftDay(day, -1))} className="p-2 text-slate-700 hover:bg-slate-50">
+              <ChevronLeft size={18} aria-hidden="true" />
+            </button>
+            <input type="date" aria-label="Collection date" value={day} max={today} onChange={(event) => selectDay(event.target.value)} className="bg-transparent px-2 py-1.5 text-sm text-slate-800" />
+            <button type="button" aria-label="Next collection day" disabled={day >= today} onClick={() => selectDay(shiftDay(day, 1))} className="p-2 text-slate-700 hover:bg-slate-50 disabled:opacity-40">
+              <ChevronRight size={18} aria-hidden="true" />
+            </button>
+          </div>
+          <BillingRegisterButton disabled={!entries?.length} onClick={printCollections} label="Print collections" />
+        </div>
+        {printLayout}
       </header>
       {entries == null ? (
-        <p role="status" className="p-6 text-sm text-slate-600">Loading today’s collections…</p>
+        <p role="status" className="p-6 text-sm text-slate-600">Loading collections…</p>
       ) : (
         <>
           <div className="grid gap-5 p-5 sm:p-6 lg:grid-cols-[1fr_1fr]">
@@ -98,13 +150,13 @@ export function TodayCollections({ action }: { action?: ReactNode }) {
                   </ResponsiveContainer>
                 </div>
               ) : (
-                <p className="flex h-52 items-center justify-center text-center text-sm text-slate-600">No payments recorded today.</p>
+                <p className="flex h-52 items-center justify-center text-center text-sm text-slate-600">No payments recorded for this date.</p>
               )}
             </figure>
           </div>
           <div className="px-5 pb-5 sm:px-6">
             <PatientSalesAnalysis
-              periodLabel="Today"
+              periodLabel={day === today ? "Today" : dayLabel}
               rows={entries.map(entry => ({
                 patientKey: entry.patientKey,
                 address: entry.address,

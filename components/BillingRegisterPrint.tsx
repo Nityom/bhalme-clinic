@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { Printer } from "lucide-react";
 import { billingReportDate, type BillingRegisterEntry } from "@/lib/daily-billing-report";
@@ -20,7 +20,11 @@ const columns = [
 
 const printAmount = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 });
 
-export function BillingRegisterButton({ disabled, onClick }: { disabled: boolean; onClick: () => void }) {
+export function BillingRegisterButton({ disabled, onClick, label = "Print bill register" }: {
+  disabled: boolean;
+  onClick: () => void;
+  label?: string;
+}) {
   return (
     <button
       type="button"
@@ -29,31 +33,39 @@ export function BillingRegisterButton({ disabled, onClick }: { disabled: boolean
       className="inline-flex shrink-0 items-center gap-2 self-start rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-emerald-600 disabled:opacity-50"
     >
       <Printer size={16} aria-hidden="true" />
-      Print bill register
+      {label}
     </button>
   );
 }
 
-export function useBillingRegisterPrint() {
-  const [entries, setEntries] = useState<BillingRegisterEntry[] | null>(null);
+export function useRegisterPrint() {
+  const [layout, setLayout] = useState<ReactNode>(null);
   useEffect(() => {
-    const close = () => setEntries(null);
+    const close = () => setLayout(null);
     window.addEventListener("afterprint", close);
     return () => window.removeEventListener("afterprint", close);
   }, []);
 
-  function printRegister(bills: BillingRegisterEntry[]) {
-    flushSync(() => setEntries(bills));
+  function print(content: ReactNode) {
+    flushSync(() => setLayout(content));
     window.print();
   }
 
   return {
-    printRegister,
-    printLayout: entries && createPortal(<BillingRegisterPrint entries={entries} />, document.body),
+    print,
+    printLayout: layout && createPortal(<RegisterPrintPage>{layout}</RegisterPrintPage>, document.body),
   };
 }
 
-function BillingRegisterPrint({ entries }: { entries: BillingRegisterEntry[] }) {
+export function useBillingRegisterPrint() {
+  const { print, printLayout } = useRegisterPrint();
+  return {
+    printRegister: (entries: BillingRegisterEntry[]) => print(<BillingRegisterPrint entries={entries} />),
+    printLayout,
+  };
+}
+
+function RegisterPrintPage({ children }: { children: ReactNode }) {
   return (
     <div id="billing-register-print" className="hidden print:block">
       <style>{`
@@ -83,11 +95,19 @@ function BillingRegisterPrint({ entries }: { entries: BillingRegisterEntry[] }) 
           }
           #billing-register-print th { font-size: 8pt; font-weight: 600; padding-top: 10.55mm; padding-bottom: 1.3mm; }
           #billing-register-print tfoot td { height: 10mm; padding: 0; }
+          #billing-register-print thead tr + tr th { padding-top: 1mm; }
           #billing-register-print tbody tr + tr td { padding-top: 0; }
           #billing-register-print .register-date { font-variant-numeric: tabular-nums; }
           #billing-register-print .register-amount { text-align: right; font-variant-numeric: tabular-nums; }
         }
       `}</style>
+      {children}
+    </div>
+  );
+}
+
+function BillingRegisterPrint({ entries }: { entries: BillingRegisterEntry[] }) {
+  return (
       <table aria-label="Billing register">
         <colgroup>
           {columns.map(({ label, width }) => <col key={label} style={{ width: `${width}%` }} />)}
@@ -134,6 +154,5 @@ function BillingRegisterPrint({ entries }: { entries: BillingRegisterEntry[] }) 
           <tr><td colSpan={columns.length} /></tr>
         </tfoot>
       </table>
-    </div>
   );
 }

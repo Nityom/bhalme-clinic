@@ -33,8 +33,8 @@ function collectionMethod(mode?: string): string {
 export const todayCollections = query({
     args: { day: v.string() },
     handler: async (ctx, { day }) => {
-        if (day !== clinicDay()) return null;
         const start = new Date(`${day}T00:00:00+05:30`);
+        if (!Number.isFinite(start.getTime()) || clinicDay(start) !== day || day > clinicDay()) return [];
         const end = new Date(start.getTime() + 24 * 60 * 60 * 1000);
         const startIso = start.toISOString();
         const endIso = end.toISOString();
@@ -47,7 +47,7 @@ export const todayCollections = query({
                 .collect(),
         ]);
 
-        const todayReceipts = receipts.filter((receipt) => {
+        const dailyReceipts = receipts.filter((receipt) => {
             if (receipt.amount <= 0) return false;
             if (receipt.payment_date === day) return true;
             const timestamp = Date.parse(receipt.payment_date);
@@ -72,7 +72,7 @@ export const todayCollections = query({
             }
             return { patient, patientKey, cohort: await cohortRequest, address: patient?.address?.trim() || fallbackAddress?.trim() || "" };
         };
-        const payments = await Promise.all(todayReceipts.map(async (receipt) => {
+        const payments = await Promise.all(dailyReceipts.map(async (receipt) => {
             const billId = ctx.db.normalizeId("bills", receipt.bill_id);
             const bill = billId ? await ctx.db.get(billId) : null;
             const visit = visits.find(row => `OPD_VISIT:${row.queue_id}` === bill?.prescription_id);
