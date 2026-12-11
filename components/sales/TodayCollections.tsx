@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useQuery } from "convex/react";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import { api } from "@/convex/_generated/api";
@@ -19,7 +19,7 @@ const paymentColors: Record<string, string> = {
 };
 const freeMethod = "Free / Exempt";
 
-export function TodayCollections() {
+export function TodayCollections({ action }: { action?: ReactNode }) {
   const [day, setDay] = useState(clinicDay);
   useEffect(() => {
     const timer = window.setInterval(() => setDay(clinicDay()), 15_000);
@@ -49,11 +49,14 @@ export function TodayCollections() {
 
   return (
     <section aria-labelledby="today-collections" className="rounded-xl border border-slate-200/80 bg-white shadow-sm">
-      <header className="border-b border-slate-100 px-5 py-5 sm:px-6">
-        <h1 id="today-collections" className="text-2xl font-bold text-slate-900">Today’s collections</h1>
-        <p className="mt-1 text-sm text-slate-600">
-          {day.split("-").reverse().join("-")} IST · Posted receipts and free OPD visits
-        </p>
+      <header className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 px-5 py-5 sm:px-6">
+        <div>
+          <h1 id="today-collections" className="text-2xl font-bold text-slate-900">Today’s collections</h1>
+          <p className="mt-1 text-sm text-slate-600">
+            {day.split("-").reverse().join("-")} IST · Posted receipts and free OPD visits
+          </p>
+        </div>
+        {action}
       </header>
       {entries == null ? (
         <p role="status" className="p-6 text-sm text-slate-600">Loading today’s collections…</p>

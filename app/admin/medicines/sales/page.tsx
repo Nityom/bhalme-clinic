@@ -20,6 +20,8 @@ import { useIsAdmin } from '@/hooks/use-is-admin';
 import { useDoctors } from '@/hooks/useDoctors';
 import { hospitalConfig } from '@/config/hospital';
 import { getDoctorBadgeStyle } from '@/lib/doctorColors';
+import { billingRegisterEntry, type BillingRegisterEntry } from '@/lib/daily-billing-report';
+import { BillingRegisterButton, useBillingRegisterPrint } from '@/components/BillingRegisterPrint';
 import { TodayCollections } from '@/components/sales/TodayCollections';
 import { PatientSalesAnalysis, type PatientSalesEntry } from '@/components/sales/PatientSalesAnalysis';
 import type { FunctionReturnType } from 'convex/server';
@@ -61,6 +63,7 @@ interface PatientSalesReport {
   address?: string;
   notes?: string;
   bill_numbers?: string[];
+  registerBills?: BillingRegisterEntry[];
   total_bills: number;
   total_amount: number;
   paid_amount: number;
@@ -104,8 +107,7 @@ export default function SalesReportPage() {
 
   return (
     <div className="space-y-6">
-      <TodayCollections />
-      {role === 'admin' && <HistoricalSalesReport />}
+      {role === 'admin' ? <HistoricalSalesReport /> : <TodayCollections />}
     </div>
   );
 }
@@ -127,6 +129,8 @@ function HistoricalSalesReport() {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
   const reportRequest = useRef(0);
+  const [loadedRange, setLoadedRange] = useState('');
+  const { printRegister, printLayout } = useBillingRegisterPrint();
 
   useEffect(() => {
     // Set default dates (last 30 days) in IST
@@ -157,6 +161,7 @@ function HistoricalSalesReport() {
     const request = ++reportRequest.current;
     setIsLoading(true);
     setError('');
+    setLoadedRange('');
 
     try {
       const allBills = await convex.query(api.bills.list, {
@@ -164,19 +169,12 @@ function HistoricalSalesReport() {
         endDate: endDate || undefined,
       });
 
-      // Filter bills strictly by startDate and endDate
-      const filteredBills = (allBills as any[]).filter((bill) => {
-        const bDate = bill.bill_date || (bill._creationTime ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(bill._creationTime)) : '');
-        if (!bDate) return true;
-        if (startDate && bDate < startDate) return false;
-        if (endDate && bDate > endDate) return false;
-        return true;
-      });
-
-      // Group by department & patient (reference_number/uhid)
       const grouped: Record<string, PatientSalesReport> = {};
 
-      for (const bill of filteredBills) {
+      for (const bill of allBills) {
+        const billDate = bill.bill_date || (bill._creationTime ? clinicDay(new Date(bill._creationTime)) : '');
+        if (billDate && ((startDate && billDate < startDate) || (endDate && billDate > endDate))) continue;
+
         // Disregard any test or mock entries
         if (bill.patient_name === 'Ramesh Sharma' && bill.reference_number === 'BNH0001') {
           continue;
@@ -217,9 +215,13 @@ function HistoricalSalesReport() {
             balance_amount: 0,
             payment_status: '',
             bill_numbers: [],
+            registerBills: [],
             notes: bill.notes,
           };
         }
+        grouped[key].registerBills?.push(billingRegisterEntry({
+          ...bill, patient_name: grouped[key].patient_name, doctor_name: docName,
+        }, billDate));
         grouped[key].total_bills += 1;
         grouped[key].total_amount += Number(bill.total_amount || 0);
         grouped[key].paid_amount += Number(bill.paid_amount || 0);
@@ -324,7 +326,10 @@ function HistoricalSalesReport() {
         payment_status:
           p.balance_amount === 0 ? 'PAID' : p.paid_amount > 0 ? 'PARTIAL' : 'PENDING',
       }));
-      if (request === reportRequest.current) setSalesData(result);
+      if (request === reportRequest.current) {
+        setSalesData(result);
+        setLoadedRange(`${startDate}/${endDate}`);
+      }
     } catch (err) {
       if (request !== reportRequest.current) return;
       console.error('Error fetching sales report:', err);
@@ -461,6 +466,12 @@ function HistoricalSalesReport() {
     });
   }, [doctorScopedSales, departmentFilter, searchQuery]);
 
+  const registerBills = useMemo(() => displayedSales
+    .flatMap((patient) => patient.registerBills ?? [])
+    .sort((a, b) => a.date.localeCompare(b.date) || a.order.localeCompare(b.order, 'en', { numeric: true })),
+  [displayedSales]);
+  const canPrint = !isLoading && !doctorsLoading && loadedRange === `${startDate}/${endDate}` && registerBills.length > 0;
+
   const analysisRows: PatientSalesEntry[] = displayedSales.map((row) => {
     const reference = row.uhid === 'UNKNOWN' ? '' : row.uhid || '';
     const profile = patientProfiles?.get(reference || row.patient_id);
@@ -473,6 +484,11 @@ function HistoricalSalesReport() {
   });
 
   return (
+    <>
+      <TodayCollections action={
+        <BillingRegisterButton disabled={!canPrint} onClick={() => printRegister(registerBills)} />
+      } />
+      {printLayout}
     <div className="w-full min-h-screen px-6 pt-6 pb-6 overflow-x-hidden">
       {/* Header */}
       <div className="mb-6">
@@ -1101,5 +1117,6 @@ function HistoricalSalesReport() {
         )}
       </div>
     </div>
+    </>
   );
 }
