@@ -137,7 +137,7 @@ function getBootstrapAccounts(): BootstrapAccount[] {
     });
   }
 
-  // Staff account: fixed credentials, no delete/sales access (enforced by role).
+  // Staff account: fixed credentials, no delete access (enforced by role).
   const staffEmail = process.env.AUTH_STAFF_LOGIN_EMAIL || "staff@bhalmenursinghome.com";
   const staffPassword = process.env.AUTH_STAFF_LOGIN_PASSWORD || "Staff@1234";
   accounts.push({

@@ -1,6 +1,91 @@
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import { requireBillEncounter } from "./paymentValidation";
+import { normalizePatientReference } from "./patientReference";
+import { clinicDay } from "./clinicDate";
+
+function collectionMethod(mode?: string): string {
+    const label = mode?.trim();
+    switch (label?.toLowerCase()) {
+        case "cash": return "Cash";
+        case "upi":
+        case "gpay":
+        case "google pay":
+        case "phonepe":
+        case "paytm": return "UPI";
+        case "card":
+        case "credit card":
+        case "debit card": return "Card";
+        case "bank transfer":
+        case "neft":
+        case "rtgs":
+        case "imps": return "Bank transfer";
+        case "cheque":
+        case "check": return "Cheque";
+        case undefined:
+        case "": return "Unspecified";
+        default: return "Other";
+    }
+}
+
+export const todayCollections = query({
+    args: { day: v.string() },
+    handler: async (ctx, { day }) => {
+        if (day !== clinicDay()) return null;
+        const start = new Date(`${day}T00:00:00+05:30`);
+        const end = new Date(start.getTime() + 24 * 60 * 60 * 1000);
+        const startIso = start.toISOString();
+        const endIso = end.toISOString();
+        const [receipts, visits] = await Promise.all([
+            ctx.db.query("payment_transactions")
+                .withIndex("by_date", (q) => q.gte("payment_date", startIso.slice(0, 10)).lt("payment_date", endIso))
+                .collect(),
+            ctx.db.query("opd_queue")
+                .withIndex("by_registered_at", (q) => q.gte("registeredAt", startIso).lt("registeredAt", endIso))
+                .collect(),
+        ]);
+
+        const todayReceipts = receipts.filter((receipt) => {
+            if (receipt.amount <= 0) return false;
+            if (receipt.payment_date === day) return true;
+            const timestamp = Date.parse(receipt.payment_date);
+            return timestamp >= start.getTime() && timestamp < end.getTime();
+        });
+        const payments = await Promise.all(todayReceipts.map(async (receipt) => {
+            const patientId = ctx.db.normalizeId("patients", receipt.patient_id);
+            const billId = ctx.db.normalizeId("bills", receipt.bill_id);
+            const [patient, bill] = await Promise.all([
+                patientId ? ctx.db.get(patientId) : null,
+                billId ? ctx.db.get(billId) : null,
+            ]);
+            return {
+                id: String(receipt._id),
+                name: patient?.name || "Patient",
+                uhid: normalizePatientReference(patient?.reference_number || bill?.reference_number || ""),
+                method: collectionMethod(receipt.payment_method),
+                amount: receipt.amount,
+                receiptNumber: receipt.receipt_number || "",
+                recordedAt: receipt._creationTime,
+            };
+        }));
+        const freeVisits = visits
+            .filter((visit) =>
+                visit.status.toLowerCase() !== "cancelled" &&
+                /^(free\s*(\/\s*exempt)?|exempt)$/i.test(visit.paymentMode?.trim() || "")
+            )
+            .map((visit) => ({
+                id: String(visit._id),
+                name: visit.name,
+                uhid: normalizePatientReference(visit.uhid),
+                method: "Free / Exempt",
+                amount: 0,
+                receiptNumber: "",
+                recordedAt: visit._creationTime,
+            }));
+
+        return [...payments, ...freeVisits].sort((a, b) => b.recordedAt - a.recordedAt);
+    },
+});
 
 export const create = mutation({
     args: {

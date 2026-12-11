@@ -2,7 +2,6 @@
 
 import { normalizePatientReference } from "@/convex/patientReference";
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { useRouter } from 'next/navigation';
 import { 
   TrendingUp, 
   Calendar, 
@@ -21,6 +20,8 @@ import { useIsAdmin } from '@/hooks/use-is-admin';
 import { useDoctors } from '@/hooks/useDoctors';
 import { hospitalConfig } from '@/config/hospital';
 import { getDoctorBadgeStyle } from '@/lib/doctorColors';
+import { TodayCollections } from '@/components/sales/TodayCollections';
+import { clinicDay } from '@/convex/clinicDate';
 
 const convex = new ConvexHttpClient(process.env.NEXT_PUBLIC_CONVEX_URL!);
 
@@ -67,7 +68,7 @@ interface PatientSalesReport {
 type ReportPeriod = 'daily' | 'weekly' | 'monthly' | 'yearly' | 'custom';
 
 function getTodayIST(): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+  return clinicDay();
 }
 
 function getDaysAgoIST(days: number): string {
@@ -91,8 +92,20 @@ function getDateRangeForPeriod(period: 'daily' | 'weekly' | 'monthly' | 'yearly'
 }
 
 export default function SalesReportPage() {
-  const router = useRouter();
-  const { isAdmin, loading: isAdminLoading } = useIsAdmin();
+  const { role, loading } = useIsAdmin();
+
+  if (loading) return <p className="p-6 text-sm text-slate-600">Loading sales report…</p>;
+  if (!role) return null;
+
+  return (
+    <div className="space-y-6">
+      <TodayCollections />
+      {role === 'admin' && <HistoricalSalesReport />}
+    </div>
+  );
+}
+
+function HistoricalSalesReport() {
   const { doctors, isLoading: doctorsLoading } = useDoctors({ includeInactive: true });
   const doctorNames = useMemo(() => [...new Set(doctors.map((doctor) => doctor.name))], [doctors]);
 
@@ -106,12 +119,6 @@ export default function SalesReportPage() {
   const [salesData, setSalesData] = useState<PatientSalesReport[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
-
-  useEffect(() => {
-    if (!isAdminLoading && !isAdmin) {
-      router.replace('/admin/patients');
-    }
-  }, [isAdminLoading, isAdmin, router]);
 
   useEffect(() => {
     // Set default dates (last 30 days) in IST
@@ -415,14 +422,6 @@ export default function SalesReportPage() {
       return true;
     });
   }, [doctorScopedSales, departmentFilter, searchQuery]);
-
-  if (isAdminLoading || !isAdmin) {
-    return (
-      <div className="w-full min-h-screen flex items-center justify-center">
-        <p className="text-gray-600">{isAdminLoading ? 'Loading...' : 'Redirecting...'}</p>
-      </div>
-    );
-  }
 
   return (
     <div className="w-full min-h-screen px-6 pt-6 pb-6 overflow-x-hidden">

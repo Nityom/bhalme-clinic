@@ -84,7 +84,7 @@ export const getOrCreatePatient = async (patient: Omit<Patient, 'id' | 'created_
 }
 
 const LEGACY_PATIENTS_CACHE_KEY = 'bhalme_patients_cache_v1';
-const PATIENTS_CACHE_KEY = 'all_v3_bhalme_patients_cache_v1';
+const PATIENTS_CACHE_KEY = 'all_v3_bhalme_patients_cache_v2';
 const PATIENTS_CACHE_TTL = 15 * 60 * 1000; // 15 minutes cache
 let inFlightPatientsFetch: Promise<Patient[]> | null = null;
 

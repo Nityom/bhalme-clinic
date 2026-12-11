@@ -96,7 +96,6 @@ export function isAuthenticated(): boolean {
 export const ADMIN_ONLY_PATHS = [
   "/admin/settings",
   "/admin/prescription",
-  "/admin/medicines/sales",
   "/admin/templates",
 ];
 

@@ -1,3 +1,4 @@
+import { normalizePatientReference } from "./patientReference";
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import { requireBillEncounter } from "./paymentValidation";
@@ -50,7 +51,7 @@ export const create = mutation({
         const newBillId = await ctx.db.insert("bills", {
             prescription_id: args.prescription_id,
             patient_id: args.patient_id,
-            reference_number: args.reference_number,
+            reference_number: normalizePatientReference(args.reference_number),
             bill_number,
             total_amount: args.total_amount,
             paid_amount: args.paid_amount,

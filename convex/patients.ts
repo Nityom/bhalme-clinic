@@ -139,7 +139,7 @@ export const create = mutation({
             nextNumber = maxExisting + 1;
             await ctx.db.insert("reference_counter", { counter_id: 1, current_number: nextNumber });
         }
-        const reference_number = `${PATIENT_REFERENCE_PREFIX}${String(nextNumber).padStart(4, "0")}`;  
+        const reference_number = `${PATIENT_REFERENCE_PREFIX}${String(nextNumber).padStart(4, "0")}`;
 
         const newPatientId = await ctx.db.insert("patients", {
             reference_number,
@@ -179,6 +179,50 @@ export const getNextReferenceNumber = query({
         }
         const next = Math.max(maxExisting, counter?.current_number ?? 0) + 1;
         return `${PATIENT_REFERENCE_PREFIX}${String(next).padStart(4, "0")}`;
+    },
+});
+
+const referenceTables = [
+    "patients", "prescriptions", "bills", "review_register", "patient_recalls",
+    "patient_followups", "crown_cutting_register", "crown_received_register",
+    "investigations", "opd_queue", "ipd_admissions",
+] as const;
+
+export const migratePatientReferences = internalMutation({
+    args: {
+        table: v.union(...referenceTables.map((table) => v.literal(table))),
+        cursor: v.optional(v.string()),
+        dryRun: v.boolean(),
+    },
+    handler: async (ctx, { table, cursor, dryRun }) => {
+        const page = await ctx.db.query(table).paginate({ numItems: 150, cursor: cursor ?? null });
+        let changed = 0;
+        let conflicts = 0;
+        for (const row of page.page) {
+            const field = "uhid" in row ? "uhid" : "reference_number";
+            const previous = "uhid" in row ? row.uhid : "reference_number" in row ? row.reference_number : undefined;
+            if (!previous || !/^GNH(?=\d|[-_]\d)/i.test(previous.trim())) continue;
+            const next = normalizePatientReference(previous);
+            if (table === "patients") {
+                const existing = await ctx.db.query("patients")
+                    .withIndex("by_reference", (q) => q.eq("reference_number", next)).first();
+                if (existing && existing._id !== row._id) {
+                    conflicts++;
+                    continue;
+                }
+            }
+            if (!dryRun) {
+                await ctx.db.patch(row._id, { [field]: next });
+                if (table === "patients") {
+                    const patient = await ctx.db.get(row._id as Id<"patients">);
+                    if (patient) {
+                        await syncPatientSearch(ctx, patient._id, buildSearchTerms(patient.name, patient.phone_number, next));
+                    }
+                }
+            }
+            changed++;
+        }
+        return { changed, conflicts, done: page.isDone, cursor: page.continueCursor };
     },
 });
 

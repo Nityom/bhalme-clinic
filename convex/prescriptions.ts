@@ -449,9 +449,10 @@ export const create = mutation({
     handler: async (ctx, args) => {
         if (args.opd_visit_id) {
             const visit = await ctx.db.query("opd_queue").withIndex("by_queue_id", q => q.eq("queue_id", args.opd_visit_id!)).first();
-            if (!visit || !args.reference_number || visit.uhid !== args.reference_number) throw new Error("The OPD visit does not belong to this patient.");
+            if (!visit || !args.reference_number || normalizePatientReference(visit.uhid) !== normalizePatientReference(args.reference_number)) throw new Error("The OPD visit does not belong to this patient.");
         }
         const { billing, ...prescription } = args;
+        if (prescription.reference_number) prescription.reference_number = normalizePatientReference(prescription.reference_number);
         const newPrescriptionId = await ctx.db.insert("prescriptions", prescription);
         await syncBillInTransaction(ctx, newPrescriptionId, prescription, billing);
         await updateCachedVisitDates(ctx, prescription.reference_number, prescription.prescription_date);
@@ -490,7 +491,7 @@ export const create = mutation({
                     await ctx.db.insert("crown_cutting_register", {
                         patient_name: args.patient_name,
                         phone_number: args.phone_number,
-                        reference_number: args.reference_number,
+                        reference_number: prescription.reference_number,
                         tooth_numbers: crownInfo.toothStr,
                         crown_type: crownInfo.crownType,
                         cutting_date: args.prescription_date,
@@ -572,12 +573,13 @@ export const update = mutation({
     },
     handler: async (ctx, args) => {
         const { id, billing, ...updates } = args;
+        if (updates.reference_number) updates.reference_number = normalizePatientReference(updates.reference_number);
         const existing = await ctx.db.get(id);
         if (!existing) throw new Error("Prescription not found.");
         const visitId = updates.opd_visit_id ?? existing.opd_visit_id;
         if (visitId) {
             const visit = await ctx.db.query("opd_queue").withIndex("by_queue_id", q => q.eq("queue_id", visitId)).first();
-            if (visit && visit.uhid !== (updates.reference_number ?? existing.reference_number)) throw new Error("The OPD visit does not belong to this patient.");
+            if (visit && normalizePatientReference(visit.uhid) !== normalizePatientReference(updates.reference_number ?? existing.reference_number ?? '')) throw new Error("The OPD visit does not belong to this patient.");
             if (!visit && updates.opd_visit_id && updates.opd_visit_id !== existing.opd_visit_id) throw new Error("The OPD visit was not found.");
         }
         const previousPrescription = { ...existing };

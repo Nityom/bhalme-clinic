@@ -109,7 +109,7 @@ export function AppTopNav() {
     ...(hospitalConfig.modules.medicinesCatalog
       ? [{ id: 'medicine-management', title: 'Pharmacy', url: '/admin/medicines', icon: Pill }]
       : []),
-    ...(isAdmin && hospitalConfig.modules.salesReport
+    ...(hospitalConfig.modules.salesReport
       ? [{ id: 'sales-report', title: 'Sales Report', url: '/admin/medicines/sales', icon: TrendingUp }]
       : []),
     ...(isAdmin

@@ -1,6 +1,23 @@
+import { getPatientReferenceAliases, normalizePatientReference } from "./patientReference";
+import type { QueryCtx } from "./_generated/server";
 import { mutation, query } from './_generated/server';
 import { v } from 'convex/values';
 import { requireBillEncounter } from './paymentValidation';
+
+async function findPatient(ctx: Pick<QueryCtx, "db">, reference: string) {
+  for (const alias of getPatientReferenceAliases(reference)) {
+    const patient = await ctx.db.query('patients').withIndex('by_reference', q => q.eq('reference_number', alias)).first();
+    if (patient) return patient;
+  }
+  return null;
+}
+
+async function findPrescriptions(ctx: Pick<QueryCtx, "db">, reference: string) {
+  const groups = await Promise.all(getPatientReferenceAliases(reference).map(alias =>
+    ctx.db.query('prescriptions').withIndex('by_reference', q => q.eq('reference_number', alias)).collect()
+  ));
+  return groups.flat();
+}
 
 // Convex may reorder object keys while serializing mutation arguments.
 function canonicalValue(value: any): any {
@@ -13,13 +30,15 @@ export const records = query({
   args: { reference: v.string(), phone: v.string(), name: v.string() },
   handler: async (ctx, { reference, phone, name }) => {
     if (!reference) return { patient: null, bills: [], payments: [], paymentAudits: [], appointments: [], investigations: [] };
-    const patient = await ctx.db.query('patients').withIndex('by_reference', q => q.eq('reference_number', reference)).first();
-    const bills = (await ctx.db.query('bills').order('desc').collect()).filter(b => b.reference_number === reference);
+    const patient = await findPatient(ctx, reference);
+    const bills = (await ctx.db.query('bills').order('desc').collect()).filter(b => normalizePatientReference(b.reference_number) === normalizePatientReference(reference));
     const payments = (await Promise.all(bills.map(b => ctx.db.query('payment_transactions').withIndex('by_bill', q => q.eq('bill_id', String(b._id))).collect()))).flat();
     const paymentAudits = (await Promise.all(bills.map(b => ctx.db.query('payment_transaction_audit').withIndex('by_bill', q => q.eq('bill_id', String(b._id))).collect()))).flat().sort((a, b) => b.changed_at - a.changed_at);
     const normalized = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
     const appointments = phone ? (await ctx.db.query('appointments').withIndex('by_phone', q => q.eq('phone', phone)).collect()).filter(a => normalized(a.name || '') === normalized(name)) : [];
-    const investigations = await ctx.db.query('investigations').withIndex('by_reference', q => q.eq('reference_number', reference)).order('desc').collect();
+    const investigations = (await Promise.all(getPatientReferenceAliases(reference).map(alias =>
+      ctx.db.query('investigations').withIndex('by_reference', q => q.eq('reference_number', alias)).collect()
+    ))).flat().sort((a, b) => b._creationTime - a._creationTime);
     const reports = await Promise.all(investigations.map(async i => ({ ...i, report_url: i.report_storage_id ? await ctx.storage.getUrl(i.report_storage_id) : null })));
     return { patient, bills, payments, paymentAudits, appointments, investigations: reports };
   }
@@ -29,18 +48,18 @@ export const saveBill = mutation({
   args: { reference: v.string(), patientId: v.string(), visitId: v.string(), doctor: v.string(), items: v.array(v.object({ description: v.string(), quantity: v.number(), unit_price: v.number(), discount: v.number(), item_type: v.string() })), amount: v.number(), mode: v.string() },
   handler: async (ctx, a) => {
     if (!a.reference || !a.visitId || !a.items.length) throw new Error('Patient, visit and services are required');
-    const patient = await ctx.db.query('patients').withIndex('by_reference', q => q.eq('reference_number', a.reference)).first();
+    const patient = await findPatient(ctx, a.reference);
     const visit = await ctx.db.query('opd_queue').withIndex('by_queue_id', q => q.eq('queue_id', a.visitId)).first();
-    if (!patient || !visit || visit.uhid !== a.reference) throw new Error('A registered patient and matching OPD visit are required before billing.');
+    if (!patient || !visit || normalizePatientReference(visit.uhid) !== normalizePatientReference(a.reference)) throw new Error('A registered patient and matching OPD visit are required before billing.');
     if (a.items.some(i => !i.description.trim() || !Number.isFinite(i.quantity) || i.quantity <= 0 || !Number.isFinite(i.unit_price) || i.unit_price < 0 || !Number.isFinite(i.discount) || i.discount < 0 || i.discount > i.quantity * i.unit_price)) throw new Error('Check service quantities, prices and discounts');
     const items = a.items.map(i => ({ ...i, total: Math.round((i.quantity * i.unit_price - i.discount) * 100) / 100 }));
     const total = Math.round(items.reduce((n, i) => n + i.total, 0) * 100) / 100;
     if (!Number.isFinite(a.amount) || a.amount < 0 || a.amount > total) throw new Error('Amount received must be between zero and the bill total');
     // A visit can have only one consultation charge, including bills saved in another session.
     if (items.some(i => i.item_type === 'consultation')) {
-      const prescriptions = await ctx.db.query('prescriptions').withIndex('by_reference', q => q.eq('reference_number', a.reference)).collect();
+      const prescriptions = await findPrescriptions(ctx, a.reference);
       const linkedIds = prescriptions.filter(p => p.opd_visit_id === a.visitId).map(p => String(p._id));
-      const existing = (await ctx.db.query('bills').order('desc').collect()).filter(b => b.reference_number === a.reference && (b.prescription_id === `OPD_VISIT:${a.visitId}` || linkedIds.includes(b.prescription_id)));
+      const existing = (await ctx.db.query('bills').order('desc').collect()).filter(b => normalizePatientReference(b.reference_number) === normalizePatientReference(a.reference) && (b.prescription_id === `OPD_VISIT:${a.visitId}` || linkedIds.includes(b.prescription_id)));
       if (existing.some(b => Array.isArray(b.items) && b.items.some((i: any) => i.item_type === 'consultation'))) throw new Error('A consultation charge is already billed for this visit. Remove it before saving.');
     }
     const year = new Date().getFullYear();
@@ -48,7 +67,7 @@ export const saveBill = mutation({
     const prefix = `GNH-INV-${year}-`;
     const seq = all.reduce((max, b) => b.bill_number?.startsWith(prefix) ? Math.max(max, Number(b.bill_number.slice(prefix.length)) || 0) : max, 0) + 1;
     const number = `${prefix}${String(seq).padStart(3, '0')}`;
-    const id = await ctx.db.insert('bills', { prescription_id: `OPD_VISIT:${a.visitId}`, patient_id: String(patient._id), reference_number: a.reference, bill_number: number, total_amount: total, paid_amount: a.amount, balance_amount: total - a.amount, payment_status: total === 0 || a.amount >= total ? 'PAID' : a.amount > 0 ? 'PARTIAL' : 'PENDING', items, discount_amount: items.reduce((n, i) => n + i.discount, 0), notes: `OPD visit ${a.visitId} · Doctor: ${a.doctor}` });
+    const id = await ctx.db.insert('bills', { prescription_id: `OPD_VISIT:${a.visitId}`, patient_id: String(patient._id), reference_number: normalizePatientReference(a.reference), bill_number: number, total_amount: total, paid_amount: a.amount, balance_amount: total - a.amount, payment_status: total === 0 || a.amount >= total ? 'PAID' : a.amount > 0 ? 'PARTIAL' : 'PENDING', items, discount_amount: items.reduce((n, i) => n + i.discount, 0), notes: `OPD visit ${a.visitId} · Doctor: ${a.doctor}` });
     if (a.amount > 0) await ctx.db.insert('payment_transactions', { bill_id: String(id), patient_id: String(patient._id), amount: a.amount, payment_method: a.mode, payment_date: new Date().toISOString(), receipt_number: `${number}-R1` });
     return { id, number };
   }
@@ -74,7 +93,7 @@ export const editBill = mutation({
   args: { billId: v.id('bills'), reference: v.string(), expected: v.any(), items: v.array(v.any()), discount: v.number() },
   handler: async (ctx, a) => {
     const bill = await ctx.db.get(a.billId);
-    if (!bill || bill.reference_number !== a.reference) throw new Error('Bill not found for this patient.');
+    if (!bill || normalizePatientReference(bill.reference_number) !== normalizePatientReference(a.reference)) throw new Error('Bill not found for this patient.');
     if (bill.prescription_id === 'IPD_DIRECT') throw new Error('Edit inpatient bills from the inpatient billing screen.');
     await requireBillEncounter(ctx, bill);
     const snapshot = { items: bill.items, total: bill.total_amount, paid: bill.paid_amount, discount: bill.discount_amount || 0 };
@@ -88,7 +107,7 @@ export const editBill = mutation({
     let rx: any = null;
     if (bill.prescription_id.startsWith('OPD_VISIT:')) {
       const visitId = bill.prescription_id.slice('OPD_VISIT:'.length);
-      const matches = (await ctx.db.query('prescriptions').withIndex('by_reference', q => q.eq('reference_number', a.reference)).collect()).filter(p => p.opd_visit_id === visitId);
+      const matches = (await findPrescriptions(ctx, a.reference)).filter(p => p.opd_visit_id === visitId);
       if (matches.length > 1) throw new Error('Multiple prescriptions are linked to this visit. Resolve the link before editing this bill.');
       rx = matches[0] || null;
       if (rx) {
@@ -135,7 +154,7 @@ export const receipt = query({ args: { id: v.id('payment_transactions') }, handl
   if (!payment) return null;
   const billId = ctx.db.normalizeId('bills', payment.bill_id);
   const bill = billId ? await ctx.db.get(billId) : null;
-  const patient = bill ? await ctx.db.query('patients').withIndex('by_reference', q => q.eq('reference_number', bill.reference_number)).first() : null;
+  const patient = bill ? await findPatient(ctx, bill.reference_number) : null;
   return { payment, bill, patient };
 } });
 
@@ -145,10 +164,10 @@ export const queuePayments = query({
   handler: async (ctx, { visits }) => {
     return await Promise.all(visits.map(async visit => {
       const direct = await ctx.db.query('bills').withIndex('by_prescription', q => q.eq('prescription_id', `OPD_VISIT:${visit.id}`)).collect();
-      const prescriptions = visit.reference ? await ctx.db.query('prescriptions').withIndex('by_reference', q => q.eq('reference_number', visit.reference)).collect() : [];
+      const prescriptions = visit.reference ? await findPrescriptions(ctx, visit.reference) : [];
       const linked = prescriptions.filter(rx => rx.opd_visit_id === visit.id);
       const rxBills = (await Promise.all(linked.map(rx => ctx.db.query('bills').withIndex('by_prescription', q => q.eq('prescription_id', String(rx._id))).collect()))).flat();
-      const bills = [...direct, ...rxBills].filter(b => b.reference_number === visit.reference);
+      const bills = [...direct, ...rxBills].filter(b => normalizePatientReference(b.reference_number) === normalizePatientReference(visit.reference));
       const paid = bills.reduce((sum, b) => sum + Math.max(0, b.paid_amount), 0);
       const due = bills.reduce((sum, b) => sum + Math.max(0, b.total_amount - b.paid_amount), 0);
       return { id: visit.id, paid, due };
@@ -167,13 +186,13 @@ export const settleBills = mutation({
   },
   handler: async (ctx, a) => {
     const round = (n: number) => Math.round(n * 100) / 100;
-    const patient = await ctx.db.query('patients').withIndex('by_reference', q => q.eq('reference_number', a.reference)).first();
+    const patient = await findPatient(ctx, a.reference);
     const visit = await ctx.db.query('opd_queue').withIndex('by_queue_id', q => q.eq('queue_id', a.visitId)).first();
-    if (!patient || !visit || visit.uhid !== a.reference) throw new Error('A registered patient and matching OPD visit are required.');
+    if (!patient || !visit || normalizePatientReference(visit.uhid) !== normalizePatientReference(a.reference)) throw new Error('A registered patient and matching OPD visit are required.');
     if (!Number.isFinite(a.amount) || a.amount < 0 || !Number.isFinite(a.extraDiscount) || a.extraDiscount < 0) throw new Error('Enter a valid payment and discount.');
     const all = await ctx.db.query('bills').order('desc').collect();
-    const patientBills = all.filter(b => b.reference_number === a.reference);
-    const prescriptions = await ctx.db.query('prescriptions').withIndex('by_reference', q => q.eq('reference_number', a.reference)).collect();
+    const patientBills = all.filter(b => normalizePatientReference(b.reference_number) === normalizePatientReference(a.reference));
+    const prescriptions = await findPrescriptions(ctx, a.reference);
     const linkedIds = new Set(prescriptions.filter(p => p.opd_visit_id === a.visitId).map(p => String(p._id)));
     const linkedBills = patientBills.filter(b => b.prescription_id === `OPD_VISIT:${a.visitId}` || linkedIds.has(b.prescription_id));
     if (a.currentBillId && !linkedBills.some(b => b._id === a.currentBillId)) throw new Error('The bill is not linked to this visit. Refresh and try again.');
@@ -196,7 +215,7 @@ export const settleBills = mutation({
       const total = round(beforeDiscount - a.extraDiscount);
       const prefix = `GNH-INV-${new Date().getFullYear()}-`;
       const seq = all.reduce((max, b) => b.bill_number?.startsWith(prefix) ? Math.max(max, Number(b.bill_number.slice(prefix.length)) || 0) : max, 0) + 1;
-      currentId = await ctx.db.insert('bills', { prescription_id: `OPD_VISIT:${a.visitId}`, patient_id: String(patient._id), reference_number: a.reference, bill_number: `${prefix}${String(seq).padStart(3, '0')}`, total_amount: total, paid_amount: 0, balance_amount: total, payment_status: total === 0 ? 'PAID' : 'PENDING', items, discount_amount: round(items.reduce((n, i) => n + i.discount, 0) + a.extraDiscount), notes: `OPD visit ${a.visitId} · Doctor: ${a.doctor}` });
+      currentId = await ctx.db.insert('bills', { prescription_id: `OPD_VISIT:${a.visitId}`, patient_id: String(patient._id), reference_number: normalizePatientReference(a.reference), bill_number: `${prefix}${String(seq).padStart(3, '0')}`, total_amount: total, paid_amount: 0, balance_amount: total, payment_status: total === 0 ? 'PAID' : 'PENDING', items, discount_amount: round(items.reduce((n, i) => n + i.discount, 0) + a.extraDiscount), notes: `OPD visit ${a.visitId} · Doctor: ${a.doctor}` });
       current = (await ctx.db.get(currentId))!;
     }
     const previous = patientBills.filter(b => b._id !== currentId && b.total_amount > b.paid_amount).sort((a, b) => a._creationTime - b._creationTime);

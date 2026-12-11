@@ -1,3 +1,4 @@
+import { normalizePatientReference } from "./patientReference";
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import { adjustDailyAppointmentCount } from "./appointmentCounts";
@@ -130,7 +131,7 @@ export const upsert = mutation({
     const payload = {
       queue_id: args.id,
       token: args.token,
-      uhid: args.uhid,
+      uhid: normalizePatientReference(args.uhid),
       patientId: args.patientId,
       appointmentId,
       name: args.name,
@@ -469,7 +470,7 @@ export const checkInAppointment = mutation({
     const start = new Date(`${day}T00:00:00+05:30`).toISOString();
     const end = new Date(new Date(start).getTime() + 86400000).toISOString();
     const todays = all.filter(q => q.registeredAt >= start && q.registeredAt < end && !q.queue_id.startsWith('appointment_') && q.doctor === item.doctor);
-    const matching = todays.find(q => item.uhid && q.uhid === item.uhid);
+    const matching = todays.find(q => item.uhid && normalizePatientReference(q.uhid) === normalizePatientReference(item.uhid));
     if (matching) {
       if (matching.appointmentId && matching.appointmentId !== String(appointmentId)) throw new Error(`Patient is already in this doctor's queue (Token #${matching.token}).`);
       await ctx.db.patch(matching._id, { appointmentId: String(appointmentId), updated_at: Date.now() });
@@ -480,7 +481,7 @@ export const checkInAppointment = mutation({
     }
     const token = String(todays.reduce((max, q) => Math.max(max, parseInt(q.token, 10) || 0), 0) + 1).padStart(2, '0');
     const { id, ...rest } = item;
-    await ctx.db.insert('opd_queue', { ...rest, queue_id: id, appointmentId: String(appointmentId), token, created_at: Date.now(), updated_at: Date.now() });
+    await ctx.db.insert('opd_queue', { ...rest, uhid: normalizePatientReference(rest.uhid), queue_id: id, appointmentId: String(appointmentId), token, created_at: Date.now(), updated_at: Date.now() });
     const placeholder = all.find(q => q.queue_id === `appointment_${appointmentId}`);
     if (placeholder) await ctx.db.delete(placeholder._id);
     await ctx.db.patch(appointmentId, { status: 'CONFIRMED', updated_at: Date.now() });
