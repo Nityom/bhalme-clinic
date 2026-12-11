@@ -502,6 +502,9 @@ function PrescriptionLivePreviewContent({
         <div className="flex items-center justify-between mb-4 border-b pb-3">
           <div>
             <h2 className="text-2xl font-bold text-slate-800">Prescription Preview</h2>
+            <p className="text-sm font-semibold text-slate-700 tabular-nums">
+              Patient phone: {formData.phoneNumber?.trim() || 'Not entered'}
+            </p>
             <p className="text-xs text-slate-500">
               Review the prescription sections before printing.
             </p>

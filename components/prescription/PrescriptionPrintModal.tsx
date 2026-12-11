@@ -391,8 +391,8 @@ function PrintOptions({
                 <FileText className="w-3.5 h-3.5 text-emerald-700" />
                 <span>Live Print Preview · {printLanguage === 'en' ? 'English' : printLanguage === 'hi' ? 'Hindi' : 'Marathi'}</span>
               </span>
-              <span className="text-[11px] font-semibold text-emerald-700 hidden sm:inline">
-                Scroll down to inspect full sheet • Live updates
+              <span className="rounded-md border border-emerald-200 bg-white px-2 py-1 text-[11px] font-bold text-slate-800 tabular-nums">
+                Patient phone: {form.formData.phoneNumber?.trim() || 'Not entered'}
               </span>
             </div>
 

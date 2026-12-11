@@ -33,3 +33,17 @@
 .grid .addRow {
   background: #f8fbf9;
 }
+
+.diagnosisTint {
+  --entry-grid-line: #eecfd1;
+  background: #fff8f8;
+}
+
+.grid.diagnosisTint thead th {
+  background: #ffeaec;
+  color: #713d45;
+}
+
+.diagnosisTint .addRow {
+  background: #fff1f2;
+}

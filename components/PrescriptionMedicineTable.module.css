@@ -345,3 +345,23 @@
 .editable .addCell {
   padding-block: 0.125rem;
 }
+
+.medicineTint {
+  background: #fffdf2;
+}
+
+.medicineTint.editable th {
+  background: #fff0c4;
+  border-bottom-color: #e9dba9;
+  color: #57471f;
+}
+
+.medicineTint.editable tbody tr {
+  background: #fffdf2;
+}
+
+.medicineTint.editable .additionalRow,
+.medicineTint.editable .addRow,
+.medicineTint.editable .addRow td {
+  background: #fff8dc;
+}

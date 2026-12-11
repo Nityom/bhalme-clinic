@@ -114,6 +114,7 @@ export default function AppointmentsPage() {
   // Let's use the list query and filter it on the client side.
   // Debounced Patient Search in Appointment Modal
   const [patientSearchQuery, setPatientSearchQuery] = useState('');
+  const [patientIdSearch, setPatientIdSearch] = useState('');
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
   const [showPatientDropdown, setShowPatientDropdown] = useState(false);
   const patientDropdownRef = React.useRef<HTMLDivElement>(null);
@@ -441,11 +442,12 @@ export default function AppointmentsPage() {
     setDraftSaved(Boolean(draft));
     setFormData({ ...initial, ...draft });
     setPatientSearchQuery('');
+    setPatientIdSearch('');
     setShowPatientDropdown(false);
     setIsModalOpen(true);
   };
 
-  const handleSelectPatient = (p: { name: string; phone: string; age?: string; address?: string; sex?: string }) => {
+  const handleSelectPatient = (p: { name: string; phone: string; age?: string; address?: string; sex?: string; uhid?: string }) => {
     const isDocGyn = isShillpaDoctor(formData.doctor_name);
     setFormData(prev => ({
       ...prev,
@@ -457,6 +459,7 @@ export default function AppointmentsPage() {
     }));
     setShowPatientDropdown(false);
     setPatientSearchQuery('');
+    setPatientIdSearch(p.uhid || '');
     setTimeout(() => {
       timeInputRef.current?.focus();
     }, 60);
@@ -1111,6 +1114,7 @@ export default function AppointmentsPage() {
                       onChange={e => {
                         const val = e.target.value.replace(/(^|\s)\S/g, (c) => c.toUpperCase());
                         setFormData({ ...formData, name: val });
+                        setPatientIdSearch('');
                         setPatientSearchQuery(val);
                         setShowPatientDropdown(true);
                       }}
@@ -1190,6 +1194,7 @@ export default function AppointmentsPage() {
                       onChange={e => {
                         const val = sanitizePhone10(e.target.value);
                         setFormData({ ...formData, phone: val });
+                        setPatientIdSearch('');
                         setPatientSearchQuery(val);
                         setShowPatientDropdown(true);
                       }}
@@ -1203,6 +1208,40 @@ export default function AppointmentsPage() {
                       className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:bg-white text-sm font-semibold font-mono transition"
                     />
                  
+                  </div>
+                  <div className="sm:col-span-12">
+                    <label htmlFor="appointment-patient-id-search" className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-gray-700">
+                      Search existing patient by ID
+                    </label>
+                    <div className="relative">
+                      <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
+                      <input
+                        id="appointment-patient-id-search"
+                        type="search"
+                        autoComplete="off"
+                        value={patientIdSearch}
+                        onChange={(event) => {
+                          const value = event.target.value.toUpperCase();
+                          setPatientIdSearch(value);
+                          setPatientSearchQuery(value);
+                          setShowPatientDropdown(value.trim().length >= 2);
+                        }}
+                        onFocus={() => {
+                          if (patientIdSearch.trim().length >= 2) {
+                            setPatientSearchQuery(patientIdSearch);
+                            setShowPatientDropdown(true);
+                          }
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') {
+                            event.preventDefault();
+                            if (matchingPatients.length === 1) handleSelectPatient(matchingPatients[0]);
+                          }
+                        }}
+                        placeholder="Patient ID, e.g. BNH0006"
+                        className="w-full rounded-xl border border-gray-200 bg-gray-50 py-2.5 pl-9 pr-3.5 text-sm font-semibold uppercase text-gray-900 transition focus:bg-white focus:ring-2 focus:ring-emerald-500"
+                      />
+                    </div>
                   </div>
                 </div>
 

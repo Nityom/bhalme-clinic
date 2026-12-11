@@ -618,7 +618,7 @@ export default function PrescriptionSectionsContainer({ form }: PrescriptionSect
                 ) : (
                   ['vitals', 'complaints', 'diagnosis', 'findings', 'procedure', 'next_visit', 'drawing_board'].includes(sectionKey) ? (
                     /* Single-line Horizontal Card: Title on Left, Input Box on Right */
-                    <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-visible px-3 py-2.5 sm:px-4 grid grid-cols-1 items-start gap-2 md:grid-cols-[10.625rem_minmax(0,1fr)] md:gap-4">
+                    <div className={`${sectionKey === 'diagnosis' ? 'bg-rose-50/70 border-rose-200/80' : 'bg-white border-slate-200/90'} rounded-2xl border shadow-xs overflow-visible px-3 py-2.5 sm:px-4 grid grid-cols-1 items-start gap-2 md:grid-cols-[10.625rem_minmax(0,1fr)] md:gap-4`}>
                       <div className="flex min-w-0 flex-wrap items-center gap-1.5 md:pt-1.5">
                         {reorderHandle}
                         <div className="text-slate-700 shrink-0">
@@ -641,9 +641,9 @@ export default function PrescriptionSectionsContainer({ form }: PrescriptionSect
                     </div>
                   ) : (
                     /* Full-Width Stacked Card (Medicines, Notes, Drawing Board, Signature) */
-                    <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-visible">
+                    <div className={`${sectionKey === 'medicines' ? 'bg-amber-50/60 border-amber-200/80' : 'bg-white border-slate-200/90'} rounded-2xl border shadow-xs overflow-visible`}>
                       {!['clinical_notes', 'history', 'quick_notes', 'doctor_notes'].includes(sectionKey) && (
-                        <div className="px-5 py-3.5 flex items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/50 rounded-t-2xl">
+                        <div className={`px-5 py-3.5 flex items-center justify-between gap-3 border-b ${sectionKey === 'medicines' ? 'border-amber-200/70 bg-amber-50' : 'border-slate-100 bg-slate-50/50'} rounded-t-2xl`}>
                           <div className="flex items-center gap-3 min-w-0">
                             {reorderHandle}
                             <div className="text-slate-700 shrink-0">

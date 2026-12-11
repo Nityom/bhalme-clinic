@@ -315,7 +315,7 @@ export function usePrescriptionForm() {
       signature_url: d.signatureUrl,
     }))
   );
-  const [includeSignature, setIncludeSignature] = useState(false);
+  const [includeSignature, setIncludeSignature] = useState(true);
 
   // Keep availableDoctors synced reactively with Convex doctors (e.g. newly added in Settings)
   useEffect(() => {

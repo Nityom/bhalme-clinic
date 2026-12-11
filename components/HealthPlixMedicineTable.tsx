@@ -1041,7 +1041,7 @@ export default function HealthPlixMedicineTable({
   };
 
   return (
-    <div className="w-full min-w-0 bg-white rounded-b-2xl">
+    <div className="w-full min-w-0 bg-amber-50/40 rounded-b-2xl">
       {/* Quick Common Duration Bar for Doctor */}
       {medicines.length > 0 && (
         <div className="border-b border-slate-100 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-sm">
@@ -1104,7 +1104,7 @@ export default function HealthPlixMedicineTable({
 
       <div className={styles.gridScroll} data-medicine-grid-scroll role="region"
         aria-label="Medicine grid. Scroll to see more columns" tabIndex={0}>
-        <table className={`${styles.table} ${styles.editable}`} aria-label="Prescribed medicines"
+        <table className={`${styles.table} ${styles.editable} ${styles.medicineTint}`} aria-label="Prescribed medicines"
           title="Tab moves between fields. Alt + arrow keys move between cells."
           style={{ width: columnsSized ? gridWidth : `max(100%, ${gridWidth}px)` }}
           onKeyDown={moveMedicineGridFocus}

@@ -145,7 +145,7 @@ export default function PrescriptionEntryDetails<T extends { id: string }>({ row
   return (
     <div className="min-w-0">
       {actions && <div className="mb-1 flex flex-wrap items-center gap-1 text-slate-500">{actions}</div>}
-      <table aria-label={label} className={`${styles.grid} text-xs`}>
+      <table aria-label={label} className={`${styles.grid} ${label === 'Diagnosis' ? styles.diagnosisTint : ''} text-xs`}>
         <colgroup>
           <col className="w-8" />
           <col style={{ width: columns.length === 1 ? '60%' : '33%' }} />

@@ -32,7 +32,7 @@ export function PrescriptionPrintPatientHeader({ patient }: { patient: Prescript
           <dt>Name</dt>
           <dd className={styles.name}>{salutation}{name.toUpperCase() || '—'}{demographics ? ` (${demographics})` : ''}</dd>
         </div>
-        <div><dt>Phone</dt><dd>{patient.phone || '—'}</dd></div>
+        <div><dt>Phone</dt><dd className={styles.name}>{patient.phone || '—'}</dd></div>
         <div><dt>ID</dt><dd className={styles.name}>{patient.reference || '—'}</dd></div>
         <div><dt>Address</dt><dd>{patient.address || '—'}</dd></div>
       </dl>
