@@ -1656,24 +1656,8 @@ export function usePrescriptionForm() {
   }, [autoPopulateAntenatalFromPastRx, getEffectivePreviousRx, showTemplateToast, todayDate]);
 
   const restorePreviousMedicines = useCallback(() => {
-    const prev = getEffectivePreviousRx();
-    let prevMeds = prev?.medicines;
-    if (!prevMeds) {
-      try {
-        const raw = localStorage.getItem('bhalme_last_prescribed_medicines');
-        if (raw) prevMeds = JSON.parse(raw);
-      } catch {}
-    } else if (typeof prevMeds === 'string') {
-      try { prevMeds = JSON.parse(prevMeds); } catch {}
-    }
-
-    if (Array.isArray(prevMeds) && prevMeds.length > 0) {
-      setMedicines(prevMeds);
-      showTemplateToast(`Restored ${prevMeds.length} medicines from previous visit`);
-    } else {
-      showTemplateToast('No previous medicines found.');
-    }
-  }, [getEffectivePreviousRx, showTemplateToast]);
+    setIsPastVisitsModalOpen(true);
+  }, []);
 
   const restorePreviousClinicalNote = useCallback((fieldKey: string) => {
     const prev = getEffectivePreviousRx();

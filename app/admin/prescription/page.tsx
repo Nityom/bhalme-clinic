@@ -184,6 +184,7 @@ export default function PrescriptionPage() {
                 onOpenSaveTemplate={openSaveTemplate}
                 onOpenEmailModal={form.handleOpenEmailModal}
                 onOpenDraftModal={() => form.setIsDraftModalOpen(true)}
+                onOpenPreviousPrescriptions={() => form.setIsPastVisitsModalOpen(true)}
                 hasDraft={!!form.currentDraft}
                 showDraftBanner={form.showDraftBanner}
                 currentDraft={form.currentDraft}

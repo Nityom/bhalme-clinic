@@ -1585,11 +1585,11 @@ export default function HealthPlixMedicineTable({
                 } catch {}
               }
             }}
-            title="Restore Previous Prescription Medicines"
+            title="Browse and copy a previous prescription"
             className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-slate-700 hover:bg-slate-100 transition cursor-pointer font-medium"
           >
             <Undo2 className="w-3.5 h-3.5 text-emerald-600" />
-            <span>Restore previous</span>
+            <span>Load previous prescription</span>
           </button>
 
           <button

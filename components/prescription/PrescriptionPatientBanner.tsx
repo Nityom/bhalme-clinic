@@ -61,6 +61,7 @@ interface PrescriptionPatientBannerProps {
   onOpenSaveTemplate: () => void;
   onOpenEmailModal?: () => void;
   onOpenDraftModal?: () => void;
+  onOpenPreviousPrescriptions?: () => void;
   hasDraft?: boolean;
   showDraftBanner?: boolean;
   currentDraft?: any;
@@ -86,6 +87,7 @@ export default function PrescriptionPatientBanner({
   onOpenSaveTemplate,
   onOpenEmailModal,
   onOpenDraftModal,
+  onOpenPreviousPrescriptions,
   hasDraft = false,
   showDraftBanner = false,
   currentDraft,
@@ -351,6 +353,7 @@ export default function PrescriptionPatientBanner({
           </div>
 
           {/* Past Visits Modal Button */}
+          {onOpenPreviousPrescriptions && <button type="button" onClick={onOpenPreviousPrescriptions} className="inline-flex h-9 items-center px-3 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-800 text-xs font-bold transition hover:bg-emerald-100 whitespace-nowrap" title="View and copy prescriptions from all previous visits">Previous Rx</button>}
           <button
             type="button"
             onClick={() => setActiveTab('View Past')}
