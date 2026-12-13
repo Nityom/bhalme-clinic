@@ -18,6 +18,7 @@ export interface ClinicalSectionPreset {
 export const CLINICAL_SECTION_PRESETS: Record<string, ClinicalSectionPreset[]> = {
   complaints: [],
   findings: [],
+  obstetric_history: [],
   diagnosis: [],
   procedure_done: [],
   dr_notes: [],
@@ -46,6 +47,7 @@ export interface ClinicalSectionMeta {
 export const ALL_CLINICAL_SECTION_KEYS = [
   'complaints',
   'findings',
+  'obstetric_history',
   'diagnosis',
   'procedure_done',
   'dr_notes',
@@ -68,6 +70,13 @@ export const SECTION_METADATA: Record<string, ClinicalSectionMeta> = {
     category: 'Clinical History',
     description: 'Patient symptoms and complaints',
     dataType: 'complaints',
+  },
+  obstetric_history: {
+    key: 'obstetric_history',
+    title: 'Obstetric History',
+    category: 'Obstetrics & Gynaecology',
+    description: 'Previous pregnancies, deliveries, and outcomes',
+    dataType: 'text',
   },
   findings: {
     key: 'findings',
@@ -436,4 +445,14 @@ export async function fetchSectionTemplatesFromConvex(sectionKey: string): Promi
     console.warn('Could not fetch section templates from Convex:', err);
     return getSectionCustomTemplates(sectionKey);
   }
+}
+
+// Completed entries become reusable suggestions without storing the same text twice.
+export async function rememberClinicalText(sectionKey: string, value: string, category = 'Obstetrics & Gynaecology'): Promise<void> {
+  const text = value.trim();
+  if (text.length < 2) return;
+  const key = (entry: unknown) => String(entry ?? '').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+  const existing = [...getSectionCustomTemplates(sectionKey), ...await fetchSectionTemplatesFromConvex(sectionKey)];
+  if (existing.some((item) => key(item.data) === key(text))) return;
+  saveSectionCustomTemplate(sectionKey, text.length > 60 ? `${text.slice(0, 57)}...` : text, text, category);
 }

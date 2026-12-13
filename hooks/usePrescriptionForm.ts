@@ -152,7 +152,12 @@ export function usePrescriptionForm() {
             const valid = parsed.filter((key): key is PrescriptionSectionKey => DEFAULT_RX_SECTION_ORDER.includes(key));
             const oldOrder = oldDefault.filter((key) => valid.includes(key as PrescriptionSectionKey));
             if (valid.join(',') === oldOrder.join(',')) return DEFAULT_RX_SECTION_ORDER;
-            return [...new Set([...valid, ...DEFAULT_RX_SECTION_ORDER])];
+            const complete = [...new Set([...valid, ...DEFAULT_RX_SECTION_ORDER])];
+            if (!valid.includes('obstetric_history')) {
+              complete.splice(complete.indexOf('obstetric_history'), 1);
+              complete.splice(complete.indexOf('findings') + 1, 0, 'obstetric_history');
+            }
+            return complete;
           }
         }
       } catch {}
@@ -188,6 +193,7 @@ export function usePrescriptionForm() {
               diagnosis: true,
               history: true,
               findings: true,
+              obstetric_history: true,
               drawing_board: true,
               medicines: true,
               procedure: true,
@@ -207,6 +213,7 @@ export function usePrescriptionForm() {
       diagnosis: true,
       history: true,
       findings: true,
+              obstetric_history: true,
       drawing_board: true,
       medicines: true,
       procedure: true,
@@ -375,6 +382,7 @@ export function usePrescriptionForm() {
   // Complaints & Findings
   const [complaintsList, setComplaintsList] = useState<any[]>([]);
   const [findingsText, setFindingsText] = useState('');
+  const [obstetricHistory, setObstetricHistory] = useState('');
 
   // Vitals State
   const [bpSystolic, setBpSystolic] = useState('');
@@ -799,6 +807,7 @@ export function usePrescriptionForm() {
       complaintsList,
       diagnosesList,
       findingsText,
+      obstetricHistory,
       medicines,
       advice: formData.advice || '',
       procedureAdvice,
@@ -853,6 +862,7 @@ export function usePrescriptionForm() {
     complaintsList,
     diagnosesList,
     findingsText,
+    obstetricHistory,
     medicines,
     procedureAdvice,
     drNotes,
@@ -917,6 +927,7 @@ export function usePrescriptionForm() {
     if (Array.isArray(draft.complaintsList)) setComplaintsList(draft.complaintsList);
     if (Array.isArray(draft.diagnosesList)) setDiagnosesList(draft.diagnosesList);
     if (draft.findingsText !== undefined) setFindingsText(draft.findingsText);
+    setObstetricHistory(draft.obstetricHistory || '');
     if (Array.isArray(draft.medicines)) setMedicines(draft.medicines);
     if (draft.procedureAdvice !== undefined) setProcedureAdvice(draft.procedureAdvice);
     if (draft.drNotes !== undefined) setDrNotes(draft.drNotes);
@@ -983,6 +994,7 @@ export function usePrescriptionForm() {
       advice: formData.advice,
       medicalHistory: formData.mh,
       findingsText,
+      obstetricHistory,
       drNotes,
       quickNotes,
       procedureAdvice,
@@ -1044,6 +1056,7 @@ export function usePrescriptionForm() {
         complaintsList,
         diagnosesList,
         findingsText,
+        obstetricHistory,
         medicines,
         advice: formData.advice || '',
         medicalHistory: formData.mh || '',
@@ -1118,6 +1131,7 @@ export function usePrescriptionForm() {
     complaintsList,
     diagnosesList,
     findingsText,
+    obstetricHistory,
     medicines,
     procedureAdvice,
     drNotes,
@@ -1373,6 +1387,7 @@ export function usePrescriptionForm() {
     (pastRx: any, isGynaeAutoFill: boolean = false) => {
       if (!pastRx) return;
       setPreviousPrescription(pastRx);
+      setObstetricHistory(pastRx.obstetric_history || '');
 
       // CRITICAL: Always treat loaded past records as a BRAND NEW prescription for TODAY!
       // Never overwrite the previous prescription document in the database.
@@ -1475,6 +1490,7 @@ export function usePrescriptionForm() {
 
       const rxId = String(targetVisit.id || targetVisit._id || '');
       setPreviousPrescription(targetVisit);
+      setObstetricHistory(targetVisit.obstetric_history || '');
       setIsEditMode(true);
       setPrescriptionId(rxId);
       setOpdVisitId(targetVisit.opd_visit_id || null);
@@ -1630,6 +1646,16 @@ export function usePrescriptionForm() {
     }
   }, [getEffectivePreviousRx, showTemplateToast]);
 
+  const restorePreviousObstetricHistory = useCallback(() => {
+    const prev = pastVisitsList.find((visit) => visit?.obstetric_history) || previousPrescription;
+    if (!prev?.obstetric_history) {
+      showTemplateToast('No obstetric history found in the previous prescription.');
+      return;
+    }
+    setObstetricHistory(prev.obstetric_history);
+    showTemplateToast('Restored obstetric history from the previous visit.');
+  }, [pastVisitsList, previousPrescription, showTemplateToast]);
+
   const restorePreviousVitals = useCallback(() => {
     const prev = getEffectivePreviousRx();
     if (!prev) {
@@ -1783,6 +1809,7 @@ export function usePrescriptionForm() {
         setMedicines(JSON.parse(JSON.stringify(tmpl.medicines)));
       }
 
+      if (tmpl.obstetric_history) setObstetricHistory(tmpl.obstetric_history);
       if (tmpl.advice) setFormData((prev) => ({ ...prev, advice: tmpl.advice! }));
       if (tmpl.dr_notes) setDrNotes(tmpl.dr_notes);
       if (tmpl.quick_notes) setQuickNotes(tmpl.quick_notes);
@@ -1832,6 +1859,7 @@ export function usePrescriptionForm() {
         duration: c.duration,
       })),
       findings: findingsText,
+      obstetric_history: obstetricHistory,
       medicines: medicines,
       advice: formData.advice,
       dr_notes: drNotes,
@@ -2056,6 +2084,7 @@ export function usePrescriptionForm() {
         investigation: allInvestigations,
         diagnosis: allDiagnoses,
         findings: allFindings || undefined,
+        obstetric_history: obstetricHistory || undefined,
         oral_exam_notes: allFindings || undefined,
         dr_notes: drNotes || undefined,
         quick_notes: quickNotes || undefined,
@@ -2156,6 +2185,7 @@ export function usePrescriptionForm() {
           JSON.stringify({
             ...prescriptionData,
             findings: findingsText,
+            obstetric_history: obstetricHistory,
             dr_notes: drNotes,
             quick_notes: quickNotes,
             procedure_advice: procedureAdvice,
@@ -2267,6 +2297,7 @@ export function usePrescriptionForm() {
       diagnosis: allDiagnoses,
       medicalHistory: formData.mh,
       findings: findingsText || (formData as any).findings,
+      obstetric_history: obstetricHistory,
       advice: allAdvice,
       dietExercise: dietExercise,
       investigation: allInvestigations,
@@ -2338,6 +2369,7 @@ export function usePrescriptionForm() {
         diagnosis: diagStr,
         medicalHistory: targetVisit.medical_history || targetVisit.mh || '',
         findings: targetVisit.findings || '',
+        obstetric_history: targetVisit.obstetric_history || '',
         advice: adviceStr,
         dietExercise: targetVisit.diet_exercise || '',
         investigation: testsStr,
@@ -2445,6 +2477,7 @@ export function usePrescriptionForm() {
       chief_complaint: allComplaints,
       medical_history: formData.mh,
       findings: allFindings,
+      obstetric_history: obstetricHistory || undefined,
       clinical_findings: allFindings,
       investigation: allInvestigations,
       diagnosis: allDiagnoses,
@@ -2732,6 +2765,7 @@ export function usePrescriptionForm() {
             if (existingFindings) {
               setFindingsText(existingFindings);
             }
+            setObstetricHistory((existing as any).obstetric_history || '');
             if (existing.dr_notes) {
               setDrNotes(existing.dr_notes);
             }
@@ -2983,6 +3017,8 @@ export function usePrescriptionForm() {
     setComplaintsList,
     findingsText,
     setFindingsText,
+    obstetricHistory,
+    setObstetricHistory,
 
     // Vitals
     bpSystolic,
@@ -3139,6 +3175,7 @@ export function usePrescriptionForm() {
     restorePreviousDiagnosis,
     restorePreviousComplaints,
     restorePreviousFindings,
+    restorePreviousObstetricHistory,
     restorePreviousVitals,
     restorePreviousMedicines,
     restorePreviousClinicalNote,

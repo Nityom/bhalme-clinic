@@ -95,6 +95,7 @@ export interface Prescription {
   diagnosis?: string;
   treatment_plan?: any; // can be string[] (legacy) or TreatmentPlanItem[]
   findings?: string;
+  obstetric_history?: string;
   oral_exam_notes?: string;
   dr_notes?: string;
   quick_notes?: string;
@@ -372,3 +373,11 @@ export const autoSavePrescriptionDiagnosis = async (id: string, diagnosis: strin
   }
 };
 
+
+export const autoSavePrescriptionObstetricHistory = async (id: string, obstetricHistory: string): Promise<void> => {
+  if (!id || id === 'undefined' || id === 'null' || id.startsWith('TMP-')) return;
+  await convex.mutation(api.prescriptions.autoSavePrescriptionObstetricHistory, {
+    id,
+    obstetric_history: obstetricHistory,
+  });
+};

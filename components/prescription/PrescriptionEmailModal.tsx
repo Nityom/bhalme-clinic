@@ -20,6 +20,7 @@ export interface PrescriptionEmailModalData {
   diagnosis?: string;
   medicalHistory?: string;
   findings?: string;
+  obstetric_history?: string;
   vitals?: any;
   medicines?: any[];
   advice?: string;

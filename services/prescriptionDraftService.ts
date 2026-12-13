@@ -19,6 +19,7 @@ export interface PrescriptionDraftData {
   complaintsList: any[];
   diagnosesList: any[];
   findingsText: string;
+  obstetricHistory?: string;
   medicines: any[];
   advice: string;
   medicalHistory?: string;
@@ -93,6 +94,7 @@ export function hasMeaningfulDraftContent(draft: Partial<PrescriptionDraftData>)
   if (draft.advice && draft.advice.trim().length > 0) return true;
   if (draft.medicalHistory && draft.medicalHistory.trim().length > 0) return true;
   if (draft.findingsText && draft.findingsText.trim().length > 0) return true;
+  if (draft.obstetricHistory && draft.obstetricHistory.trim().length > 0) return true;
   if (draft.drNotes && draft.drNotes.trim().length > 0) return true;
   if (draft.quickNotes && draft.quickNotes.trim().length > 0) return true;
   if (draft.procedureAdvice && draft.procedureAdvice.trim().length > 0) return true;

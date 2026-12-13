@@ -21,6 +21,7 @@ export interface PrescriptionTemplate {
     duration?: string;
   }>;
   findings?: string;
+  obstetric_history?: string;
   vitals?: {
     bp_systolic?: string;
     bp_diastolic?: string;
@@ -183,6 +184,7 @@ export async function syncTemplateToConvex(template: PrescriptionTemplate): Prom
       dr_notes: template.dr_notes,
       quick_notes: template.quick_notes,
       findings: template.findings,
+      obstetric_history: template.obstetric_history,
       procedure_advice: template.procedure_advice,
       diet_exercise: template.diet_exercise,
       investigations: template.investigations,
@@ -228,6 +230,7 @@ export async function fetchTemplatesFromConvex(): Promise<PrescriptionTemplate[]
           dr_notes: item.dr_notes,
           quick_notes: item.quick_notes,
           findings: item.findings,
+          obstetric_history: item.obstetric_history,
           procedure_advice: item.procedure_advice,
           diet_exercise: item.diet_exercise,
           investigations: item.investigations,

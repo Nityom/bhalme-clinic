@@ -109,6 +109,7 @@ export default defineSchema({
     diagnosis: v.optional(v.string()),
     treatment_plan: v.optional(v.any()), // JSON array
     findings: v.optional(v.string()),
+    obstetric_history: v.optional(v.string()),
     oral_exam_notes: v.optional(v.string()),
     selected_teeth: v.optional(v.any()), // JSON
     medicines: v.optional(v.any()), // JSON
@@ -765,6 +766,7 @@ export default defineSchema({
     dr_notes: v.optional(v.string()),
     quick_notes: v.optional(v.string()),
     findings: v.optional(v.string()),
+    obstetric_history: v.optional(v.string()),
     procedure_advice: v.optional(v.string()),
     diet_exercise: v.optional(v.string()),
     investigations: v.optional(v.string()),
