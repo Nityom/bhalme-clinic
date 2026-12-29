@@ -7,8 +7,8 @@ import { billingReportDate, type BillingRegisterEntry } from "@/lib/daily-billin
 
 const columns = [
   { label: "#Order", width: 11 },
-  { label: "Bill Date", width: 9 },
-  { label: "Name", width: 17 },
+  { label: "Bill date / time (IST)", width: 10 },
+  { label: "Name", width: 16 },
   { label: "Billed", width: 6, amount: true },
   { label: "Paid", width: 6, amount: true },
   { label: "Discount", width: 7, amount: true },
@@ -127,7 +127,7 @@ function BillingRegisterPrint({ entries }: { entries: BillingRegisterEntry[] }) 
             <tbody key={index}>
               <tr>
                 <td rowSpan={rowSpan}>{entry.order}</td>
-                <td rowSpan={rowSpan} className="register-date">{billingReportDate(entry.date)}</td>
+                <td rowSpan={rowSpan} className="register-date">{billingReportDate(entry.date)}<br />{entry.time}</td>
                 <td rowSpan={rowSpan}>{entry.name}</td>
                 <td rowSpan={rowSpan} className="register-amount">{printAmount.format(entry.billed)}</td>
                 <td rowSpan={rowSpan} className="register-amount">{printAmount.format(entry.paid)}</td>

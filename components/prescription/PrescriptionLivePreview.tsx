@@ -1,5 +1,6 @@
 'use client';
 
+import { clinicalSummary } from '@/lib/clinicalEntryTemplate';
 import React from 'react';
 import type { MedicineEntry } from '@/services/prescription';
 import { PrescriptionPrintMedicines, PrescriptionPrintPatientHeader } from './PrescriptionPrintDetails';
@@ -185,18 +186,11 @@ function PrescriptionLivePreviewContent({
 
   const includeHeaderFooter = enabledSections?.header_footer !== false;
   const chiefComplaintText =
-    (complaintsList && complaintsList.length > 0
-      ? complaintsList.map((c) => c.complaint).filter(Boolean).join(', ')
-      : formData.cc)?.trim();
+    clinicalSummary(complaintsList, 'complaint', formData.cc).trim();
 
   const medicalHistoryText = formData.mh?.trim();
   const cleanFindingsText = findingsText?.trim();
-  const diagnosisText = (
-    formData.de ||
-    (diagnosesList && diagnosesList.length > 0
-      ? diagnosesList.map((d) => d.diagnosis).filter(Boolean).join(', ')
-      : '')
-  )?.trim();
+  const diagnosisText = clinicalSummary(diagnosesList, 'diagnosis', formData.de).trim();
 
   const parsedReferrals = parseReferralsFromLegacyFields({
     name: referralDocName,

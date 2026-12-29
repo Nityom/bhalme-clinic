@@ -64,6 +64,7 @@ interface PatientSalesReport {
   notes?: string;
   bill_numbers?: string[];
   registerBills?: BillingRegisterEntry[];
+  eventTimes?: string[];
   total_bills: number;
   total_amount: number;
   paid_amount: number;
@@ -272,6 +273,7 @@ function HistoricalSalesReport() {
                         paid_amount: paid,
                         balance_amount: bal,
                         payment_status: bal === 0 ? 'PAID' : paid > 0 ? 'PARTIAL' : 'PENDING',
+                        eventTimes: [[adm.finalSettlement.billNumber, sDate, adm.dischargeTime].filter(Boolean).join(" · ")],
                         bill_numbers: adm.finalSettlement.billNumber ? [adm.finalSettlement.billNumber] : [],
                         notes: `Discharged Inpatient Stay (${adm.ward})`,
                       };
@@ -307,6 +309,7 @@ function HistoricalSalesReport() {
                       balance_amount: 0,
                       payment_status: 'PAID',
                       notes: `Active Inpatient Advance Deposit (${periodAdvances.length} payments)`,
+                      eventTimes: periodAdvances.map((a: any) => [a.receiptNumber, a.date, a.time].filter(Boolean).join(" · ")),
                       bill_numbers: periodAdvances.map((a: any) => a.receiptNumber).filter(Boolean),
                     };
                   } else if (grouped[ipdKey]) {
@@ -1034,12 +1037,12 @@ function HistoricalSalesReport() {
                         <span className="px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 font-semibold text-[10px]">
                           {row.uhid || row.patient_id}
                         </span>
-                        {row.bill_numbers && row.bill_numbers.length > 0 && (
-                          <span className="text-[10px] text-slate-400">
-                            • {row.bill_numbers[0]}
-                          </span>
-                        )}
                       </div>
+                      <ul className="mt-1 text-xs text-slate-600">
+                        {row.registerBills?.length ? row.registerBills.map((bill, i) =>
+                          <li key={i}>{bill.order} · {bill.date} · {bill.time} IST{bill.refund > 0 && ` · Refunded ₹${bill.refund}`}</li>
+                        ) : row.eventTimes?.map((event, i) => <li key={i}>{event}</li>)}
+                      </ul>
                     </td>
 
                     <td className="px-4 py-3.5 whitespace-nowrap">

@@ -28,6 +28,7 @@ import {
 export interface ComplaintRow {
   id: string;
   complaint: string;
+  areas?: string;
   frequency: string;
   severity: string;
   duration: string;
@@ -394,6 +395,8 @@ export default function PrescriptionComplaintsSection({
   const handleSelectSuggestion = (item: LinkedComplaint) => {
     if (item.type === 'template' && item.templateObj && onApplyMasterTemplate) {
       onApplyMasterTemplate(item.templateObj);
+      setShowSuggestions(false);
+      return;
     }
 
     if (item.sectionData !== undefined) {
@@ -447,6 +450,7 @@ export default function PrescriptionComplaintsSection({
   const columns: Array<{ key: keyof ComplaintRow; label: string; type?: 'date'; suggestions?: string[] }> = useMemo(() => {
     const customPairs = Object.values(getCustomPairs<ComplaintPair>(COMPLAINT_PAIR_KEY));
     return [
+      { key: 'areas', label: 'Areas' },
       {
         key: 'frequency',
         label: 'Frequency',
@@ -484,7 +488,7 @@ export default function PrescriptionComplaintsSection({
   const applySectionTemplate = (value: unknown, append = false) => {
     let index = 0;
     const stamp = Date.now();
-    const rawRows = readClinicalEntryTemplate(value, 'complaint', ['frequency', 'severity', 'duration', 'date'], () => `template_complaint_${stamp}_${index++}`);
+    const rawRows = readClinicalEntryTemplate(value, 'complaint', ['areas', 'frequency', 'severity', 'duration', 'date'], () => `template_complaint_${stamp}_${index++}`);
     if (!rawRows.length) return;
     const templateRows = rawRows.map((row) => {
       const savedPair = getSavedPair<ComplaintPair>(COMPLAINT_PAIR_KEY, row.complaint);

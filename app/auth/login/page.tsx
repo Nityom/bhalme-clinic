@@ -19,19 +19,22 @@ export default function LoginPage() {
     if (getSession()) router.replace("/admin/opd");
   }, [router]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setLoading(true);
-    setTimeout(() => {
-      const user = login(email.trim(), password);
+    try {
+      const user = await login(email.trim(), password);
       if (!user) {
         setError("We couldn't sign you in with those details. Check your email and password and try again.");
         setLoading(false);
         return;
       }
       router.replace("/admin/opd");
-    }, 500);
+    } catch {
+      setLoading(false);
+      setError("Could not reach the clinic. Please try again.");
+    }
   };
 
   return (

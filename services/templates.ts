@@ -16,6 +16,7 @@ export interface PrescriptionTemplate {
   doctor_name?: string;
   complaints?: Array<{
     complaint: string;
+    areas?: string;
     frequency?: string;
     severity?: string;
     duration?: string;
@@ -40,6 +41,7 @@ export interface PrescriptionTemplate {
   diagnoses_list?: Array<{
     id?: string;
     diagnosis: string;
+    areas?: string;
     snomed_code?: string;
     duration?: string;
     date?: string;
@@ -194,6 +196,7 @@ export async function syncTemplateToConvex(template: PrescriptionTemplate): Prom
       followup_unit: template.followup_unit,
       medicines: template.medicines,
       complaints: template.complaints,
+      data: { diagnoses_list: template.diagnoses_list || [] },
       tests_requested: template.tests_requested,
     });
   } catch (err) {
@@ -240,6 +243,7 @@ export async function fetchTemplatesFromConvex(): Promise<PrescriptionTemplate[]
           followup_unit: item.followup_unit,
           medicines: item.medicines || [],
           complaints: item.complaints,
+          diagnoses_list: item.data?.diagnoses_list,
           tests_requested: item.tests_requested,
           created_at: item.created_at,
           updated_at: item.updated_at,

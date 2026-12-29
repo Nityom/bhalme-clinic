@@ -99,8 +99,8 @@ export interface Prescription {
   oral_exam_notes?: string;
   dr_notes?: string;
   quick_notes?: string;
-  complaints_list?: { id: string; complaint: string; frequency: string; severity: string; duration: string; date: string }[];
-  diagnoses_list?: { id: string; diagnosis: string; snomed_code: string; duration: string; date: string }[];
+  complaints_list?: { id: string; complaint: string; areas?: string; frequency: string; severity: string; duration: string; date: string }[];
+  diagnoses_list?: { id: string; diagnosis: string; areas?: string; snomed_code: string; duration: string; date: string }[];
   tests_requested?: { id: string; name: string; by_when: string }[];
   investigation_notes?: string;
   procedure_advice?: string;

@@ -9,8 +9,9 @@ const compiled = spawnSync(path.join(root, 'node_modules/.bin/tsc'), ['convex/pa
 if (compiled.status !== 0) throw new Error(compiled.stdout + compiled.stderr);
 fs.mkdirSync(path.join(output, '_generated'), { recursive: true });
 fs.writeFileSync(path.join(output, '_generated/server.js'), `const c = require('convex/server'); exports.query = c.queryGeneric; exports.mutation = c.mutationGeneric; exports.internalQuery = c.internalQueryGeneric; exports.internalMutation = c.internalMutationGeneric;`);
+fs.writeFileSync(path.join(output, '_generated/api.js'), "exports.internal = require('convex/server').anyApi;");
 fs.symlinkSync(path.join(root, 'node_modules'), path.join(output, 'node_modules'), 'dir');
-const { recordBillTransactions } = require(path.join(output, 'payment_transactions.js'));
+const { recordBillTransactions, recordRefund } = require(path.join(output, 'payment_transactions.js'));
 const { editBill, queuePayments, saveBill } = require(path.join(output, 'patient_management.js'));
 const { create, update } = require(path.join(output, 'prescriptions.js'));
 const { checkInAppointment, setStarred } = require(path.join(output, 'opd_queue.js'));
@@ -18,7 +19,7 @@ process.on('exit', () => fs.rmSync(output, { recursive: true, force: true }));
 function setup() {
  let state={patients:[{_id:'p1',reference_number:'U1'}],opd_queue:[{_id:'q1',queue_id:'visit1',uhid:'U1',status:'Waiting'}], bills:[],prescriptions:[],payment_transactions:[],payment_transaction_audit:[],crown_cutting_register:[],appointments:[]}; let seq=0;
  const db={normalizeId:(table,id)=>id, get:async id=>Object.values(state).flat().find(x=>x._id===id)||null,
- query:table=>{let cond=[]; const chain={order:()=>chain,withIndex:(_name,fn)=>{const q={eq:(field,val)=>{cond.push([field,val]); return q;}};fn(q);return chain;},collect:async()=>[...(state[table]||[])].filter(x=>cond.every(([k,v])=>x[k]===v)),first:async()=>((state[table]||[]).find(x=>cond.every(([k,v])=>x[k]===v))||null)};return chain;},
+ query:table=>{let cond=[]; const chain={order:()=>chain,withIndex:(_name,fn)=>{const q={eq:(field,val)=>{cond.push([field,val]); return q;}};fn(q);return chain;},collect:async()=>[...(state[table]||[])].filter(x=>cond.every(([k,v])=>x[k]===v)),unique:async()=>((state[table]||[]).find(x=>cond.every(([k,v])=>x[k]===v))||null),first:async()=>((state[table]||[]).find(x=>cond.every(([k,v])=>x[k]===v))||null)};return chain;},
  insert:async(table,data)=>{const id=`${table}_${++seq}`;(state[table] ||= []).push({_id:id,_creationTime:seq,...data});return id;}, patch:async(id,data)=>{const row=Object.values(state).flat().find(x=>x._id===id);if(!row)throw Error('missing');Object.assign(row,data);},delete:async()=>{throw Error('should not delete');}};
  async function run(fn,args){const snapshot=structuredClone(state);try{return await fn._handler({db},args)}catch(e){state=snapshot;throw e;}} return {db,run,get:()=>state};
 }
@@ -115,6 +116,35 @@ function setup() {
  console.log('Passed: appointment categories, VIP ₹500 split payment, exempt visits, and duplicate check-in protection.');
  console.log('Passed: visit stars are scoped to the patient and preserve status and payments.');
  console.log('Passed: Cash + UPI split totals, distinct receipts, queue status and duplicate protection.');
+ const refundCase = setup();
+ const refundBill = await refundCase.run(saveBill, splitBill);
+ const originalPayment = structuredClone(refundCase.get().payment_transactions[0]);
+ refundCase.get().clinic_sessions = [{ _id: 'session', tokenHash: require('node:crypto').createHash('sha256').update('test-token').digest('hex'), email: 'tester', expiresAt: Date.now()+60000 }];
+ const refund = { token: 'test-token', receiptId: originalPayment._id, method: 'Card', amount: 45.5, reason: 'Returned to patient', expectedRefunded: 0, requestId: 'first' };
+ await assert.rejects(refundCase.run(recordRefund, {...refund, token: 'invalid'}), /Sign in/);
+ const refundId = await refundCase.run(recordRefund, refund);
+ assert.equal(await refundCase.run(recordRefund, refund), refundId);
+ assert.deepEqual(refundCase.get().payment_transactions[0], originalPayment);
+ const posted = refundCase.get().payment_transactions.find(row => row._id === refundId);
+ assert.deepEqual([posted.refund_of, posted.amount, posted.payment_method], [originalPayment._id, -45.5, 'Card']);
+ assert.equal(refundCase.get().bills[0].paid_amount, 254.5);
+ assert.equal(refundCase.get().bills[0].balance_amount, 45.5);
+ assert.equal(refundCase.get().bills[0].payment_status, 'PARTIAL');
+ assert.equal((await refundCase.run(queuePayments, visitLookup))[0].paymentDetails.received, 254.5);
+ await assert.rejects(refundCase.run(recordRefund, {...refund, requestId: 'stale'}), /Another refund/);
+ await assert.rejects(refundCase.run(recordRefund, {...refund, requestId: 'over', amount: 104.51, expectedRefunded: 45.5}), /exceeds/);
+ await assert.rejects(refundCase.run(recordRefund, {...refund, requestId: 'zero', amount: 0}), /positive/);
+ await assert.rejects(refundCase.run(recordRefund, {...refund, receiptId: refundId}), /original/);
+ await refundCase.run(recordRefund, {...refund, amount: 104.5, expectedRefunded: 45.5, requestId: 'remainder'});
+ await refundCase.run(recordRefund, {...refund, receiptId: refundCase.get().payment_transactions[1]._id, amount: 150, requestId: 'second'});
+ assert.equal(refundCase.get().bills[0].refunded_amount, 300);
+ assert.equal(refundCase.get().bills[0].paid_amount, 0);
+ assert.equal(refundCase.get().bills[0].payment_status, 'PENDING');
+ const originalEntries = refundCase.get().payment_transactions.filter(t => !t.refund_of).map(({amount, payment_method, payment_date, receipt_number, notes}) => ({amount, payment_method, payment_date, receipt_number, notes}));
+ await refundCase.run(recordBillTransactions, {bill_id: refundBill.id, patient_id: 'p1', transactions: originalEntries});
+ assert.equal(refundCase.get().bills[0].paid_amount, 0);
+ assert.equal(refundCase.get().payment_transactions.length, 5);
+ console.log('Passed: full and partial refunds, independent methods, receipt preservation, retry and stale request protection, net balances and receipt sync.');
  const a=setup();const rx={patient_name:'Test',phone_number:'1234567890',age:'30',sex:'Male',reference_number:'U1',prescription_date:'2026-12-04',opd_visit_id:'visit1',treatment_done:[{description:'Procedure',quantity:1,unit_price:200}],billing:{patient_id:'p1',consultation_fee:300,discount:0}};
  const id=await a.run(create,rx);assert.equal(a.get().bills[0].total_amount,500);assert.equal(a.get().prescriptions[0].treatment_done[0].description,'Procedure');
  await assert.rejects(a.run(update,{id,treatment_done:[{description:'Changed',quantity:1,unit_price:50}],billing:{patient_id:'p1',consultation_fee:300,discount:999}}));assert.equal(a.get().bills[0].total_amount,500);assert.equal(a.get().prescriptions[0].treatment_done[0].description,'Procedure');

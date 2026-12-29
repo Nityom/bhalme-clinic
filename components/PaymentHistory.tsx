@@ -1,5 +1,6 @@
 "use client";
 
+import { PaymentMethodBadge } from "./PaymentMethodBadge";
 import { useEffect, useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -154,11 +155,9 @@ export default function PaymentHistory({
                   <div>
                     <div className="flex items-center gap-2">
                       <span className="font-extrabold text-emerald-800 text-sm">
-                        {formatCurrency(Number(payment.amount))}
+                        {payment.amount < 0 && "Refund · "}{formatCurrency(Number(payment.amount))}
                       </span>
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
-                        {payment.payment_method || "Cash"}
-                      </span>
+                      <PaymentMethodBadge method={payment.payment_method} />
                     </div>
                     <div className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-1.5">
                       <Calendar className="w-3 h-3 text-slate-400" />

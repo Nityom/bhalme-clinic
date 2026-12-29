@@ -1,5 +1,6 @@
 "use client";
 
+import { PaymentMethodBadge } from "@/components/PaymentMethodBadge";
 import { normalizePatientReference } from "@/convex/patientReference";
 import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
@@ -2066,7 +2067,7 @@ export default function OPDManagementPage() {
                       const isPaid = !!visitPayment && visitPayment.paid > 0 && visitPayment.due <= 0;
                       const isPartial = !!visitPayment && visitPayment.paid > 0 && visitPayment.due > 0;
                       const paidAmountDisplay =
-                        visitPayment && visitPayment.paid > 0
+                        visitPayment && (visitPayment.paid > 0 || visitPayment.refunded)
                           ? visitPayment.paid
                           : item.paymentStatus === "PAID" && (item.consultationFee || 0) > 0
                           ? item.consultationFee!
@@ -2169,6 +2170,7 @@ export default function OPDManagementPage() {
                           </span>
                         </td>
                         <td className="px-4 py-4 whitespace-nowrap">
+                          {!!visitPayment?.refunded && <div className="text-xs font-semibold text-rose-700">Refunded ₹{visitPayment.refunded.toLocaleString("en-IN")}</div>}
                           {paidAmountDisplay > 0 ? (
                             <div className="space-y-1">
                               <div className="text-sm font-bold tabular-nums text-emerald-800">
@@ -2176,9 +2178,7 @@ export default function OPDManagementPage() {
                               </div>
                               <div className="flex flex-wrap items-center gap-1">
                                 {paymentModeLabel ? (
-                                  <span className="inline-flex items-center rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-800">
-                                    {paymentModeLabel}
-                                  </span>
+                                  <PaymentMethodBadge method={paymentModeLabel} />
                                 ) : (
                                   <span className="inline-flex items-center rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
                                     Paid

@@ -41,6 +41,10 @@ export default defineSchema({
     .index("by_email", ["email"])
     .index("by_expires", ["expires_at"]),
 
+  clinic_sessions: defineTable({
+    tokenHash: v.string(), email: v.string(), expiresAt: v.number(),
+  }).index("by_token_hash", ["tokenHash"]),
+
   auth_sessions: defineTable({
     user_id: v.id("users"),
     session_hash: v.string(),
@@ -140,6 +144,7 @@ export default defineSchema({
     .index("by_phone_date", ["phone_number", "prescription_date"]),
 
   bills: defineTable({
+    refunded_amount: v.optional(v.number()),
     prescription_id: v.string(),
     patient_id: v.string(),
     reference_number: v.string(),
@@ -219,6 +224,8 @@ export default defineSchema({
   }).index("by_sale_date", ["sale_date"]),
 
   payment_transactions: defineTable({
+    refund_of: v.optional(v.id("payment_transactions")),
+    refund_request_id: v.optional(v.string()),
     bill_id: v.string(),
     patient_id: v.string(),
     amount: v.number(),
@@ -241,6 +248,63 @@ export default defineSchema({
     after: v.any(),
     changed_at: v.number(),
   }).index("by_bill", ["bill_id"]),
+
+  daily_case_manual: defineTable({
+    service_date: v.string(),
+    serial_number: v.string(),
+    patient_name: v.string(),
+    patient_reference: v.optional(v.string()),
+    patient_phone: v.optional(v.string()),
+    patient_age: v.optional(v.string()),
+    patient_sex: v.optional(v.string()),
+    service: v.string(),
+    fees_received: v.number(),
+    receipt_date: v.optional(v.string()),
+    doctor: v.optional(v.string()),
+    branch: v.optional(v.string()),
+    status: v.union(v.literal("ACTIVE"), v.literal("CANCELLED")),
+    created_by: v.string(),
+    created_at: v.number(),
+    updated_at: v.number(),
+  })
+    .index("by_service_date", ["service_date"])
+    .index("by_status", ["status"]),
+
+  daily_case_audit: defineTable({
+    entry_id: v.id("daily_case_manual"),
+    action: v.union(v.literal("CREATED"), v.literal("CORRECTED"), v.literal("CANCELLED")),
+    actor: v.string(),
+    reason: v.optional(v.string()),
+    before: v.optional(v.any()),
+    after: v.optional(v.any()),
+    changed_at: v.number(),
+  }).index("by_entry", ["entry_id"]),
+
+  daily_case_overrides: defineTable({
+    row_key: v.string(),
+    service_date: v.string(),
+    patient_name: v.optional(v.string()),
+    patient_reference: v.optional(v.string()),
+    patient_phone: v.optional(v.string()),
+    patient_age: v.optional(v.string()),
+    patient_sex: v.optional(v.string()),
+    service: v.optional(v.string()),
+    doctor: v.optional(v.string()),
+    fees_received: v.optional(v.number()),
+    receipt_date: v.optional(v.string()),
+    hidden: v.boolean(),
+    updated_at: v.number(),
+  }).index("by_row_key", ["row_key"]).index("by_service_date", ["service_date"]),
+
+  daily_case_override_audit: defineTable({
+    row_key: v.string(),
+    action: v.union(v.literal("CORRECTED"), v.literal("CANCELLED")),
+    actor: v.string(),
+    reason: v.string(),
+    before: v.any(),
+    after: v.any(),
+    changed_at: v.number(),
+  }).index("by_row_key", ["row_key"]),
 
   appointments: defineTable({
     name: v.optional(v.string()),

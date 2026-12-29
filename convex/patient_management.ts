@@ -202,7 +202,8 @@ export const receipt = query({ args: { id: v.id('payment_transactions') }, handl
   const billId = ctx.db.normalizeId('bills', payment.bill_id);
   const bill = billId ? await ctx.db.get(billId) : null;
   const patient = bill ? await findPatient(ctx, bill.reference_number) : null;
-  return { payment, bill, patient };
+  const originalReceipt = payment.refund_of ? (await ctx.db.get(payment.refund_of))?.receipt_number : undefined;
+  return { payment, bill, patient, originalReceipt };
 } });
 
 // Payment indicators are scoped to the queue visit, never to an older patient bill.
@@ -221,7 +222,8 @@ export const queuePayments = query({
         .filter(b => normalizePatientReference(b.reference_number) === normalizePatientReference(visit.reference));
       const paid = bills.reduce((sum, b) => sum + Math.max(0, b.paid_amount), 0);
       const due = bills.reduce((sum, b) => sum + Math.max(0, b.total_amount - b.paid_amount), 0);
-      const summary = { id: visit.id, paid, due };
+      const refunded = bills.reduce((sum, bill) => sum + (bill.refunded_amount || 0), 0);
+      const summary = { id: visit.id, paid, due, ...(refunded > 0 ? { refunded } : {}) };
       if (!includePaymentDetails) return summary;
 
       const queueItem = await ctx.db.query('opd_queue')
@@ -232,7 +234,7 @@ export const queuePayments = query({
         .withIndex('by_bill', q => q.eq('bill_id', String(bill._id))).collect()))).flat();
       const amountsByMode = new Map<string, number>();
       for (const receipt of receipts) {
-        if (receipt.amount <= 0) continue;
+        if (receipt.amount <= 0 && !receipt.refund_of) continue;
         const mode = receipt.payment_method?.trim() || 'Unspecified';
         amountsByMode.set(mode, (amountsByMode.get(mode) ?? 0) + Math.round(receipt.amount * 100));
       }

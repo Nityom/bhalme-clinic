@@ -1,12 +1,10 @@
-/**
- * Svasth-HMS / Bhalme Clinic — Lightweight localStorage-based Auth
- * Credentials are hardcoded (no external API needed).
- * Session auto-expires after 12 hours.
- */
+import { ConvexHttpClient } from "convex/browser";
+import { api } from "@/convex/_generated/api";
 
 export type UserRole = "admin" | "staff";
 
 export interface AuthUser {
+  token?: string; // Sessions issued before server-side sign-in expire normally.
   email: string;
   role: UserRole;
   name: string;
@@ -15,55 +13,25 @@ export interface AuthUser {
 }
 
 const SESSION_KEY = "bhalme_auth_session";
-const SESSION_DURATION_MS = 12 * 60 * 60 * 1000; // 12 hours
+function clinicClient() {
+  return new ConvexHttpClient(process.env.NEXT_PUBLIC_CONVEX_URL!);
+}
 
-// ── Hardcoded credentials ──────────────────────────────────────────────────────
-const CREDENTIALS: { email: string; password: string; role: UserRole; name: string }[] = [
-  {
-    email: "admin@bhalmeclinic.com",
-    password: "Admin@1234",
-    role: "admin",
-    name: "Administrator",
-  },
-
-  {
-    email: "staff@bhalmeclinic.com",
-    password: "Staff@1234",
-    role: "staff",
-    name: "Staff",
-  },
-
-];
-
-// ── Public API ─────────────────────────────────────────────────────────────────
-
-export function login(email: string, password: string): AuthUser | null {
-  const match = CREDENTIALS.find(
-    (c) =>
-      c.email.trim().toLowerCase() === email.trim().toLowerCase() &&
-      c.password === password
-  );
-  if (!match) return null;
-
-  const now = Date.now();
-  const user: AuthUser = {
-    email: match.email,
-    role: match.role,
-    name: match.name,
-    loginAt: now,
-    expiresAt: now + SESSION_DURATION_MS,
-  };
-
-  if (typeof window !== "undefined") {
-    localStorage.setItem(SESSION_KEY, JSON.stringify(user));
-  }
-
+export async function login(email: string, password: string): Promise<AuthUser | null> {
+  const user = await clinicClient().action(api.clinicLogin.signIn, { email, password });
+  if (user) localStorage.setItem(SESSION_KEY, JSON.stringify(user));
   return user;
 }
 
 export function logout(): void {
-  if (typeof window !== "undefined") {
-    localStorage.removeItem(SESSION_KEY);
+  if (typeof window === "undefined") return;
+  const raw = localStorage.getItem(SESSION_KEY);
+  localStorage.removeItem(SESSION_KEY);
+  if (raw) {
+    try {
+      const token = JSON.parse(raw).token;
+      if (token) void clinicClient().mutation(api.clinicSessions.signOut, { token }).catch(() => {});
+    } catch {}
   }
 }
 

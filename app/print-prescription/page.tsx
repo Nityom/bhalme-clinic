@@ -1,5 +1,6 @@
 'use client';
 
+import { clinicalSummary } from '@/lib/clinicalEntryTemplate';
 import { normalizePatientReference } from "@/convex/patientReference";
 import { getBundledDoctorSignature, resolveDoctorSignature } from '@/lib/doctorSignature';
 import { useEffect, useMemo, useState, Suspense, Fragment } from 'react';
@@ -303,7 +304,7 @@ function PrintPrescriptionContent() {
           sex: data.sex || '',
           reference_number: data.reference_number || data.referenceNumber || '',
           prescription_date: data.prescription_date || data.date || new Date().toISOString(),
-          chief_complaint: data.chief_complaint || data.cc || '',
+          chief_complaint: clinicalSummary(data.complaints_list, 'complaint', data.chief_complaint || data.cc),
           medical_history: data.medical_history || data.mh || formatHistoryParts({
             pastMedical: data.past_medical_history || '',
             allergies: data.allergies || '',
@@ -313,7 +314,7 @@ function PrintPrescriptionContent() {
           findings: data.findings || data.clinical_findings || data.oral_exam_notes || '',
           obstetric_history: data.obstetric_history || '',
           investigation: data.investigation || '',
-          diagnosis: data.diagnosis || data.de || '',
+          diagnosis: clinicalSummary(data.diagnoses_list, 'diagnosis', data.diagnosis || data.de),
           treatment_plan: Array.isArray(rawTreatmentPlan) ? rawTreatmentPlan : [],
           oral_exam_notes: data.oral_exam_notes || data.diagnosisNotes || '',
           selected_teeth: normalizedSelectedTeeth,

@@ -17,3 +17,12 @@ export function readClinicalEntryTemplate<K extends string, F extends string>(
     return [{ ...metadata, id: createId(), ...({ [nameKey]: name } as Record<K, string>) }];
   });
 }
+
+export function clinicalSummary(rows: { complaint?: string; diagnosis?: string; areas?: string }[] | undefined,
+  field: 'complaint' | 'diagnosis', fallback = '') {
+  return rows?.map(row => {
+    const name = row[field]?.trim();
+    const areas = row.areas?.split(/[\n,]+/).map(area => area.trim()).filter(Boolean).join(', ');
+    return name && areas ? `${name} (${areas})` : name;
+  }).filter(Boolean).join(', ') || fallback;
+}

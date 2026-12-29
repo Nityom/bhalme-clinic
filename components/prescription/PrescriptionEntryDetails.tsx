@@ -180,7 +180,12 @@ export default function PrescriptionEntryDetails<T extends { id: string }>({ row
               </th>
               {columns.map(({ key, label: columnLabel, type, suggestions }) => (
                 <td key={String(key)} className="focus-within:shadow-[inset_0_0_0_1px_#70a98b]">
-                  {onUpdate && templateTyping && type !== 'date' && key !== 'snomed_code'
+                  {onUpdate && key === 'areas'
+                    ? <textarea aria-label={`Areas for ${String(row[name])}, one per line`}
+                        placeholder="One per line" rows={2} value={String(row[key] ?? '')}
+                        onChange={(event) => onUpdate(row.id, key, event.target.value)}
+                        className="block w-full min-w-0 resize-y border-0 bg-transparent px-2 py-1 text-slate-900 outline-none focus:bg-emerald-50/40" />
+                    : onUpdate && templateTyping && type !== 'date' && key !== 'snomed_code'
                     ? <TemplateTypingField aria-label={`${columnLabel} for ${String(row[name])}`} value={String(row[key] ?? '')}
                         onValueChange={(value) => onUpdate(row.id, key, value)}
                         className="block h-9 w-full min-w-0 border-0 bg-transparent px-2 text-slate-900 outline-none focus:bg-emerald-50/40" />
@@ -198,7 +203,7 @@ export default function PrescriptionEntryDetails<T extends { id: string }>({ row
                     onBlur={(event) => onCommit?.(row, key, event.target.value)}
                     onKeyDown={(event) => { if (event.key === 'Enter') event.preventDefault(); }}
                     className="block h-9 w-full min-w-0 border-0 bg-transparent px-2 text-slate-900 outline-none focus:bg-emerald-50/40"
-                  /> : <span className="block px-2 py-1.5 [overflow-wrap:anywhere]">{String(row[key] ?? '')}</span>}
+                  /> : <span className="block whitespace-pre-line px-2 py-1.5 [overflow-wrap:anywhere]">{String(row[key] ?? '')}</span>}
                 </td>
               ))}
               {onRemove && <td className="text-center">

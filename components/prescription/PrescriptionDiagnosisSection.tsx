@@ -28,6 +28,7 @@ import {
 export interface DiagnosisRow {
   id: string;
   diagnosis: string;
+  areas?: string;
   snomed_code: string;
   duration: string;
   date: string;
@@ -400,6 +401,9 @@ export default function PrescriptionDiagnosisSection({
   const handleSelectSuggestion = (item: LinkedDiagnosis) => {
     if (item.type === 'template' && item.templateObj && onApplyMasterTemplate) {
       onApplyMasterTemplate(item.templateObj);
+      setShowSuggestions(false);
+      setShowGynaeSuggestions(false);
+      return;
     }
 
     const diagText = item.templateObj?.diagnosis || item.name;
@@ -596,6 +600,9 @@ export default function PrescriptionDiagnosisSection({
   const handleSelectGynaeSuggestion = (item: LinkedDiagnosis) => {
     if (item.type === 'template' && item.templateObj && onApplyMasterTemplate) {
       onApplyMasterTemplate(item.templateObj);
+      setShowSuggestions(false);
+      setShowGynaeSuggestions(false);
+      return;
     }
 
     if (item.sectionData !== undefined) {
@@ -711,6 +718,7 @@ export default function PrescriptionDiagnosisSection({
   const columns: Array<{ key: keyof DiagnosisRow; label: string; type?: 'date'; suggestions?: string[] }> = useMemo(() => {
     const customPairs = Object.values(getCustomDiagnosisLinks());
     return [
+      { key: 'areas', label: 'Areas' },
       {
         key: 'snomed_code',
         label: 'SNOMED Code',
@@ -742,7 +750,7 @@ export default function PrescriptionDiagnosisSection({
   const applySectionTemplate = (value: unknown, append = false) => {
     let index = 0;
     const stamp = Date.now();
-    const rawRows = readClinicalEntryTemplate(value, 'diagnosis', ['snomed_code', 'duration', 'date'], () => `template_diagnosis_${stamp}_${index++}`);
+    const rawRows = readClinicalEntryTemplate(value, 'diagnosis', ['areas', 'snomed_code', 'duration', 'date'], () => `template_diagnosis_${stamp}_${index++}`);
     if (!rawRows.length) return;
     const templateRows = rawRows.map((row) => {
       const savedPair = getSavedPair<DiagnosisPair>(DIAGNOSIS_PAIR_KEY, row.diagnosis);

@@ -1,5 +1,6 @@
 'use client';
 
+import { clinicalSummary } from '@/lib/clinicalEntryTemplate';
 import { lastMedicineEndDate, rebaseMedicineDates } from '@/lib/prescriptionUtils';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useRouter } from 'next/navigation';
@@ -1774,6 +1775,7 @@ export function usePrescriptionForm() {
           tmpl.diagnoses_list.map((d, i) => ({
             id: d.id || `diag_${Date.now()}_${i}`,
             diagnosis: d.diagnosis,
+            areas: d.areas,
             snomed_code: d.snomed_code || '',
             duration: d.duration || '',
             date: d.date || '',
@@ -1796,6 +1798,7 @@ export function usePrescriptionForm() {
           tmpl.complaints.map((c, i) => ({
             id: `cmp_${Date.now()}_${i}`,
             complaint: c.complaint,
+            areas: c.areas,
             frequency: c.frequency || 'Daily',
             severity: c.severity || 'Moderate',
             duration: c.duration || '',
@@ -1852,7 +1855,9 @@ export function usePrescriptionForm() {
       diagnosis: diagText,
       category: templateCategoryInput || (isGynaeDoc ? 'Gynaecology' : 'Dermatology'),
       doctor_name: selectedDoctorName,
+      diagnoses_list: diagnosesList,
       complaints: complaintsList.map((c) => ({
+        areas: c.areas,
         complaint: c.complaint,
         frequency: c.frequency,
         severity: c.severity,
@@ -2088,11 +2093,11 @@ export function usePrescriptionForm() {
         oral_exam_notes: allFindings || undefined,
         dr_notes: drNotes || undefined,
         quick_notes: quickNotes || undefined,
-        complaints_list: complaintsList.map(({ id, complaint, frequency, severity, duration, date }) => ({
-          id, complaint, frequency: frequency || '', severity: severity || '', duration: duration || '', date: date || '',
+        complaints_list: complaintsList.map(({ id, complaint, areas, frequency, severity, duration, date }) => ({
+          id, complaint, areas: areas?.trim() || undefined, frequency: frequency || '', severity: severity || '', duration: duration || '', date: date || '',
         })),
-        diagnoses_list: diagnosesList.map(({ id, diagnosis, snomed_code, duration, date }) => ({
-          id, diagnosis, snomed_code: snomed_code || '', duration: duration || '', date: date || '',
+        diagnoses_list: diagnosesList.map(({ id, diagnosis, areas, snomed_code, duration, date }) => ({
+          id, diagnosis, areas: areas?.trim() || undefined, snomed_code: snomed_code || '', duration: duration || '', date: date || '',
         })),
         tests_requested: testsRequested.map(({ id, name, by_when }) => ({ id, name: name.toUpperCase(), by_when: by_when || '' })),
         procedure_advice: procedureAdvice,
@@ -2272,12 +2277,8 @@ export function usePrescriptionForm() {
   };
 
   const getEmailModalData = useCallback((): PrescriptionEmailModalData => {
-    const allComplaints = complaintsList.length > 0
-      ? complaintsList.map((c) => c.complaint).filter(Boolean).join(', ')
-      : formData.cc;
-    const allDiagnoses = diagnosesList.length > 0
-      ? diagnosesList.map((d) => d.diagnosis).filter(Boolean).join(', ')
-      : formData.de;
+    const allComplaints = clinicalSummary(complaintsList, 'complaint', formData.cc);
+    const allDiagnoses = clinicalSummary(diagnosesList, 'diagnosis', formData.de);
     const allAdvice = [formData.advice, procedureAdvice].filter(Boolean).join('\n');
     const allInvestigations = [
       investigationText || formData.investigation,
@@ -2451,12 +2452,8 @@ export function usePrescriptionForm() {
     );
     const docName = docObj?.name || selectedDoctorName || 'Dr. Nitin Bhalme';
 
-    const allComplaints = complaintsList.length > 0
-      ? complaintsList.map((c) => c.complaint).filter(Boolean).join(', ')
-      : formData.cc;
-    const allDiagnoses = diagnosesList.length > 0
-      ? diagnosesList.map((d) => d.diagnosis).filter(Boolean).join(', ')
-      : formData.de;
+    const allComplaints = clinicalSummary(complaintsList, 'complaint', formData.cc);
+    const allDiagnoses = clinicalSummary(diagnosesList, 'diagnosis', formData.de);
     const allAdvice = [formData.advice, procedureAdvice].filter(Boolean).join('\n');
     const allInvestigations = [
       investigationText || formData.investigation,

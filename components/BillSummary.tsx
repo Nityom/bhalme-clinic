@@ -1,5 +1,6 @@
 'use client';
 
+import { PaymentMethodBadge } from "./PaymentMethodBadge";
 import { normalizePatientReference } from "@/convex/patientReference";
 import React, { useState, useEffect } from "react";
 import { formatDate } from "@/lib/utils";
@@ -313,10 +314,8 @@ export function BillSummary({ bill, onBillUpdated }: BillSummaryProps) {
                   className="flex items-center justify-between text-xs bg-slate-50 border border-slate-100 rounded-lg p-2"
                 >
                   <div>
-                    <span className="font-bold text-emerald-700">₹{Number(tx.amount).toLocaleString('en-IN')}</span>
-                    <span className="text-[10px] text-slate-500 ml-1.5 bg-white border border-slate-200 px-1 py-0.2 rounded">
-                      {tx.payment_method || 'Cash'}
-                    </span>
+                    <span className="font-bold text-emerald-700">{tx.amount < 0 && "Refund · "}₹{Number(tx.amount).toLocaleString('en-IN')}</span>
+                    <PaymentMethodBadge method={tx.payment_method} />
                     {tx.notes && <div className="text-[10px] text-slate-400 mt-0.5">{tx.notes}</div>}
                   </div>
                   <span className="text-[10px] text-slate-400">{formatDate(tx.payment_date)}</span>

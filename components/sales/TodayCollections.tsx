@@ -6,19 +6,13 @@ import { BillingRegisterButton, useRegisterPrint } from "@/components/BillingReg
 import { useQuery } from "convex/react";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import { api } from "@/convex/_generated/api";
+import { PaymentMethodBadge } from "../PaymentMethodBadge";
+import { paymentColors } from "@/convex/paymentMethods";
+import { clinicTime } from "@/lib/daily-billing-report";
 import { clinicDay } from "@/convex/clinicDate";
 import { PatientSalesAnalysis } from "./PatientSalesAnalysis";
 
 const currency = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
-const paymentColors: Record<string, string> = {
-  Cash: "#047857",
-  UPI: "#2563eb",
-  Card: "#7c3aed",
-  "Bank transfer": "#0e7490",
-  Cheque: "#b45309",
-  Other: "#be185d",
-  Unspecified: "#64748b",
-};
 const freeMethod = "Free / Exempt";
 
 function shiftDay(day: string, offset: number) {
@@ -44,7 +38,9 @@ export function TodayCollections({ showReportControls = true }: { showReportCont
 
   const entries = useQuery(api.payment_transactions.todayCollections, { day });
   const totalsByMethod = new Map<string, number>();
+  const grossByMethod = new Map<string, number>();
   let total = 0;
+  let refunded = 0;
   let freeCount = 0;
 
   for (const entry of entries ?? []) {
@@ -53,36 +49,39 @@ export function TodayCollections({ showReportControls = true }: { showReportCont
     } else {
       const amount = Math.round(entry.amount * 100);
       total += amount;
+      if (amount < 0) refunded -= amount;
+      else grossByMethod.set(entry.method, (grossByMethod.get(entry.method) || 0) + amount);
       totalsByMethod.set(entry.method, (totalsByMethod.get(entry.method) ?? 0) + amount);
     }
   }
 
   const chartData = Object.keys(paymentColors).flatMap((method) => {
-    const amount = totalsByMethod.get(method);
+    const amount = grossByMethod.get(method);
     return amount ? [{ method, amount }] : [];
   });
-  const methods = ["Cash", "UPI", ...chartData.map(({ method }) => method).filter((method) => method !== "Cash" && method !== "UPI")];
+  const methods = ["Cash", "UPI", ...[...totalsByMethod.keys()].filter((method) => method !== "Cash" && method !== "UPI")];
 
   function printCollections() {
     if (!entries?.length) return;
     print(
       <table aria-label="Daily collections">
-        <colgroup><col style={{ width: "44%" }} /><col style={{ width: "20%" }} /><col style={{ width: "20%" }} /><col style={{ width: "16%" }} /></colgroup>
+        <colgroup><col style={{ width: "30%" }} /><col style={{ width: "20%" }} /><col style={{ width: "20%" }} /><col style={{ width: "16%" }} /><col style={{ width: "14%" }} /></colgroup>
         <thead>
-          <tr><th colSpan={4}>Collections · {dayLabel} IST · Total received {currency.format(total / 100)} · Free / Exempt visits {freeCount}</th></tr>
-          <tr><th scope="col">Patient</th><th scope="col">Method</th><th scope="col">Receipt</th><th scope="col" className="register-amount">Amount</th></tr>
+          <tr><th colSpan={5}>Collections · {dayLabel} IST · Net collections {currency.format(total / 100)} · Refunded {currency.format(refunded / 100)} · Free / Exempt visits {freeCount}</th></tr>
+          <tr><th scope="col">Patient</th><th scope="col">Time (IST)</th><th scope="col">Method</th><th scope="col">Receipt</th><th scope="col" className="register-amount">Amount</th></tr>
         </thead>
         <tbody>
           {entries.map((entry) => (
             <tr key={entry.id}>
               <td>{entry.name}{entry.uhid && ` (${entry.uhid})`}</td>
-              <td>{entry.method}</td>
+              <td>{entry.timeKnown ? clinicTime(entry.recordedAt) : "—"}</td>
+              <td>{entry.amount < 0 && "Refund · "}{entry.method}</td>
               <td>{entry.receiptNumber || "—"}</td>
               <td className="register-amount">{currency.format(entry.amount)}</td>
             </tr>
           ))}
         </tbody>
-        <tfoot aria-hidden="true"><tr><td colSpan={4} /></tr></tfoot>
+        <tfoot aria-hidden="true"><tr><td colSpan={5} /></tr></tfoot>
       </table>,
     );
   }
@@ -117,8 +116,9 @@ export function TodayCollections({ showReportControls = true }: { showReportCont
           <div className="grid gap-5 p-5 sm:p-6 lg:grid-cols-[1fr_1fr]">
             <div className="grid content-start gap-3 sm:grid-cols-2">
               <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3">
-                <p className="text-sm font-medium text-emerald-800">Total received</p>
+                <p className="text-sm font-medium text-emerald-800">Net collections</p>
                 <p className="mt-1 text-2xl font-bold tabular-nums text-emerald-950">{currency.format(total / 100)}</p>
+                <p className="mt-1 text-xs text-emerald-800">Received {currency.format((total + refunded) / 100)} · Refunded {currency.format(refunded / 100)}</p>
               </div>
               <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3">
                 <p className="text-sm font-medium text-slate-700">Free / Exempt visits</p>
@@ -168,10 +168,11 @@ export function TodayCollections({ showReportControls = true }: { showReportCont
           {entries.length > 0 && (
             <div className="overflow-x-auto border-t border-slate-100">
               <table className="w-full min-w-[540px] text-left text-sm">
-                <caption className="px-5 py-3 text-left font-semibold text-slate-900 sm:px-6">Patient payments and free visits</caption>
+                <caption className="px-5 py-3 text-left font-semibold text-slate-900 sm:px-6">Patient payments, refunds and free visits</caption>
                 <thead className="bg-slate-50 text-slate-600">
                   <tr>
                     <th scope="col" className="px-5 py-2 font-medium sm:px-6">Patient</th>
+                    <th scope="col" className="px-3 py-2 font-medium">Time (IST)</th>
                     <th scope="col" className="px-3 py-2 font-medium">Method</th>
                     <th scope="col" className="px-3 py-2 font-medium">Receipt</th>
                     <th scope="col" className="px-5 py-2 text-right font-medium sm:px-6">Amount</th>
@@ -184,7 +185,8 @@ export function TodayCollections({ showReportControls = true }: { showReportCont
                         <div className="font-medium text-slate-900">{entry.name}</div>
                         {entry.uhid && <div className="text-xs text-slate-600">{entry.uhid}</div>}
                       </td>
-                      <td className="px-3 py-2.5">{entry.method}</td>
+                      <td className="whitespace-nowrap px-3 py-2.5">{entry.timeKnown ? clinicTime(entry.recordedAt) : "—"}</td>
+                      <td className="px-3 py-2.5">{entry.amount < 0 && "Refund · "}<PaymentMethodBadge method={entry.method} /></td>
                       <td className="px-3 py-2.5">{entry.receiptNumber || "—"}</td>
                       <td className="whitespace-nowrap px-5 py-2.5 text-right font-semibold tabular-nums sm:px-6">{currency.format(entry.amount)}</td>
                     </tr>

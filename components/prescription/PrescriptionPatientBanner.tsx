@@ -1,5 +1,6 @@
 'use client';
 
+import { PaymentMethodBadge } from "@/components/PaymentMethodBadge";
 import { PrescriptionTypingLanguagePicker } from './PrescriptionTypingLanguage';
 import React, { useState } from 'react';
 import Link from 'next/link';
@@ -141,12 +142,6 @@ export default function PrescriptionPatientBanner({
     }
   };
 
-  const paymentModeLabel = payment?.isExempt
-    ? 'Free / Exempt'
-    : payment?.methods.length === 1
-      ? payment.methods[0].mode
-      : payment?.methods.map(({ mode, amount }) => `${mode} ${receiptCurrency.format(amount)}`).join(' + ');
-
   const matchedDoctor = availableDoctors.find(
     (d) => d.name.toLowerCase().trim() === (selectedDoctorName || '').toLowerCase().trim()
   );
@@ -262,7 +257,8 @@ export default function PrescriptionPatientBanner({
                 <span className="inline-flex max-w-full flex-wrap items-center gap-x-1.5 gap-y-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-xs text-slate-700">
                   <ReceiptText aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-emerald-700" />
                   <strong className="tabular-nums">{receiptCurrency.format(payment.received)} received</strong>
-                  {paymentModeLabel && <span>· {paymentModeLabel}</span>}
+                  {payment.isExempt ? <PaymentMethodBadge method="Free / Exempt" /> : payment.methods.map(({ mode, amount }) =>
+                    <span key={mode}><PaymentMethodBadge method={mode} />{payment.methods.length > 1 && ` ${receiptCurrency.format(amount)}`}</span>)}
                 </span>
               )}
             </div>
