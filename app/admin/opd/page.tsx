@@ -33,6 +33,7 @@ import {
   Info,
   Star,
 } from "lucide-react";
+import { getSession } from "@/lib/auth";
 import { useQuery, useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { hospitalConfig } from "@/config/hospital";
@@ -1462,6 +1463,21 @@ export default function OPDManagementPage() {
   };
 
   // Open patient management without leaving the queue.
+  const reversePayment = useMutation(api.patient_management.reverseVisitPayment);
+  const [reversingVisit, setReversingVisit] = useState<string | null>(null);
+  async function undoPaid(item: OPDQueueItem, amount: number) {
+    const token = getSession()?.token;
+    if (!token) { window.alert("Sign in again to correct a payment."); return; }
+    const reason = window.prompt(`Reverse ₹${amount.toLocaleString("en-IN")} for ${item.name} and reopen this visit’s bill? Enter the correction reason to confirm.`);
+    if (!reason?.trim()) return;
+    setReversingVisit(item.id);
+    try {
+      await reversePayment({ token, visitId: item.id, reference: item.uhid || "", expectedPaid: amount, reason });
+      setQueue(rows => rows.map(row => row.id === item.id ? { ...row, paymentStatus: "PENDING", paymentMode: undefined } : row));
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : "Could not reverse the payment.");
+    } finally { setReversingVisit(null); }
+  }
   const startBilling = (item: OPDQueueItem) => {
     setPatientPanel({ item, params: "" });
   };
@@ -2213,7 +2229,10 @@ export default function OPDManagementPage() {
                         </td>
                         <td className="px-4 py-4">{activeTab === "billingQueue" ? <span className={`inline-flex rounded-full border px-3 py-2 text-xs font-semibold ${statusStyle}`}>● Completed</span> : <select aria-label={`Status for ${item.name}`} value={effectiveStatus} onChange={(e) => updateStatus(item.id, e.target.value as OPDQueueStatus)} className={`max-w-[165px] rounded-full border px-3 py-2 text-xs font-semibold outline-none ${statusStyle}`}><option value="Booked">● Booked</option><option value="Arrived">● Arrived</option><option value="Consultation">● Consultation</option><option value="Completed">● Completed</option><option value="Cancelled">● Cancelled</option></select>}</td>
                         <td className="px-5 py-3.5"><div className="flex items-center justify-end gap-1.5">
-                          <div className="flex flex-col items-center gap-1"><button type="button" onClick={() => startBilling(item)} title={isPaid ? "Open paid bill" : "Open billing"} className={`inline-flex h-9 items-center gap-1 rounded-lg border px-3 text-xs font-semibold transition ${isPaid ? "border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100" : "border-[#dce9df] bg-white text-[#4d8063] hover:bg-[#f1f8f2]"}`}>{isPaid ? <CheckCircle2 className="h-4 w-4" /> : <Receipt className="h-4 w-4"/>}{isPaid ? "Paid" : "Bill"}</button>{isPartial && <span className="inline-flex whitespace-nowrap items-center gap-1 text-[11px] font-semibold text-amber-700">Part paid</span>}</div>
+                          {isPaid && <button type="button" title="Reverse recorded payment" disabled={reversingVisit !== null}
+                            onClick={() => undoPaid(item, visitPayment!.paid)} className="inline-flex h-9 items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-3 text-xs font-semibold text-emerald-800">
+                            <CheckCircle2 className="h-4 w-4" />Paid</button>}
+                          <div className="flex flex-col items-center gap-1"><button type="button" onClick={() => startBilling(item)} title="Open billing" className="inline-flex h-9 items-center gap-1 rounded-lg border bg-white px-3 text-xs font-semibold"><Receipt className="h-4 w-4"/>Bill</button>{isPartial && <span className="inline-flex whitespace-nowrap items-center gap-1 text-[11px] font-semibold text-amber-700">Part paid</span>}</div>
                           <button type="button" onClick={() => startPrescription(item, linkedRx?._id || linkedRx?.id, !!lastVisitInfo)} title={hasPrescription ? "View prescription" : "Create prescription"} className="inline-flex h-9 items-center gap-1 rounded-lg bg-[#176e56] px-3 text-xs font-semibold text-white transition hover:bg-[#155944]"><FileText className="h-4 w-4"/>Prescription</button>
                           <button type="button" onClick={() => void printTokenSlip(item)} title={`Print Token #${item.token}`} aria-label={`Print token for ${item.name}`} className="grid h-8 w-8 place-items-center rounded-lg border border-slate-200 text-slate-500 hover:text-emerald-700 hover:bg-emerald-50 transition cursor-pointer"><Printer className="h-4 w-4" /></button>
                           <button type="button" onClick={() => handleDeleteQueueItem(item.id, item.name)} title="Remove duplicate/cancelled patient from queue" className="grid h-8 w-8 place-items-center rounded-lg border border-transparent text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"><Trash2 className="h-4 w-4" /></button>

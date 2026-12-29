@@ -1,3 +1,4 @@
+import { requireClinicSession } from "./clinicSessions";
 import { nextInvoiceNumber } from "./invoiceNumber";
 import { getPatientReferenceAliases, normalizePatientReference } from "./patientReference";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
@@ -203,6 +204,49 @@ export const receipt = query({ args: { id: v.id('payment_transactions') }, handl
   return { payment, bill, patient, originalReceipt };
 } });
 
+async function visitBills(ctx: Pick<QueryCtx, "db">, visit: { id: string; reference: string }) {
+  const direct = await ctx.db.query('bills').withIndex('by_prescription', q => q.eq('prescription_id', `OPD_VISIT:${visit.id}`)).collect();
+  const prescriptions = visit.reference ? await findPrescriptions(ctx, visit.reference) : [];
+  const linked = prescriptions.filter(rx => rx.opd_visit_id === visit.id);
+  const rxBills = (await Promise.all(linked.map(rx => ctx.db.query('bills').withIndex('by_prescription', q => q.eq('prescription_id', String(rx._id))).collect()))).flat();
+  return [...new Map([...direct, ...rxBills].map(bill => [bill._id, bill])).values()]
+    .filter(b => normalizePatientReference(b.reference_number) === normalizePatientReference(visit.reference));
+}
+
+export const reverseVisitPayment = mutation({
+  args: { token: v.string(), visitId: v.string(), reference: v.string(), expectedPaid: v.number(), reason: v.string() },
+  handler: async (ctx, args) => {
+    const actor = await requireClinicSession(ctx, args.token);
+    const reason = args.reason.trim();
+    if (!reason) throw new Error("Enter the reason for this correction.");
+    const visit = await ctx.db.query('opd_queue').withIndex('by_queue_id', q => q.eq('queue_id', args.visitId)).first();
+    if (!visit || normalizePatientReference(visit.uhid) !== normalizePatientReference(args.reference))
+      throw new Error("Visit and patient do not match.");
+    const bills = await visitBills(ctx, { id: args.visitId, reference: args.reference });
+    const paid = bills.reduce((sum, b) => sum + Math.round(b.paid_amount * 100), 0);
+    if (!paid || paid !== Math.round(args.expectedPaid * 100) || bills.some(b => b.total_amount > b.paid_amount))
+      throw new Error("The payment has changed. Review the bill before correcting it.");
+    for (const bill of bills.filter(b => b.paid_amount > 0)) {
+      const receipts = await ctx.db.query('payment_transactions').withIndex('by_bill', q => q.eq('bill_id', String(bill._id))).collect();
+      if (receipts.reduce((sum, r) => sum + Math.round(r.amount * 100), 0) !== Math.round(bill.paid_amount * 100))
+        throw new Error("Payment history does not match the paid total. Review this bill before reversing it.");
+      for (const receipt of receipts.filter(r => !r.refund_of && r.amount > 0)) {
+        // Preserve the portion already returned to the patient and its linked refund.
+        const retained = receipts.filter(r => r.refund_of === receipt._id)
+          .reduce((sum, r) => sum - Math.round(r.amount * 100), 0) / 100;
+        if (retained >= receipt.amount) continue;
+        const before = { amount: receipt.amount, receipt_number: receipt.receipt_number || '', payment_method: receipt.payment_method || '', payment_date: receipt.payment_date, notes: receipt.notes || '' };
+        const after = { ...before, amount: retained, notes: `Payment reversed · ${reason}` };
+        await ctx.db.insert('payment_transaction_audit', { bill_id: String(bill._id), transaction_id: receipt._id,
+          action: 'CORRECTED', before, after, reason: `${actor.email} · ${reason}`, changed_at: Date.now() });
+        await ctx.db.patch(receipt._id, { amount: retained, notes: after.notes });
+      }
+      await ctx.db.patch(bill._id, { paid_amount: 0, balance_amount: bill.total_amount, payment_status: bill.total_amount ? 'PENDING' : 'PAID' });
+    }
+    await ctx.db.patch(visit._id, { paymentStatus: 'PENDING', paymentMode: undefined });
+  },
+});
+
 // Payment indicators are scoped to the queue visit, never to an older patient bill.
 export const queuePayments = query({
   args: {
@@ -211,12 +255,7 @@ export const queuePayments = query({
   },
   handler: async (ctx, { visits, includePaymentDetails = visits.length === 1 }) => {
     return await Promise.all(visits.map(async visit => {
-      const direct = await ctx.db.query('bills').withIndex('by_prescription', q => q.eq('prescription_id', `OPD_VISIT:${visit.id}`)).collect();
-      const prescriptions = visit.reference ? await findPrescriptions(ctx, visit.reference) : [];
-      const linked = prescriptions.filter(rx => rx.opd_visit_id === visit.id);
-      const rxBills = (await Promise.all(linked.map(rx => ctx.db.query('bills').withIndex('by_prescription', q => q.eq('prescription_id', String(rx._id))).collect()))).flat();
-      const bills = [...new Map([...direct, ...rxBills].map(bill => [bill._id, bill])).values()]
-        .filter(b => normalizePatientReference(b.reference_number) === normalizePatientReference(visit.reference));
+      const bills = await visitBills(ctx, visit);
       const paid = bills.reduce((sum, b) => sum + Math.max(0, b.paid_amount), 0);
       const due = bills.reduce((sum, b) => sum + Math.max(0, b.total_amount - b.paid_amount), 0);
       const refunded = bills.reduce((sum, bill) => sum + (bill.refunded_amount || 0), 0);

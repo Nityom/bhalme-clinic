@@ -59,7 +59,7 @@ export function PatientPaymentLedger({ payments, bills }: { payments: Receipt[];
         const original = p.refund_of && payments.find(row => row._id === p.refund_of);
         return <tr key={p._id} className="border-b">
           <td className="p-2">{p.payment_date.includes("T") ? new Date(p.payment_date).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) : p.payment_date}</td>
-          <td className="max-w-60 break-words p-2">{p.refund_of ? "Refund" : "Payment"} · {p.receipt_number || p._id}
+          <td className="max-w-60 break-words p-2">{p.refund_of ? "Refund" : p.amount === 0 && p.notes?.startsWith("Payment reversed") ? "Reversed" : "Payment"} · {p.receipt_number || p._id}
             {original && <div className="text-xs text-slate-600">For {original.receipt_number || original._id} · {p.notes}</div>}</td>
           <td>{billById.get(p.bill_id)?.bill_number || "—"}</td>
           <td><PaymentMethodBadge method={p.payment_method} /></td>

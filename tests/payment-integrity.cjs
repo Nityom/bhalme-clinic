@@ -12,7 +12,7 @@ fs.writeFileSync(path.join(output, '_generated/server.js'), `const c = require('
 fs.writeFileSync(path.join(output, '_generated/api.js'), "exports.internal = require('convex/server').anyApi;");
 fs.symlinkSync(path.join(root, 'node_modules'), path.join(output, 'node_modules'), 'dir');
 const { recordBillTransactions, recordRefund } = require(path.join(output, 'payment_transactions.js'));
-const { editBill, queuePayments, saveBill } = require(path.join(output, 'patient_management.js'));
+const { editBill, queuePayments, saveBill, reverseVisitPayment } = require(path.join(output, 'patient_management.js'));
 const { create, update } = require(path.join(output, 'prescriptions.js'));
 const { checkInAppointment, setStarred } = require(path.join(output, 'opd_queue.js'));
 process.on('exit', () => fs.rmSync(output, { recursive: true, force: true }));
@@ -120,6 +120,19 @@ function setup() {
  const refundBill = await refundCase.run(saveBill, splitBill);
  const originalPayment = structuredClone(refundCase.get().payment_transactions[0]);
  refundCase.get().clinic_sessions = [{ _id: 'session', tokenHash: require('node:crypto').createHash('sha256').update('test-token').digest('hex'), email: 'tester', expiresAt: Date.now()+60000 }];
+ const correctionCase = setup();
+ await correctionCase.run(saveBill, splitBill);
+ correctionCase.get().clinic_sessions = structuredClone(refundCase.get().clinic_sessions);
+ const correction = { token: 'test-token', visitId: 'visit1', reference: 'U1', expectedPaid: 300, reason: 'Payment entered in error' };
+ await assert.rejects(correctionCase.run(reverseVisitPayment, {...correction, token: 'invalid'}), /Sign in/);
+ await assert.rejects(correctionCase.run(reverseVisitPayment, {...correction, expectedPaid: 200}), /changed/);
+ await correctionCase.run(reverseVisitPayment, correction);
+ assert.equal(correctionCase.get().bills[0].balance_amount, 300);
+ assert.equal(correctionCase.get().bills[0].paid_amount, 0);
+ assert.equal(correctionCase.get().opd_queue[0].paymentStatus, 'PENDING');
+ assert.deepEqual(correctionCase.get().payment_transaction_audit.map(x => [x.before.amount, x.after.amount]), [[150, 0], [150, 0]]);
+ await assert.rejects(correctionCase.run(reverseVisitPayment, correction), /changed/);
+ console.log('Passed: a confirmed correction reverses split receipts, reopens dues and preserves the audit trail.');
  const refund = { token: 'test-token', receiptId: originalPayment._id, method: 'Card', amount: 45.5, reason: 'Returned to patient', expectedRefunded: 0, requestId: 'first' };
  await assert.rejects(refundCase.run(recordRefund, {...refund, token: 'invalid'}), /Sign in/);
  const refundId = await refundCase.run(recordRefund, refund);
