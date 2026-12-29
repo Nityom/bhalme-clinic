@@ -204,7 +204,7 @@ function DischargeContent() {
     const updated = admissions.map((item) => {
       if (item.id === admId) {
         const prevSettlement = item.finalSettlement || {
-          billNumber: `GNH-IPD-${Date.now().toString().slice(-5)}`,
+          billNumber: `BNH-IPD-${Date.now().toString().slice(-5)}`,
           date: dischargeForm.dischargeDate,
           grossTotal: 0,
           discount: 0,
@@ -358,7 +358,7 @@ function DischargeContent() {
     const netTotal = Math.max(0, billing.grossTotal - discount);
     const finalBalance = netTotal - billing.totalAdvances;
 
-    const finalBillNumber = adm.finalSettlement?.billNumber || `GNH-IPD-${Date.now().toString().slice(-5)}`;
+    const finalBillNumber = adm.finalSettlement?.billNumber || `BNH-IPD-${Date.now().toString().slice(-5)}`;
 
     const updated = admissions.map((item) => {
       if (item.id === admId) {
@@ -519,7 +519,7 @@ function DischargeContent() {
             dischargeDate: dischargeForm.dischargeDate || item.dischargeDate,
             dischargeTime: dischargeForm.dischargeTime || item.dischargeTime,
             finalSettlement: {
-              billNumber: savedBill?.bill_number || `GNH-IPD-${Date.now().toString().slice(-5)}`,
+              billNumber: savedBill?.bill_number || `BNH-IPD-${Date.now().toString().slice(-5)}`,
               billId: String(activeBillId || ""),
               date: new Date().toISOString().split("T")[0],
               grossTotal: billing.grossTotal,
@@ -720,7 +720,7 @@ function DischargeContent() {
             }
             const receiptNum = editingAdvanceId
               ? editingReceiptNumber
-              : `GNH-REC-${new Date().getFullYear()}-${Date.now().toString().slice(-5)}`;
+              : `BNH-REC-${new Date().getFullYear()}-${Date.now().toString().slice(-5)}`;
             const newAdv = {
               id: editingAdvanceId || `adv_${Date.now()}`,
               receiptNumber: receiptNum,

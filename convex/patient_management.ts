@@ -1,3 +1,4 @@
+import { nextInvoiceNumber } from "./invoiceNumber";
 import { getPatientReferenceAliases, normalizePatientReference } from "./patientReference";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { mutation, query } from './_generated/server';
@@ -85,11 +86,7 @@ export async function saveOpdBill(ctx: MutationCtx, a: Infer<typeof saveBillArgs
     const existing = (await ctx.db.query('bills').order('desc').collect()).filter(b => normalizePatientReference(b.reference_number) === normalizePatientReference(a.reference) && (b.prescription_id === `OPD_VISIT:${a.visitId}` || linkedIds.includes(b.prescription_id)));
     if (existing.some(b => Array.isArray(b.items) && b.items.some((i: any) => i.item_type === 'consultation'))) throw new Error('A consultation charge is already billed for this visit. Remove it before saving.');
   }
-  const year = new Date().getFullYear();
-  const all = await ctx.db.query('bills').order('desc').collect();
-  const prefix = `GNH-INV-${year}-`;
-  const seq = all.reduce((max, b) => b.bill_number?.startsWith(prefix) ? Math.max(max, Number(b.bill_number.slice(prefix.length)) || 0) : max, 0) + 1;
-  const number = `${prefix}${String(seq).padStart(3, '0')}`;
+  const number = nextInvoiceNumber(await ctx.db.query('bills').collect());
   const id = await ctx.db.insert('bills', { prescription_id: `OPD_VISIT:${a.visitId}`, patient_id: String(patient._id), reference_number: normalizePatientReference(a.reference), bill_number: number, total_amount: total, paid_amount: a.amount, balance_amount: total - a.amount, payment_status: total === 0 || a.amount >= total ? 'PAID' : a.amount > 0 ? 'PARTIAL' : 'PENDING', items, discount_amount: items.reduce((n, i) => n + i.discount, 0), notes: `OPD visit ${a.visitId} · Doctor: ${a.doctor}` });
   const payments = a.splitPayment
     ? [{ amount: a.splitPayment.cash, method: "Cash" }, { amount: a.splitPayment.upi, method: "UPI" }]
@@ -302,9 +299,7 @@ export const settleBills = mutation({
       const beforeDiscount = round(items.reduce((n, i) => n + i.total, 0));
       if (a.extraDiscount > beforeDiscount) throw new Error('Discount cannot exceed the current bill.');
       const total = round(beforeDiscount - a.extraDiscount);
-      const prefix = `GNH-INV-${new Date().getFullYear()}-`;
-      const seq = all.reduce((max, b) => b.bill_number?.startsWith(prefix) ? Math.max(max, Number(b.bill_number.slice(prefix.length)) || 0) : max, 0) + 1;
-      currentId = await ctx.db.insert('bills', { prescription_id: `OPD_VISIT:${a.visitId}`, patient_id: String(patient._id), reference_number: normalizePatientReference(a.reference), bill_number: `${prefix}${String(seq).padStart(3, '0')}`, total_amount: total, paid_amount: 0, balance_amount: total, payment_status: total === 0 ? 'PAID' : 'PENDING', items, discount_amount: round(items.reduce((n, i) => n + i.discount, 0) + a.extraDiscount), notes: `OPD visit ${a.visitId} · Doctor: ${a.doctor}` });
+      currentId = await ctx.db.insert('bills', { prescription_id: `OPD_VISIT:${a.visitId}`, patient_id: String(patient._id), reference_number: normalizePatientReference(a.reference), bill_number: nextInvoiceNumber(all), total_amount: total, paid_amount: 0, balance_amount: total, payment_status: total === 0 ? 'PAID' : 'PENDING', items, discount_amount: round(items.reduce((n, i) => n + i.discount, 0) + a.extraDiscount), notes: `OPD visit ${a.visitId} · Doctor: ${a.doctor}` });
       current = (await ctx.db.get(currentId))!;
     }
     const previous = patientBills.filter(b => b._id !== currentId && b.total_amount > b.paid_amount).sort((a, b) => a._creationTime - b._creationTime);

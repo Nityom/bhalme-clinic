@@ -1,3 +1,4 @@
+import { nextInvoiceNumber } from "./invoiceNumber";
 import { getPatientReferenceAliases, normalizePatientReference } from "./patientReference";
 import { MutationCtx, mutation, QueryCtx, query } from "./_generated/server";
 import { v } from "convex/values";
@@ -96,10 +97,8 @@ async function syncBillInTransaction(ctx: any, rxId: any, rx: any, billing: { pa
         const balance = Math.round((mergedTotal - existing.paid_amount) * 100) / 100;
         await ctx.db.patch(existing._id, { patient_id: billing.patient_id, reference_number: rx.reference_number, items, total_amount: mergedTotal, discount_amount: billing.discount, balance_amount: balance, payment_status: balance <= 0 ? "PAID" : existing.paid_amount > 0 ? "PARTIAL" : "PENDING" });
     } else {
-        const prefix = `GNH-INV-${new Date().getFullYear()}-`;
-        const bills = await ctx.db.query("bills").collect();
-        const seq = bills.reduce((max: number, bill: any) => bill.bill_number?.startsWith(prefix) ? Math.max(max, Number(bill.bill_number.slice(prefix.length)) || 0) : max, 0) + 1;
-        await ctx.db.insert("bills", { prescription_id: String(rxId), patient_id: billing.patient_id, reference_number: rx.reference_number, bill_number: `${prefix}${String(seq).padStart(3, "0")}`, total_amount: total, paid_amount: 0, balance_amount: total, payment_status: total === 0 ? "PAID" : "PENDING", items, discount_amount: billing.discount });
+        const bill_number = nextInvoiceNumber(await ctx.db.query("bills").collect());
+        await ctx.db.insert("bills", { prescription_id: String(rxId), patient_id: billing.patient_id, reference_number: rx.reference_number, bill_number, total_amount: total, paid_amount: 0, balance_amount: total, payment_status: total === 0 ? "PAID" : "PENDING", items, discount_amount: billing.discount });
     }
 }
 

@@ -758,7 +758,7 @@ export default function IPDManagementPage() {
       // EDIT EXISTING RECEIPT
       finalPayment = {
         id: editingAdvanceId,
-        receiptNumber: editingReceiptNumber || `GNH-REC-${new Date().getFullYear()}-${String(Date.now()).slice(-5)}`,
+        receiptNumber: editingReceiptNumber || `BNH-REC-${new Date().getFullYear()}-${String(Date.now()).slice(-5)}`,
         date: quickPaymentForm.date || new Date().toISOString().split("T")[0],
         amount: amt,
         mode: quickPaymentForm.mode as any,
@@ -807,7 +807,7 @@ export default function IPDManagementPage() {
     // CREATE NEW PAYMENT
     const year = new Date().getFullYear();
     const seq = String(Date.now()).slice(-5);
-    const receiptNum = `GNH-REC-${year}-${seq}`;
+    const receiptNum = `BNH-REC-${year}-${seq}`;
 
     finalPayment = {
       id: `adv_${Date.now()}`,
@@ -859,7 +859,7 @@ export default function IPDManagementPage() {
     setActiveAdmission(adm);
     const targetAdv = specificAdvance || (adm.advances && adm.advances.length > 0 ? adm.advances[adm.advances.length - 1] : {
       id: `adv_${Date.now()}`,
-      receiptNumber: `GNH-REC-${new Date().getFullYear()}-${adm.ipdNumber.replace(/^IPD-\d+-/, '')}`,
+      receiptNumber: `BNH-REC-${new Date().getFullYear()}-${adm.ipdNumber.replace(/^IPD-\d+-/, '')}`,
       date: new Date().toISOString().split("T")[0],
       amount: adm.advances?.reduce((sum, a) => sum + (Number(a.amount) || 0), 0) || 0,
       mode: "Cash",
@@ -1346,7 +1346,7 @@ export default function IPDManagementPage() {
       if (Number(newAdmissionForm.initialAdvance) > 0) {
         initialAdvances.push({
           id: `adv_${Date.now()}`,
-          receiptNumber: `GNH-ADV-${year}-${autoSeq}`,
+          receiptNumber: `BNH-ADV-${year}-${autoSeq}`,
           date: newAdmissionForm.admissionDate,
           amount: Number(newAdmissionForm.initialAdvance),
           mode: newAdmissionForm.advancePaymentMode,
@@ -1982,7 +1982,7 @@ export default function IPDManagementPage() {
   // Record Advance Deposit
   const handleRecordAdvance = (admissionId: string) => {
     if (Number(advanceInput.amount) <= 0) return;
-    const receiptNum = `GNH-ADV-${Date.now().toString().slice(-6)}`;
+    const receiptNum = `BNH-ADV-${Date.now().toString().slice(-6)}`;
     const newAdv = {
       id: `adv_${Date.now()}`,
       receiptNumber: receiptNum,
@@ -2203,7 +2203,7 @@ export default function IPDManagementPage() {
     const netTotal = Math.max(0, billing.grossTotal - discount);
     const finalBalance = netTotal - billing.totalAdvances;
 
-    const finalBillNumber = adm.finalSettlement?.billNumber || `GNH-IPD-${Date.now().toString().slice(-5)}`;
+    const finalBillNumber = adm.finalSettlement?.billNumber || `BNH-IPD-${Date.now().toString().slice(-5)}`;
 
     const updated = admissions.map((item) => {
       if (item.id === admissionId) {
@@ -2371,7 +2371,7 @@ export default function IPDManagementPage() {
             dischargeDate: dischargeForm.dischargeDate || item.dischargeDate,
             dischargeTime: dischargeForm.dischargeTime || item.dischargeTime,
             finalSettlement: {
-              billNumber: savedBill?.bill_number || `GNH-IPD-${Date.now().toString().slice(-5)}`,
+              billNumber: savedBill?.bill_number || `BNH-IPD-${Date.now().toString().slice(-5)}`,
               billId: String(activeBillId || ""),
               date: new Date().toISOString().split("T")[0],
               grossTotal: billing.grossTotal,

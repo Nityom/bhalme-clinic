@@ -705,7 +705,7 @@ export default function HospitalBillingPage({ initialParams, embedded = false }:
       }
 
       const activeBillId = savedBillResult?.id || savedBillResult?._id || targetExistingBill?.id;
-      const billNumber = savedBillResult?.bill_number || targetExistingBill?.bill_number || `GNH-OPD-${Date.now().toString().slice(-4)}`;
+      const billNumber = savedBillResult?.bill_number || targetExistingBill?.bill_number || `BNH-OPD-${Date.now().toString().slice(-4)}`;
 
       // Record payment transaction for installment history if amount was paid
       if (opdPaidAmount > 0 && activeBillId) {

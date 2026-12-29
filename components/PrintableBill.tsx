@@ -211,7 +211,7 @@ const PrintableBill: React.FC<PrintableBillProps> = ({
     return words + ' Only';
   };
 
-  const formattedBillNumber = (billNumber || '').replace(/^KSD-INV/i, 'GNH-INV').replace(/^KSD-/i, 'GNH-').replace(/^CH-INV/i, 'GNH-INV').replace(/^CH-/i, 'GNH-');
+  const formattedBillNumber = billNumber || '';
 
   // Dynamic CSS according to selected page size
   const getPageStyles = () => {
@@ -1047,7 +1047,7 @@ const PrintableBill: React.FC<PrintableBillProps> = ({
   const renderIpdBill = () => {
     const depositVal = depositAmount !== undefined ? depositAmount : amountPaid;
     const balanceVal = balance !== undefined ? balance : Math.max(0, total - depositVal);
-    const cleanBillNo = (billNumber || '').replace(/^GNH-INV-\d+-0*/i, '').replace(/^GNH-IPD-\d+-0*/i, '').replace(/^GNH-IPD-0*/i, '') || billNumber;
+    const cleanBillNo = (billNumber || '').replace(/^(?:BNH|GNH)-INV-\d+-0*/i, '').replace(/^(?:BNH|GNH)-IPD-\d+-0*/i, '').replace(/^(?:BNH|GNH)-IPD-0*/i, '') || billNumber;
     const cleanUhid = (referenceNumber || '').replace(/^GNH[-_]?0*/i, '') || referenceNumber || '28342';
     const cleanIpdNo = (ipdNumber || '').replace(/^IPD[-_](\d+[-_])?0*/i, '').replace(/^IPD[-_]?0*/i, '') || ipdNumber || '119';
 

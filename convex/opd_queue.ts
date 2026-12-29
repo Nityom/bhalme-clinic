@@ -5,6 +5,25 @@ import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import { adjustDailyAppointmentCount } from "./appointmentCounts";
 
+export const dayCounts = query({
+  args: { day: v.string() },
+  handler: async (ctx, { day }) => {
+    const start = Date.parse(`${day}T00:00:00+05:30`);
+    const rows = await ctx.db.query("opd_queue").withIndex("by_registered_at", q =>
+      q.gte("registeredAt", new Date(start).toISOString()).lt("registeredAt", new Date(start + 86400000).toISOString())
+    ).order("desc").collect();
+    const seen = new Set<string>();
+    let waiting = 0, completed = 0;
+    for (const row of rows) {
+      if (seen.has(row.queue_id)) continue;
+      seen.add(row.queue_id);
+      if (["Booked", "Arrived", "Waiting"].includes(row.status)) waiting++;
+      if (row.status === "Completed") completed++;
+    }
+    return { waiting, completed };
+  },
+});
+
 export const list = query({
   args: {
     status: v.optional(v.string()),

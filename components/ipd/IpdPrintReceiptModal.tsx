@@ -196,7 +196,7 @@ export function IpdPrintReceiptModal({
           <div className="flex items-center justify-between text-xs font-mono border-b border-black pb-2">
             <div>
               <span className="text-gray-700 font-semibold mr-1">Receipt No:</span>
-              <strong className="text-black font-bold font-mono">{adv.receiptNumber || `GNH-REC-${pt.ipdNumber}`}</strong>
+              <strong className="text-black font-bold font-mono">{adv.receiptNumber || `BNH-REC-${pt.ipdNumber}`}</strong>
             </div>
             <div className="text-right">
               <span className="text-gray-700 font-semibold mr-1">Date:</span>

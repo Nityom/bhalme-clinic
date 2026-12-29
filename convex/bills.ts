@@ -1,3 +1,4 @@
+import { nextInvoiceNumber } from "./invoiceNumber";
 import { normalizePatientReference } from "./patientReference";
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
@@ -30,24 +31,7 @@ export const create = mutation({
             payment_status = "PAID";
         }
 
-        // Generate sequential bill number: GNH-INV-{YEAR}-{SEQ}
-        const year = new Date().getFullYear();
-        const yearPrefix = `GNH-INV-${year}-`;
-        const legacyPrefix1 = `CH-INV-${year}-`;
-        const legacyPrefix2 = `KSD-INV-${year}-`;
-        const recentBills = await ctx.db.query("bills").order("desc").take(25);
-        let maxSeq = 0;
-        for (const b of recentBills) {
-            if (typeof b.bill_number === "string" && (b.bill_number.startsWith(yearPrefix) || b.bill_number.startsWith(legacyPrefix1) || b.bill_number.startsWith(legacyPrefix2))) {
-                const parts = b.bill_number.split("-");
-                const num = parseInt(parts[parts.length - 1], 10);
-                if (!isNaN(num) && num > maxSeq) {
-                    maxSeq = num;
-                }
-            }
-        }
-        const seq = (maxSeq + 1).toString().padStart(3, "0");
-        const bill_number = `${yearPrefix}${seq}`;
+        const bill_number = nextInvoiceNumber(await ctx.db.query("bills").collect());
 
         const newBillId = await ctx.db.insert("bills", {
             prescription_id: args.prescription_id,

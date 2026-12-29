@@ -28,6 +28,7 @@ import type * as http from "../http.js";
 import type * as inventory from "../inventory.js";
 import type * as inventory_sales from "../inventory_sales.js";
 import type * as investigations from "../investigations.js";
+import type * as invoiceNumber from "../invoiceNumber.js";
 import type * as ipd from "../ipd.js";
 import type * as material_transactions from "../material_transactions.js";
 import type * as medicines from "../medicines.js";
@@ -75,6 +76,7 @@ declare const fullApi: ApiFromModules<{
   inventory: typeof inventory;
   inventory_sales: typeof inventory_sales;
   investigations: typeof investigations;
+  invoiceNumber: typeof invoiceNumber;
   ipd: typeof ipd;
   material_transactions: typeof material_transactions;
   medicines: typeof medicines;

@@ -1,6 +1,9 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import { useQuery } from 'convex/react';
+import { api } from '@/convex/_generated/api';
+import { clinicDay } from '@/convex/clinicDate';
 import { useRouter, usePathname } from 'next/navigation';
 import {
   Calendar,
@@ -34,6 +37,12 @@ interface TopNavItem {
 export function AppTopNav() {
   const router = useRouter();
   const pathname = usePathname();
+  const [day, setDay] = useState(clinicDay);
+  const counts = useQuery(api.opd_queue.dayCounts, { day });
+  useEffect(() => {
+    const timer = window.setInterval(() => setDay(clinicDay()), 30000);
+    return () => window.clearInterval(timer);
+  }, []);
   const { isAdmin } = useIsAdmin();
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -161,6 +170,11 @@ export function AppTopNav() {
                 Svaasth HMS
               </span>
             </button>
+          </div>
+
+          <div aria-label="Today’s OPD queue" title="Today’s OPD queue" className="flex flex-wrap items-center justify-center gap-x-3 text-xs font-medium tabular-nums">
+            <span className="whitespace-nowrap text-amber-800">Waiting <strong>{counts?.waiting ?? '…'}</strong></span>
+            <span className="whitespace-nowrap text-emerald-800">Completed <strong>{counts?.completed ?? '…'}</strong></span>
           </div>
 
           {/* Right: User Status & Actions */}
