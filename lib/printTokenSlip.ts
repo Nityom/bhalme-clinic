@@ -99,7 +99,7 @@ function buildTokenSlipHtml(data: TokenSlipData, origin: string): string {
   <style>
     @page {
       size: auto;
-      margin: 2mm;
+      margin: 3mm;
     }
     * {
       box-sizing: border-box;
@@ -111,55 +111,55 @@ function buildTokenSlipHtml(data: TokenSlipData, origin: string): string {
       background: #ffffff;
       color: #000;
       font-family: Arial, Helvetica, sans-serif;
-      line-height: 1.06;
+      line-height: 1.08;
       overflow-wrap: anywhere;
     }
     .slip {
       width: 100%;
-      max-width: 76mm;
+      max-width: 152mm;
       margin: 0 auto;
       /* Keep the header below the printer's leading non-printable area. */
-      padding: 4mm 1mm 0;
+      padding: 6mm 2mm 0;
     }
     .copy {
-      border: 1px solid #000;
-      padding: 0.8mm 1.2mm;
+      border: 1.5px solid #000;
+      padding: 1.6mm 2.4mm;
       break-inside: avoid;
     }
     .header {
       display: grid;
-      grid-template-columns: 5.5mm minmax(0, 1fr) auto;
+      grid-template-columns: 11mm minmax(0, 1fr) auto;
       align-items: center;
-      gap: 0 0.9mm;
-      padding-bottom: 0.55mm;
+      gap: 0 1.8mm;
+      padding-bottom: 1.1mm;
     }
     .logo {
       grid-row: span 2;
       display: block;
-      width: 5.5mm;
-      height: 5.5mm;
+      width: 11mm;
+      height: 11mm;
       object-fit: contain;
     }
     .clinic-name {
       margin: 0;
-      font-size: 8.5pt;
+      font-size: 17pt;
       font-weight: 800;
       text-transform: uppercase;
     }
     .clinic-meta {
       grid-column: 2 / -1;
       margin: 0;
-      font-size: 6.75pt;
+      font-size: 13.5pt;
     }
     .label {
-      font-size: 6.5pt;
+      font-size: 13pt;
       font-weight: 700;
       text-transform: uppercase;
     }
     .patient-name {
-      border-block: 1px solid #000;
-      padding: 0.35mm 0;
-      font-size: 8.5pt;
+      border-block: 1.5px solid #000;
+      padding: 0.7mm 0;
+      font-size: 17pt;
       font-weight: 800;
     }
     .token {
@@ -170,25 +170,25 @@ function buildTokenSlipHtml(data: TokenSlipData, origin: string): string {
       display: flex;
       justify-content: flex-end;
       align-items: baseline;
-      gap: 0.65mm;
+      gap: 1.3mm;
     }
     .token-value {
-      font-size: 14pt;
+      font-size: 28pt;
       font-weight: 800;
       line-height: 1;
       font-variant-numeric: tabular-nums;
     }
     .details {
       display: grid;
-      gap: 0.15mm;
-      padding-top: 0.4mm;
-      font-size: 7pt;
+      gap: 0.3mm;
+      padding-top: 0.8mm;
+      font-size: 14pt;
     }
     .detail {
       display: flex;
       justify-content: space-between;
       align-items: baseline;
-      gap: 0.75mm;
+      gap: 1.5mm;
     }
     .detail > span {
       flex-shrink: 0;
@@ -198,7 +198,7 @@ function buildTokenSlipHtml(data: TokenSlipData, origin: string): string {
     }
     .identity {
       display: flex;
-      gap: 0.25mm 1.5mm;
+      gap: 0.5mm 3mm;
       flex-wrap: wrap;
     }
     .identity .detail {
@@ -208,21 +208,16 @@ function buildTokenSlipHtml(data: TokenSlipData, origin: string): string {
       word-break: break-all;
     }
     .instruction {
-      margin: 0.45mm 0 0;
-      font-size: 6.5pt;
+      margin: 0.9mm 0 0;
+      font-size: 13pt;
       text-align: center;
     }
     .cut-line {
-      margin: 1.25mm 0;
+      margin: 2.5mm 0;
       border: 0;
-      border-top: 1px dashed #000;
+      border-top: 1.5px dashed #000;
       break-before: avoid;
       break-after: avoid;
-    }
-    @media print and (max-height: 80mm) {
-      .copy, .cut-line {
-        zoom: 0.84;
-      }
     }
   </style>
 </head>
