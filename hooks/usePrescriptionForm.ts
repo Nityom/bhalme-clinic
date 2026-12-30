@@ -1451,7 +1451,7 @@ export function usePrescriptionForm() {
 
       const visitDateStr = pastRx.prescription_date || 'past consultation';
       if (isGynaeAutoFill) {
-        showTemplateToast(`Gynae Repeat Visit: Loaded previous prescription into new visit (${todayDate})`);
+        showTemplateToast(`Repeat Visit: Loaded previous prescription into new visit (${todayDate})`);
       } else {
         showTemplateToast(`Loaded records from visit (${visitDateStr}) into new active prescription!`);
       }
@@ -1775,7 +1775,7 @@ export function usePrescriptionForm() {
           tmpl.diagnoses_list.map((d, i) => ({
             id: d.id || `diag_${Date.now()}_${i}`,
             diagnosis: d.diagnosis,
-            areas: d.areas,
+            areas: d.areas || '',
             snomed_code: d.snomed_code || '',
             duration: d.duration || '',
             date: d.date || '',
@@ -1798,7 +1798,7 @@ export function usePrescriptionForm() {
           tmpl.complaints.map((c, i) => ({
             id: `cmp_${Date.now()}_${i}`,
             complaint: c.complaint,
-            areas: c.areas,
+            areas: c.areas || '',
             frequency: c.frequency || 'Daily',
             severity: c.severity || 'Moderate',
             duration: c.duration || '',
@@ -1857,8 +1857,8 @@ export function usePrescriptionForm() {
       doctor_name: selectedDoctorName,
       diagnoses_list: diagnosesList,
       complaints: complaintsList.map((c) => ({
-        areas: c.areas,
         complaint: c.complaint,
+        areas: c.areas || '',
         frequency: c.frequency,
         severity: c.severity,
         duration: c.duration,
@@ -2056,8 +2056,8 @@ export function usePrescriptionForm() {
       }
 
       const bpFull = bpSystolic && bpDiastolic ? `${bpSystolic}/${bpDiastolic}` : formData.bp || '';
-      const allComplaints = complaintsList.length > 0 ? complaintsList.map((c) => c.complaint).filter(Boolean).join(', ') : formData.cc;
-      const allDiagnoses = diagnosesList.length > 0 ? diagnosesList.map((d) => d.diagnosis).filter(Boolean).join(', ') : formData.de;
+      const allComplaints = clinicalSummary(complaintsList, 'complaint', formData.cc);
+      const allDiagnoses = clinicalSummary(diagnosesList, 'diagnosis', formData.de);
       const allInvestigations = [
         investigationText || formData.investigation,
         ...testsRequested.map((t) => `${t.name.toUpperCase()}${t.by_when && t.by_when !== 'Next Visit' ? ` (By: ${t.by_when})` : ''}`),
@@ -2094,10 +2094,10 @@ export function usePrescriptionForm() {
         dr_notes: drNotes || undefined,
         quick_notes: quickNotes || undefined,
         complaints_list: complaintsList.map(({ id, complaint, areas, frequency, severity, duration, date }) => ({
-          id, complaint, areas: areas?.trim() || undefined, frequency: frequency || '', severity: severity || '', duration: duration || '', date: date || '',
+          id, complaint, ...(areas?.trim() ? { areas: areas.trim() } : {}), frequency: frequency || '', severity: severity || '', duration: duration || '', date: date || '',
         })),
         diagnoses_list: diagnosesList.map(({ id, diagnosis, areas, snomed_code, duration, date }) => ({
-          id, diagnosis, areas: areas?.trim() || undefined, snomed_code: snomed_code || '', duration: duration || '', date: date || '',
+          id, diagnosis, ...(areas?.trim() ? { areas: areas.trim() } : {}), snomed_code: snomed_code || '', duration: duration || '', date: date || '',
         })),
         tests_requested: testsRequested.map(({ id, name, by_when }) => ({ id, name: name.toUpperCase(), by_when: by_when || '' })),
         procedure_advice: procedureAdvice,

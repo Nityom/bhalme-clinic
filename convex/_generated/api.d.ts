@@ -37,6 +37,7 @@ import type * as patientReference from "../patientReference.js";
 import type * as patientSales from "../patientSales.js";
 import type * as patient_management from "../patient_management.js";
 import type * as patients from "../patients.js";
+import type * as paymentAuditNotes from "../paymentAuditNotes.js";
 import type * as paymentMethods from "../paymentMethods.js";
 import type * as paymentValidation from "../paymentValidation.js";
 import type * as payment_transactions from "../payment_transactions.js";
@@ -85,6 +86,7 @@ declare const fullApi: ApiFromModules<{
   patientSales: typeof patientSales;
   patient_management: typeof patient_management;
   patients: typeof patients;
+  paymentAuditNotes: typeof paymentAuditNotes;
   paymentMethods: typeof paymentMethods;
   paymentValidation: typeof paymentValidation;
   payment_transactions: typeof payment_transactions;

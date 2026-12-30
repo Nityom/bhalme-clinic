@@ -247,7 +247,9 @@ export default defineSchema({
     before: v.any(),
     after: v.any(),
     changed_at: v.number(),
-  }).index("by_bill", ["bill_id"]),
+  })
+    .index("by_bill", ["bill_id"])
+    .index("by_changed_at", ["changed_at"]),
 
   daily_case_manual: defineTable({
     service_date: v.string(),

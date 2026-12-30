@@ -134,6 +134,7 @@ export default function PrescriptionComplaintsSection({
                 return {
                   id: `c_${Date.now()}_${idx}`,
                   complaint: item,
+                  areas: pair?.areas || '',
                   frequency: pair?.frequency || '',
                   severity: pair?.severity || '',
                   duration: pair?.duration || '',
@@ -385,6 +386,7 @@ export default function PrescriptionComplaintsSection({
       return {
         id: `c_${Date.now()}_${index}`,
         complaint,
+        areas: savedPair?.areas ?? '',
         frequency: savedPair?.frequency ?? '',
         severity: savedPair?.severity ?? '',
         duration: savedPair?.duration ?? '',
@@ -495,13 +497,15 @@ export default function PrescriptionComplaintsSection({
       if (savedPair) {
         return {
           ...row,
+          areas: row.areas || savedPair.areas || '',
           frequency: savedPair.frequency,
           severity: savedPair.severity,
           duration: savedPair.duration,
         };
       }
-      if (row.frequency || row.severity || row.duration) {
+      if (row.areas || row.frequency || row.severity || row.duration) {
         savePair(COMPLAINT_PAIR_KEY, row.complaint, {
+          areas: row.areas || '',
           frequency: row.frequency,
           severity: row.severity,
           duration: row.duration,
@@ -645,7 +649,12 @@ export default function PrescriptionComplaintsSection({
                   const isSelected = highlightedComplaintIdx === i;
                   const savedPair = getSavedPair<ComplaintPair>(COMPLAINT_PAIR_KEY, item.name);
                   const pairHint = savedPair
-                    ? [savedPair.frequency, savedPair.severity, savedPair.duration].filter(Boolean).join(' · ')
+                    ? [
+                        savedPair.areas?.split(/[\n,]+/).map((a) => a.trim()).filter(Boolean).join(', '),
+                        savedPair.frequency,
+                        savedPair.severity,
+                        savedPair.duration,
+                      ].filter(Boolean).join(' · ')
                     : '';
                   return (
                     <button
@@ -686,6 +695,7 @@ export default function PrescriptionComplaintsSection({
         const target = updated.find((r) => r.id === id);
         if (target && target.complaint.trim()) {
           savePair(COMPLAINT_PAIR_KEY, target.complaint, {
+            areas: target.areas || '',
             frequency: target.frequency,
             severity: target.severity,
             duration: target.duration,
@@ -693,13 +703,14 @@ export default function PrescriptionComplaintsSection({
         }
       }}
       onCommit={(row, key, value) => {
-        if (key !== 'date' && value.trim()) {
+        if (key !== 'date' && key !== 'areas' && value.trim()) {
           recordFieldHistory('complaints', String(key), value);
           setHistoryVersion((v) => v + 1);
         }
         if (row.complaint.trim()) {
           const nextRow = { ...row, [key]: value };
           savePair(COMPLAINT_PAIR_KEY, nextRow.complaint, {
+            areas: nextRow.areas || '',
             frequency: nextRow.frequency,
             severity: nextRow.severity,
             duration: nextRow.duration,

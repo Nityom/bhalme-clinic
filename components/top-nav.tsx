@@ -37,13 +37,14 @@ interface TopNavItem {
 export function AppTopNav() {
   const router = useRouter();
   const pathname = usePathname();
+  const { isAdmin } = useIsAdmin();
   const [day, setDay] = useState(clinicDay);
-  const counts = useQuery(api.opd_queue.dayCounts, { day });
+  const opdCounts = useQuery(api.opd_queue.dayCounts, { day });
+
   useEffect(() => {
-    const timer = window.setInterval(() => setDay(clinicDay()), 30000);
+    const timer = window.setInterval(() => setDay(clinicDay()), 30_000);
     return () => window.clearInterval(timer);
   }, []);
-  const { isAdmin } = useIsAdmin();
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [userEmail, setUserEmail] = useState('');
@@ -172,10 +173,30 @@ export function AppTopNav() {
             </button>
           </div>
 
-          <div aria-label="Today’s OPD queue" title="Today’s OPD queue" className="flex flex-wrap items-center justify-center gap-x-3 text-xs font-medium tabular-nums">
-            <span className="whitespace-nowrap text-amber-800">Waiting <strong>{counts?.waiting ?? '…'}</strong></span>
-            <span className="whitespace-nowrap text-emerald-800">Completed <strong>{counts?.completed ?? '…'}</strong></span>
-          </div>
+          {hospitalConfig.modules.opd && (
+            <div
+              aria-label="Today’s OPD queue counts"
+              title="Today’s OPD queue counts"
+              className="flex flex-wrap items-center justify-center gap-2 text-xs font-semibold tabular-nums"
+            >
+              <button
+                type="button"
+                onClick={() => router.push('/admin/opd?tab=waitingQueue')}
+                className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-amber-800 transition hover:bg-amber-100 cursor-pointer whitespace-nowrap"
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-amber-500" aria-hidden="true" />
+                Waiting <strong className="font-bold">{opdCounts?.waiting ?? '…'}</strong>
+              </button>
+              <button
+                type="button"
+                onClick={() => router.push('/admin/opd?tab=billingQueue')}
+                className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-emerald-800 transition hover:bg-emerald-100 cursor-pointer whitespace-nowrap"
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" aria-hidden="true" />
+                Completed <strong className="font-bold">{opdCounts?.completed ?? '…'}</strong>
+              </button>
+            </div>
+          )}
 
           {/* Right: User Status & Actions */}
           <div className="flex items-center gap-2">

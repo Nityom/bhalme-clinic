@@ -41,6 +41,7 @@ interface BillData {
   balance: number;
   referenceNumber?: string;
   prescriptionId?: string;
+  correctionReasons?: string[];
 }
 
 function PrintBillContent() {
@@ -133,6 +134,7 @@ function PrintBillContent() {
           balance,
           referenceNumber: (bill as any).reference_number || '',
           prescriptionId: (bill as any).prescription_id || '',
+          correctionReasons: (bill as any).correction_reasons || [],
         });
 
         // Resolve doctor name & signature

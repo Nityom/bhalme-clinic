@@ -9,16 +9,55 @@ export const dayCounts = query({
   args: { day: v.string() },
   handler: async (ctx, { day }) => {
     const start = Date.parse(`${day}T00:00:00+05:30`);
-    const rows = await ctx.db.query("opd_queue").withIndex("by_registered_at", q =>
-      q.gte("registeredAt", new Date(start).toISOString()).lt("registeredAt", new Date(start + 86400000).toISOString())
-    ).order("desc").collect();
+    if (!Number.isFinite(start)) return { waiting: 0, completed: 0 };
+    const startIso = new Date(start).toISOString();
+    const endIso = new Date(start + 86_400_000).toISOString();
+    const [rows, prescriptions] = await Promise.all([
+      ctx.db
+        .query("opd_queue")
+        .withIndex("by_registered_at", (q) => q.gte("registeredAt", startIso).lt("registeredAt", endIso))
+        .order("desc")
+        .collect(),
+      ctx.db
+        .query("prescriptions")
+        .withIndex("by_date", (q) => q.eq("prescription_date", day))
+        .collect(),
+    ]);
+
+    const cleanName = (name?: string) =>
+      (name || "").trim().toLowerCase().replace(/^(mr|mrs|ms|miss|dr|smt|shri)\.?\s+/i, "").replace(/\s+/g, " ");
+    const rxVisitIds = new Set<string>();
+    const rxUhids = new Set<string>();
+    const rxPhoneNames = new Set<string>();
+    for (const rx of prescriptions) {
+      if (rx.opd_visit_id) rxVisitIds.add(rx.opd_visit_id);
+      const ref = normalizePatientReference(rx.reference_number || "");
+      if (ref) rxUhids.add(ref);
+      const phone = (rx.phone_number || "").replace(/\D/g, "").slice(-10);
+      if (phone.length === 10) rxPhoneNames.add(`${phone}_${cleanName(rx.patient_name)}`);
+    }
+
     const seen = new Set<string>();
-    let waiting = 0, completed = 0;
+    let waiting = 0;
+    let completed = 0;
     for (const row of rows) {
+      if (!row.queue_id || row.queue_id.startsWith("appointment_")) continue;
       if (seen.has(row.queue_id)) continue;
       seen.add(row.queue_id);
-      if (["Booked", "Arrived", "Waiting"].includes(row.status)) waiting++;
-      if (row.status === "Completed") completed++;
+      if (row.status === "Cancelled") continue;
+
+      const uhidNorm = normalizePatientReference(row.uhid || "");
+      const phoneNorm = (row.phone || "").replace(/\D/g, "").slice(-10);
+      const hasRx =
+        rxVisitIds.has(row.queue_id) ||
+        (!!uhidNorm && rxUhids.has(uhidNorm)) ||
+        (phoneNorm.length === 10 && rxPhoneNames.has(`${phoneNorm}_${cleanName(row.name)}`));
+
+      if (row.status === "Completed" || hasRx) {
+        completed++;
+      } else if (["Booked", "Arrived", "Waiting", "Ready", "Consultation", "In Consultation", "On-going"].includes(row.status)) {
+        waiting++;
+      }
     }
     return { waiting, completed };
   },

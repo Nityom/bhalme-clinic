@@ -54,6 +54,7 @@ interface PrintableBillProps {
   wardName?: string;
   paymentCategory?: string;
   depositAmount?: number;
+  correctionReasons?: string[];
 }
 
 const PrintableBill: React.FC<PrintableBillProps> = ({
@@ -86,6 +87,7 @@ const PrintableBill: React.FC<PrintableBillProps> = ({
   wardName,
   paymentCategory = 'General',
   depositAmount,
+  correctionReasons = [],
 }) => {
   const [includeSigState, setIncludeSigState] = useState<boolean>(includeSignature);
   const [pageSize, setPageSize] = useState<'A6' | 'A7' | 'A4'>(isIpdBill ? 'A4' : defaultPageSize);
@@ -576,6 +578,11 @@ const PrintableBill: React.FC<PrintableBillProps> = ({
             <span>Balance:</span>
             <span className={balance > 0 ? 'text-red-600' : 'text-emerald-700'}>{formatCurrency(balance)}</span>
           </div>
+          {correctionReasons.length > 0 && (
+            <div className="mt-0.5 text-[7px] text-rose-700 leading-tight">
+              Correction: {correctionReasons.join(' · ')}
+            </div>
+          )}
         </div>
 
         {/* Signature */}
@@ -730,9 +737,14 @@ const PrintableBill: React.FC<PrintableBillProps> = ({
 
             {paymentTransactions.length > 0 ? (
               paymentTransactions.map((txn, i) => (
-                <div key={i} className="flex justify-between text-[8px] text-gray-600">
-                  <span>Payment mode: {txn.payment_method || 'Not recorded'}</span>
-                  <span>{formatCurrency(txn.amount)}</span>
+                <div key={i} className="text-[8px] text-gray-600">
+                  <div className="flex justify-between">
+                    <span>Payment mode: {txn.payment_method || 'Not recorded'}</span>
+                    <span>{formatCurrency(txn.amount)}</span>
+                  </div>
+                  {txn.notes && txn.notes !== txn.receipt_number && (
+                    <div className="text-[7px] text-rose-700 leading-tight">{txn.notes}</div>
+                  )}
                 </div>
               ))
             ) : (
@@ -746,6 +758,11 @@ const PrintableBill: React.FC<PrintableBillProps> = ({
               <span className="text-gray-900">Balance:</span>
               <span className={balance > 0 ? 'text-red-600' : 'text-emerald-700'}>{formatCurrency(balance)}</span>
             </div>
+            {correctionReasons.length > 0 && (
+              <div className="pt-0.5 text-[7.5px] text-rose-700 leading-tight">
+                Payment correction: {correctionReasons.join(' · ')}
+              </div>
+            )}
           </div>
         </div>
 
@@ -957,6 +974,11 @@ const PrintableBill: React.FC<PrintableBillProps> = ({
               <span className="text-gray-900">Balance</span>
               <span className={balance > 0 ? 'text-red-600' : 'text-emerald-700'}>{formatCurrency(balance)}</span>
             </div>
+            {correctionReasons.length > 0 && (
+              <div className="mt-1 rounded border border-rose-200 bg-rose-50 px-2 py-1 text-[10px] text-rose-800">
+                <strong>Payment correction:</strong> {correctionReasons.join(' · ')}
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -1276,6 +1298,11 @@ const PrintableBill: React.FC<PrintableBillProps> = ({
             <div className="font-bold text-black text-xs">
               Balance Due Rs. {Number(balanceVal).toFixed(2)}
             </div>
+            {correctionReasons.length > 0 && (
+              <div className="text-[10.5px] font-medium text-rose-800 pt-0.5">
+                Payment correction: {correctionReasons.join(' · ')}
+              </div>
+            )}
             <div className="font-semibold text-black leading-tight pt-1 text-[11px]">
               Received With Thanks Sum of Rupees {numberToWords(Math.round(depositVal > 0 ? depositVal : total))} Only.
             </div>

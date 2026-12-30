@@ -23,6 +23,7 @@ import { getDoctorBadgeStyle } from '@/lib/doctorColors';
 import { billingRegisterEntry, type BillingRegisterEntry } from '@/lib/daily-billing-report';
 import { BillingRegisterButton, useBillingRegisterPrint } from '@/components/BillingRegisterPrint';
 import { TodayCollections } from '@/components/sales/TodayCollections';
+import { RevenueDailyCaseRegister } from '@/components/sales/RevenueDailyCaseRegister';
 import { PatientSalesAnalysis, type PatientSalesEntry } from '@/components/sales/PatientSalesAnalysis';
 import type { FunctionReturnType } from 'convex/server';
 import { clinicDay } from '@/convex/clinicDate';
@@ -63,6 +64,7 @@ interface PatientSalesReport {
   address?: string;
   notes?: string;
   bill_numbers?: string[];
+  correction_reasons?: string[];
   registerBills?: BillingRegisterEntry[];
   eventTimes?: string[];
   total_bills: number;
@@ -216,6 +218,7 @@ function HistoricalSalesReport() {
             balance_amount: 0,
             payment_status: '',
             bill_numbers: [],
+            correction_reasons: [],
             registerBills: [],
             notes: bill.notes,
           };
@@ -229,6 +232,11 @@ function HistoricalSalesReport() {
         grouped[key].balance_amount += Number(bill.balance_amount || 0);
         if (bill.bill_number && !grouped[key].bill_numbers?.includes(bill.bill_number)) {
           grouped[key].bill_numbers?.push(bill.bill_number);
+        }
+        for (const reason of bill.correction_reasons || []) {
+          if (reason && !grouped[key].correction_reasons?.includes(reason)) {
+            grouped[key].correction_reasons?.push(reason);
+          }
         }
       }
 
@@ -481,7 +489,7 @@ function HistoricalSalesReport() {
     return {
       patientKey: profile?.patientKey || reference,
       address: profile?.address || row.address || '',
-      cohort: profile?.cohort ?? 'Unknown history',
+      cohort: profile?.cohort ?? 'New',
       received: row.paid_amount,
     };
   });
@@ -715,6 +723,8 @@ function HistoricalSalesReport() {
           )}
         </div>
       )}
+
+      <RevenueDailyCaseRegister startDate={startDate} endDate={endDate} />
 
       {/* Executive OPD vs IPD Revenue Comparison Matrix */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 mb-6">
@@ -1112,6 +1122,11 @@ function HistoricalSalesReport() {
                       }`}>
                         {Number(row.balance_amount) === 0 ? 'PAID' : Number(row.paid_amount) > 0 ? 'PARTIAL' : 'PENDING'}
                       </span>
+                      {row.correction_reasons && row.correction_reasons.length > 0 && (
+                        <div className="mt-1 max-w-[220px] whitespace-normal text-[11px] font-medium text-rose-700">
+                          Correction: {row.correction_reasons.join(' · ')}
+                        </div>
+                      )}
                     </td>
                   </tr>
                 ))}

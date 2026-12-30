@@ -46,7 +46,7 @@ export function TodayCollections({ showReportControls = true }: { showReportCont
   for (const entry of entries ?? []) {
     if (entry.method === freeMethod) {
       freeCount++;
-    } else {
+    } else if (!entry.isReversed) {
       const amount = Math.round(entry.amount * 100);
       total += amount;
       if (amount < 0) refunded -= amount;
@@ -75,7 +75,14 @@ export function TodayCollections({ showReportControls = true }: { showReportCont
             <tr key={entry.id}>
               <td>{entry.name}{entry.uhid && ` (${entry.uhid})`}</td>
               <td>{entry.timeKnown ? clinicTime(entry.recordedAt) : "—"}</td>
-              <td>{entry.amount < 0 && "Refund · "}{entry.method}</td>
+              <td>
+                {entry.isReversed && entry.reversalReason && (
+                  <div style={{ fontSize: "7.5pt", color: "#666" }}>
+                    Reversed (was {currency.format(entry.originalAmount ?? 0)}): {entry.reversalReason}
+                  </div>
+                )}
+              </td>
+              <td>{entry.amount < 0 && "Refund · "}{entry.isReversed ? `${entry.method} (Reversed)` : entry.method}</td>
               <td>{entry.receiptNumber || "—"}</td>
               <td className="register-amount">{currency.format(entry.amount)}</td>
             </tr>
@@ -157,7 +164,7 @@ export function TodayCollections({ showReportControls = true }: { showReportCont
           <div className="px-5 pb-5 sm:px-6">
             <PatientSalesAnalysis
               periodLabel={day === today ? "Today" : dayLabel}
-              rows={entries.map(entry => ({
+              rows={entries.filter(entry => !entry.isReversed).map(entry => ({
                 patientKey: entry.patientKey,
                 address: entry.address,
                 cohort: entry.cohort,
@@ -180,15 +187,33 @@ export function TodayCollections({ showReportControls = true }: { showReportCont
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-slate-700">
                   {entries.map((entry) => (
-                    <tr key={entry.id}>
+                    <tr key={entry.id} className={entry.isReversed ? "bg-rose-50/40" : undefined}>
                       <td className="px-5 py-2.5 sm:px-6">
                         <div className="font-medium text-slate-900">{entry.name}</div>
                         {entry.uhid && <div className="text-xs text-slate-600">{entry.uhid}</div>}
+                        {entry.isReversed && entry.reversalReason && (
+                          <div className="mt-0.5 text-xs font-medium text-rose-700">
+                            Reversed: {entry.reversalReason}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-3 py-2.5">
+                        {entry.method}
+                        {entry.isReversed && (
+                          <span className="ml-1.5 inline-flex rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-800">
+                            Reversed
+                          </span>
+                        )}
                       </td>
                       <td className="whitespace-nowrap px-3 py-2.5">{entry.timeKnown ? clinicTime(entry.recordedAt) : "—"}</td>
                       <td className="px-3 py-2.5">{entry.amount < 0 && "Refund · "}<PaymentMethodBadge method={entry.method} /></td>
                       <td className="px-3 py-2.5">{entry.receiptNumber || "—"}</td>
-                      <td className="whitespace-nowrap px-5 py-2.5 text-right font-semibold tabular-nums sm:px-6">{currency.format(entry.amount)}</td>
+                      <td className="whitespace-nowrap px-5 py-2.5 text-right font-semibold tabular-nums sm:px-6">
+                        <div>{currency.format(entry.amount)}</div>
+                        {entry.isReversed && entry.originalAmount ? (
+                          <div className="text-xs font-normal text-slate-500">was {currency.format(entry.originalAmount)}</div>
+                        ) : null}
+                      </td>
                     </tr>
                   ))}
                 </tbody>

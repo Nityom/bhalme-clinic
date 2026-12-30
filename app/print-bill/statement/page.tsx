@@ -39,7 +39,8 @@ interface BillData {
   balance: number;
   signature: string;
   doctorName: string;
-  paymentTransactions: { amount: number; payment_date: string; payment_method?: string }[];
+  paymentTransactions: { amount: number; payment_date: string; payment_method?: string; receipt_number?: string; notes?: string }[];
+  correctionReasons?: string[];
 }
 
 function StatementContent() {
@@ -100,7 +101,7 @@ function StatementContent() {
               const { signature, doctorName } = await doctorNameForBill(bill);
 
               // Fetch payment transactions for this bill
-              let paymentTransactions: { amount: number; payment_date: string; payment_method?: string }[] = [];
+              let paymentTransactions: { amount: number; payment_date: string; payment_method?: string; receipt_number?: string; notes?: string }[] = [];
               try {
                 const txns = await convex.query(api.payment_transactions.listByBill, { bill_id: bill._id as string });
                 if (Array.isArray(txns)) {
@@ -108,6 +109,8 @@ function StatementContent() {
                     amount: t.amount,
                     payment_date: t.payment_date,
                     payment_method: t.payment_method,
+                    receipt_number: t.receipt_number,
+                    notes: t.notes,
                   }));
                 }
               } catch {}
@@ -157,6 +160,7 @@ function StatementContent() {
               signature,
               doctorName,
               paymentTransactions,
+              correctionReasons: (bill as any).correction_reasons || [],
             };
           })
         );

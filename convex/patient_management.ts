@@ -201,7 +201,9 @@ export const receipt = query({ args: { id: v.id('payment_transactions') }, handl
   const bill = billId ? await ctx.db.get(billId) : null;
   const patient = bill ? await findPatient(ctx, bill.reference_number) : null;
   const originalReceipt = payment.refund_of ? (await ctx.db.get(payment.refund_of))?.receipt_number : undefined;
-  return { payment, bill, patient, originalReceipt };
+  const audits = (await ctx.db.query('payment_transaction_audit').withIndex('by_bill', q => q.eq('bill_id', payment.bill_id)).order('desc').collect())
+    .filter(a => a.transaction_id === payment._id);
+  return { payment, bill, patient, originalReceipt, audits };
 } });
 
 async function visitBills(ctx: Pick<QueryCtx, "db">, visit: { id: string; reference: string }) {
@@ -214,36 +216,71 @@ async function visitBills(ctx: Pick<QueryCtx, "db">, visit: { id: string; refere
 }
 
 export const reverseVisitPayment = mutation({
-  args: { token: v.string(), visitId: v.string(), reference: v.string(), expectedPaid: v.number(), reason: v.string() },
+  args: {
+    token: v.string(),
+    visitId: v.string(),
+    reference: v.string(),
+    expectedPaid: v.number(),
+    reason: v.string(),
+  },
   handler: async (ctx, args) => {
     const actor = await requireClinicSession(ctx, args.token);
     const reason = args.reason.trim();
-    if (!reason) throw new Error("Enter the reason for this correction.");
+    if (!reason) throw new Error('Enter the reason for this correction.');
     const visit = await ctx.db.query('opd_queue').withIndex('by_queue_id', q => q.eq('queue_id', args.visitId)).first();
-    if (!visit || normalizePatientReference(visit.uhid) !== normalizePatientReference(args.reference))
-      throw new Error("Visit and patient do not match.");
+    if (!visit || normalizePatientReference(visit.uhid) !== normalizePatientReference(args.reference)) {
+      throw new Error('Visit and patient do not match.');
+    }
     const bills = await visitBills(ctx, { id: args.visitId, reference: args.reference });
-    const paid = bills.reduce((sum, b) => sum + Math.round(b.paid_amount * 100), 0);
-    if (!paid || paid !== Math.round(args.expectedPaid * 100) || bills.some(b => b.total_amount > b.paid_amount))
-      throw new Error("The payment has changed. Review the bill before correcting it.");
+    const roundPaise = (value: number) => Math.round(value * 100);
+    const paidPaise = bills.reduce((sum, b) => sum + roundPaise(b.paid_amount), 0);
+    if (!paidPaise || paidPaise !== roundPaise(args.expectedPaid) || bills.some(b => b.total_amount > b.paid_amount)) {
+      throw new Error('The payment has changed. Review the bill before correcting it.');
+    }
+    const auditReason = `${actor.email} · ${reason}`;
     for (const bill of bills.filter(b => b.paid_amount > 0)) {
+      await requireBillEncounter(ctx, bill);
       const receipts = await ctx.db.query('payment_transactions').withIndex('by_bill', q => q.eq('bill_id', String(bill._id))).collect();
-      if (receipts.reduce((sum, r) => sum + Math.round(r.amount * 100), 0) !== Math.round(bill.paid_amount * 100))
-        throw new Error("Payment history does not match the paid total. Review this bill before reversing it.");
+      if (receipts.reduce((sum, r) => sum + roundPaise(r.amount), 0) !== roundPaise(bill.paid_amount)) {
+        throw new Error('Payment history does not match the paid total. Review this bill before reversing it.');
+      }
       for (const receipt of receipts.filter(r => !r.refund_of && r.amount > 0)) {
-        // Preserve the portion already returned to the patient and its linked refund.
-        const retained = receipts.filter(r => r.refund_of === receipt._id)
-          .reduce((sum, r) => sum - Math.round(r.amount * 100), 0) / 100;
+        const retainedPaise = receipts
+          .filter(refund => refund.refund_of === receipt._id)
+          .reduce((sum, refund) => sum - roundPaise(refund.amount), 0);
+        const retained = Math.max(0, retainedPaise) / 100;
         if (retained >= receipt.amount) continue;
-        const before = { amount: receipt.amount, receipt_number: receipt.receipt_number || '', payment_method: receipt.payment_method || '', payment_date: receipt.payment_date, notes: receipt.notes || '' };
-        const after = { ...before, amount: retained, notes: `Payment reversed · ${reason}` };
-        await ctx.db.insert('payment_transaction_audit', { bill_id: String(bill._id), transaction_id: receipt._id,
-          action: 'CORRECTED', before, after, reason: `${actor.email} · ${reason}`, changed_at: Date.now() });
+        const before = {
+          amount: receipt.amount,
+          receipt_number: receipt.receipt_number || '',
+          payment_method: receipt.payment_method || '',
+          payment_date: receipt.payment_date,
+          notes: receipt.notes || '',
+        };
+        const after = {
+          ...before,
+          amount: retained,
+          notes: `Payment reversed · ${reason}`,
+        };
+        await ctx.db.insert('payment_transaction_audit', {
+          bill_id: String(bill._id),
+          transaction_id: receipt._id,
+          action: 'CORRECTED',
+          before,
+          after,
+          reason: auditReason,
+          changed_at: Date.now(),
+        });
         await ctx.db.patch(receipt._id, { amount: retained, notes: after.notes });
       }
-      await ctx.db.patch(bill._id, { paid_amount: 0, balance_amount: bill.total_amount, payment_status: bill.total_amount ? 'PENDING' : 'PAID' });
+      await ctx.db.patch(bill._id, {
+        paid_amount: 0,
+        balance_amount: bill.total_amount,
+        payment_status: bill.total_amount > 0 ? 'PENDING' : 'PAID',
+      });
     }
     await ctx.db.patch(visit._id, { paymentStatus: 'PENDING', paymentMode: undefined });
+    return { reversedAmount: paidPaise / 100 };
   },
 });
 

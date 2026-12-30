@@ -106,6 +106,7 @@ export default function PrescriptionHistorySection({
       title="History & Allergies"
       titlePrefix={titlePrefix}
       htmlFor="rx-history-pastMedical"
+      highlightContainerOnFocus={false}
       actions={
         <>
           <SectionTemplatePicker

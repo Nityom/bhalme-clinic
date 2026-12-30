@@ -182,8 +182,12 @@ export default function PrescriptionEntryDetails<T extends { id: string }>({ row
               {columns.map(({ key, label: columnLabel, type, suggestions }) => (
                 <td key={String(key)} className="focus-within:shadow-[inset_0_0_0_1px_#70a98b]">
                   {onUpdate && key === 'areas'
-                    ? <PrescriptionAreasInput label={String(row[name])} value={String(row[key] ?? '')}
-                        onChange={value => onUpdate(row.id, key, value)} />
+                    ? <PrescriptionAreasInput
+                        label={String(row[name])}
+                        value={String(row[key] ?? '')}
+                        onChange={(value) => onUpdate(row.id, key, value)}
+                        onCommit={(value) => onCommit?.(row, key, value)}
+                      />
                     : onUpdate && templateTyping && type !== 'date' && key !== 'snomed_code'
                     ? <TemplateTypingField aria-label={`${columnLabel} for ${String(row[name])}`} value={String(row[key] ?? '')}
                         onValueChange={(value) => onUpdate(row.id, key, value)}
@@ -202,7 +206,7 @@ export default function PrescriptionEntryDetails<T extends { id: string }>({ row
                     onBlur={(event) => onCommit?.(row, key, event.target.value)}
                     onKeyDown={(event) => { if (event.key === 'Enter') event.preventDefault(); }}
                     className="block h-9 w-full min-w-0 border-0 bg-transparent px-2 text-slate-900 outline-none focus:bg-emerald-50/40"
-                  /> : <span className="block whitespace-pre-line px-2 py-1.5 [overflow-wrap:anywhere]">{String(row[key] ?? '')}</span>}
+                  /> : <span className="block px-2 py-1.5 [overflow-wrap:anywhere]">{key === 'areas' ? String(row[key] ?? '').split(/\r?\n/).map((v) => v.trim()).filter(Boolean).join(', ') : String(row[key] ?? '')}</span>}
                 </td>
               ))}
               {onRemove && <td className="text-center">

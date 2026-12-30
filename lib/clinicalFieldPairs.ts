@@ -7,12 +7,14 @@ const FIELD_HISTORY_KEY = 'bhalme_field_value_history_v1';
 const MAX_HISTORY_PER_FIELD = 40;
 
 export type ComplaintPair = {
+  areas?: string;
   frequency: string;
   severity: string;
   duration: string;
 };
 
 export type DiagnosisPair = {
+  areas?: string;
   snomed: string;
   duration: string;
 };
@@ -22,6 +24,48 @@ export type TestPair = {
 };
 
 export const DEFAULT_FIELD_SUGGESTIONS = {
+  body: {
+    areas: [
+      'Scalp',
+      'Face',
+      'Forehead',
+      'Cheeks',
+      'Nose',
+      'Chin',
+      'Lips',
+      'Ears',
+      'Neck',
+      'Skin',
+      'Head',
+      'Chest',
+      'Breast',
+      'Abdomen',
+      'Back',
+      'Upper back',
+      'Lower back',
+      'Shoulder',
+      'Axilla',
+      'Arm',
+      'Elbow',
+      'Forearm',
+      'Wrist',
+      'Hand',
+      'Palms',
+      'Fingers',
+      'Nails',
+      'Groin',
+      'Buttocks',
+      'Hip',
+      'Thigh',
+      'Knee',
+      'Leg',
+      'Ankle',
+      'Foot',
+      'Soles',
+      'Toes',
+      'Generalized',
+    ],
+  },
   complaints: {
     frequency: [
       'Once a day',

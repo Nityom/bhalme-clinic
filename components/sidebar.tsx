@@ -117,6 +117,7 @@ export function AppSidebar({ children }: { children?: React.ReactNode }): React.
     ...(hospitalConfig.modules.opd ? [{ id: "opd-management", title: "OPD Management", url: "/admin/opd", icon: ClipboardList }] : []),
     ...(hospitalConfig.modules.ipd ? [{ id: "ipd-management", title: "IPD Management", url: "/admin/ipd", icon: Bed }] : []),
     ...(hospitalConfig.modules.billing ? [{ id: "hospital-billing", title: "OPD & Hospital Billing", url: "/admin/billing", icon: ReceiptText }] : []),
+    { id: "daily-case-register", title: "Daily Case Register", url: "/admin/registers/daily-case", icon: ClipboardList },
     ...(hospitalConfig.modules.medicinesCatalog ? [{ id: "medicine-management", title: "Medicine Management", url: "/admin/medicines", icon: Pill }] : []),
     ...(hospitalConfig.modules.salesReport ? [{ id: "sales-report", title: "Revenue & Collections", url: "/admin/medicines/sales", icon: TrendingUp }] : []),
     ...(hospitalConfig.modules.installments ? [{ id: "installments", title: "Payment Installments", url: "/admin/installments", icon: CreditCard }] : []),

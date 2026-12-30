@@ -26,18 +26,18 @@ function breakdown(rows: PatientSalesEntry[]) {
     const existing = patients.get(row.patientKey);
     patients.set(row.patientKey, {
       patientKey: row.patientKey,
-      cohort: existing?.cohort && existing.cohort !== "Unknown history" ? existing.cohort : row.cohort,
+      cohort: existing?.cohort === "Old patient" || row.cohort === "Old patient" ? "Old patient" : "New",
       address: existing?.address || row.address,
       received: (existing?.received ?? 0) + row.received,
     });
   }
 
-  const cohorts = new Map<string, AnalysisRow>(["New", "Returning", "Unknown history"].map(label =>
+  const cohorts = new Map<string, AnalysisRow>(["New", "Old patient"].map(label =>
     [label, { label, patients: 0, paise: 0 }]
   ));
   const addresses = new Map<string, AnalysisRow>();
   for (const row of [...patients.values(), ...unlinked]) {
-    const cohort = cohorts.get(row.cohort)!;
+    const cohort = cohorts.get(row.cohort) ?? cohorts.get("New")!;
     const label = row.address.trim().replace(/\s+/g, " ") || "Address not recorded";
     const addressKey = label.toLowerCase().replace(/\s*,\s*/g, ",");
     const address = addresses.get(addressKey) ?? { label, patients: 0, paise: 0 };
@@ -49,7 +49,7 @@ function breakdown(rows: PatientSalesEntry[]) {
   }
 
   return {
-    cohorts: [...cohorts.values()].filter(row => row.label !== "Unknown history" || row.patients > 0 || row.paise > 0),
+    cohorts: [...cohorts.values()],
     addresses: [...addresses.values()].sort((a, b) => b.patients - a.patients || b.paise - a.paise || a.label.localeCompare(b.label)),
   };
 }
@@ -88,10 +88,10 @@ export function PatientSalesAnalysis({ rows, periodLabel }: { rows: PatientSales
     <section className="space-y-3">
       <header>
         <h2 className="text-lg font-bold text-slate-900">Patient breakdown · {periodLabel}</h2>
-        <p className="mt-1 text-sm text-slate-600">Patients are counted once. Returning patients have a recorded visit or bill before the period.</p>
+        <p className="mt-1 text-sm text-slate-600">Patients are counted once. Old patients have a recorded visit or bill before the period.</p>
       </header>
       <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
-        <AnalysisTable title="New vs. returning patients" label="Patient type" rows={cohorts} />
+        <AnalysisTable title="New vs. old patients" label="Patient type" rows={cohorts} />
         <AnalysisTable title="Revenue by address" label="Address" rows={addresses} />
       </div>
     </section>

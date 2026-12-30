@@ -2,7 +2,7 @@ import type { Doc } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
 import { getPatientReferenceAliases, normalizePatientReference } from "./patientReference";
 
-export type PatientCohort = "New" | "Returning" | "Unknown history";
+export type PatientCohort = "New" | "Old patient";
 
 export async function findSalesPatient(ctx: QueryCtx, reference: string, patientId?: string) {
   const id = patientId ? ctx.db.normalizeId("patients", patientId) : null;
@@ -24,19 +24,19 @@ export async function getPatientCohort(
   startDay: string,
 ): Promise<PatientCohort> {
   if ([patient?.last_visit_date, patient?.previous_visit_date].some(date => date && date < startDay)) {
-    return "Returning";
+    return "Old patient";
   }
 
   const cutoff = new Date(`${startDay}T00:00:00+05:30`);
   if (patient) {
     const previousBill = await ctx.db.query("bills")
       .withIndex("by_patient", q => q.eq("patient_id", String(patient._id)).lt("_creationTime", cutoff.getTime())).first();
-    if (previousBill) return "Returning";
+    if (previousBill) return "Old patient";
   }
 
   const uhid = normalizePatientReference(patient?.reference_number || reference);
-  for (const alias of getPatientReferenceAliases(uhid)) {
-    if (!alias) continue;
+  const aliases = getPatientReferenceAliases(uhid).filter(Boolean);
+  for (const alias of aliases) {
     const [prescription, opdVisit, admission] = await Promise.all([
       ctx.db.query("prescriptions").withIndex("by_reference_date", q =>
         q.eq("reference_number", alias).gt("prescription_date", "").lt("prescription_date", startDay)).first(),
@@ -47,8 +47,18 @@ export async function getPatientCohort(
         q.eq("uhid", alias).gt("admissionDate", "").lt("admissionDate", startDay))
         .filter(q => q.or(q.eq(q.field("status"), "Admitted"), q.eq(q.field("status"), "Discharged"))).first(),
     ]);
-    if (prescription || opdVisit || admission) return "Returning";
+    if (prescription || opdVisit || admission) return "Old patient";
   }
 
-  return patient ? "New" : "Unknown history";
+  if (!patient && aliases.length > 0) {
+    const aliasSet = new Set(aliases);
+    const earlierBills = await ctx.db.query("bills")
+      .withIndex("by_creation_time", q => q.lt("_creationTime", cutoff.getTime()))
+      .collect();
+    if (earlierBills.some(b => aliasSet.has(normalizePatientReference(b.reference_number)))) {
+      return "Old patient";
+    }
+  }
+
+  return "New";
 }

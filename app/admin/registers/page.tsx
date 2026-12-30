@@ -418,6 +418,9 @@ function RegistersContent() {
             <p className="text-xs md:text-sm text-gray-500 mt-1">
               Patient reviews, recalls, follow-ups, and staff payments history.
             </p>
+            <button onClick={() => router.push('/admin/registers/daily-case')} className="mt-3 inline-flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800 hover:bg-emerald-100">
+              <ClipboardList size={16} /> Daily Case Register · Form No. 25
+            </button>
           </div>
 
           {activeTab === 'STAFF_PAYMENTS' ? (

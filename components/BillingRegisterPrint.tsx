@@ -128,7 +128,14 @@ function BillingRegisterPrint({ entries }: { entries: BillingRegisterEntry[] }) 
               <tr>
                 <td rowSpan={rowSpan}>{entry.order}</td>
                 <td rowSpan={rowSpan} className="register-date">{billingReportDate(entry.date)}<br />{entry.time}</td>
-                <td rowSpan={rowSpan}>{entry.name}</td>
+                <td rowSpan={rowSpan}>
+                  {entry.name}
+                  {entry.correctionReasons?.length ? (
+                    <div style={{ fontSize: "7.2pt", color: "#555", marginTop: "0.5mm" }}>
+                      Correction: {entry.correctionReasons.join(" | ")}
+                    </div>
+                  ) : null}
+                </td>
                 <td rowSpan={rowSpan} className="register-amount">{printAmount.format(entry.billed)}</td>
                 <td rowSpan={rowSpan} className="register-amount">{printAmount.format(entry.paid)}</td>
                 <td rowSpan={rowSpan} className="register-amount">{printAmount.format(entry.discount)}</td>

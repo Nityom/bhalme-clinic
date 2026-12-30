@@ -17,12 +17,15 @@ export const todayCollections = query({
         const end = new Date(start.getTime() + 24 * 60 * 60 * 1000);
         const startIso = start.toISOString();
         const endIso = end.toISOString();
-        const [receipts, visits] = await Promise.all([
+        const [receipts, visits, dayAudits] = await Promise.all([
             ctx.db.query("payment_transactions")
                 .withIndex("by_date", (q) => q.gte("payment_date", startIso.slice(0, 10)).lt("payment_date", endIso))
                 .collect(),
             ctx.db.query("opd_queue")
                 .withIndex("by_registered_at", (q) => q.gte("registeredAt", startIso).lt("registeredAt", endIso))
+                .collect(),
+            ctx.db.query("payment_transaction_audit")
+                .withIndex("by_changed_at", (q) => q.gte("changed_at", start.getTime()).lt("changed_at", end.getTime()))
                 .collect(),
         ]);
 
@@ -66,6 +69,33 @@ export const todayCollections = query({
                 receiptNumber: receipt.receipt_number || "",
                 recordedAt: receipt.payment_date.includes("T") ? Date.parse(receipt.payment_date) : receipt._creationTime,
                 timeKnown: receipt.payment_date.includes("T") || clinicDay(new Date(receipt._creationTime)) === day,
+                isReversed: false,
+                originalAmount: undefined as number | undefined,
+                reversalReason: undefined as string | undefined,
+            };
+        }));
+        const reversedAudits = dayAudits
+            .filter((audit) => audit.after && Number(audit.after.amount) < Number(audit.before?.amount || 0))
+            .sort((a, b) => b.changed_at - a.changed_at);
+        const reversals = await Promise.all(reversedAudits.map(async (audit) => {
+            const receipt = await ctx.db.get(audit.transaction_id);
+            const billId = ctx.db.normalizeId("bills", audit.bill_id);
+            const bill = billId ? await ctx.db.get(billId) : null;
+            const visit = visits.find(row => `OPD_VISIT:${row.queue_id}` === bill?.prescription_id);
+            const { patient, ...analysis } = await analysisFor(bill?.reference_number || "", receipt?.patient_id || bill?.patient_id, visit?.address);
+            return {
+                ...analysis,
+                id: `reversed_${audit._id}`,
+                name: patient?.name || visit?.name || "Patient",
+                uhid: normalizePatientReference(patient?.reference_number || bill?.reference_number || ""),
+                method: collectionMethod(receipt?.payment_method || audit.before?.payment_method),
+                amount: 0,
+                receiptNumber: receipt?.receipt_number || audit.before?.receipt_number || "",
+                recordedAt: audit.changed_at,
+                timeKnown: true,
+                isReversed: true,
+                originalAmount: Number(audit.before?.amount || 0),
+                reversalReason: audit.reason,
             };
         }));
         const freeVisits = await Promise.all(visits
@@ -85,10 +115,13 @@ export const todayCollections = query({
                     receiptNumber: "",
                     recordedAt: Date.parse(visit.registeredAt) || visit._creationTime,
                     timeKnown: true,
+                    isReversed: false,
+                    originalAmount: undefined as number | undefined,
+                    reversalReason: undefined as string | undefined,
                 };
             }));
 
-        return [...payments, ...freeVisits].sort((a, b) => b.recordedAt - a.recordedAt);
+        return [...payments, ...reversals, ...freeVisits].sort((a, b) => b.recordedAt - a.recordedAt);
     },
 });
 

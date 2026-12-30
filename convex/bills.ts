@@ -4,6 +4,7 @@ import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import { requireBillEncounter } from "./paymentValidation";
 import { findSalesPatient, getPatientCohort } from "./patientSales";
+import { getBillCorrectionReasons } from "./paymentAuditNotes";
 
 export const create = mutation({
     args: {
@@ -62,12 +63,15 @@ export const getById = query({
             .withIndex("by_reference", (q) => q.eq("reference_number", bill.reference_number))
             .first();
 
+        const correction_reasons = await getBillCorrectionReasons(ctx, String(bill._id));
+
         return {
             ...bill,
             patient_name: patient?.name,
             phone_number: patient?.phone_number,
             patient_age: patient?.age,
             patient_sex: patient?.sex,
+            correction_reasons,
         };
     },
 });
@@ -195,6 +199,16 @@ export const list = query({
             })
         );
 
+        const correctionMap = new Map<string, string[]>();
+        await Promise.all(
+            bills.map(async (bill) => {
+                const reasons = await getBillCorrectionReasons(ctx, String(bill._id));
+                if (reasons.length) {
+                    correctionMap.set(String(bill._id), reasons);
+                }
+            })
+        );
+
         return bills.map((bill) => {
             const istDate = (bill as any).bill_date || (bill as any).created_at || new Intl.DateTimeFormat("en-CA", {
                 timeZone: "Asia/Kolkata",
@@ -214,6 +228,7 @@ export const list = query({
                 patient_name: patient?.name,
                 phone_number: patient?.phone_number,
                 doctor_name: resolvedDoctor,
+                correction_reasons: correctionMap.get(String(bill._id)) || [],
             };
         });
     },

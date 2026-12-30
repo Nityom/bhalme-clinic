@@ -5,6 +5,7 @@ type ReportBill = Pick<Bill, "bill_number" | "patient_name" | "total_amount" | "
   _creationTime?: number;
   refunded_amount?: number;
   items: unknown;
+  correction_reasons?: string[];
 };
 
 const clinicTimeFormatter = new Intl.DateTimeFormat("en-IN", {
@@ -52,6 +53,7 @@ export function billingRegisterEntry(bill: ReportBill, date: string) {
     paid: bill.paid_amount,
     discount: bill.discount_amount ?? 0,
     refund: bill.refunded_amount || 0,
+    correctionReasons: bill.correction_reasons ?? [],
     doctor: bill.doctor_name ?? "",
     items,
   };

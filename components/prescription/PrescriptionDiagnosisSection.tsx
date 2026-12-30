@@ -38,6 +38,7 @@ export interface LinkedDiagnosis {
   sectionData?: unknown;
   type?: 'catalog' | 'template' | 'preset' | 'db';
   name: string;
+  areas?: string;
   snomed_code: string;
   duration: string;
   category?: string;
@@ -96,8 +97,8 @@ export const CLINICAL_DIAGNOSES_CATALOG: LinkedDiagnosis[] = [
 const getCustomDiagnosisLinks = (): Record<string, DiagnosisPair> =>
   getCustomPairs<DiagnosisPair>(DIAGNOSIS_PAIR_KEY);
 
-const saveCustomDiagnosisLink = (name: string, snomed: string, duration: string) =>
-  savePair(DIAGNOSIS_PAIR_KEY, name, { snomed, duration });
+const saveCustomDiagnosisLink = (name: string, snomed: string, duration: string, areas = '') =>
+  savePair(DIAGNOSIS_PAIR_KEY, name, { areas, snomed, duration });
 
 interface PrescriptionDiagnosisSectionProps {
   diagnosesList: DiagnosisRow[];
@@ -505,6 +506,7 @@ export default function PrescriptionDiagnosisSection({
       const saved = customLinks[key];
       const mergedItem: LinkedDiagnosis = {
         ...c,
+        areas: saved?.areas || '',
         snomed_code: saved ? saved.snomed : c.snomed_code,
         duration: saved ? saved.duration : c.duration,
         type: 'catalog',
@@ -521,6 +523,7 @@ export default function PrescriptionDiagnosisSection({
         if (!q || key.includes(q) || (val.snomed || '').toLowerCase().includes(q)) {
           list.push({
             name: key,
+            areas: val.areas || '',
             snomed_code: val.snomed || '',
             duration: val.duration || '',
             type: 'catalog',
@@ -536,6 +539,7 @@ export default function PrescriptionDiagnosisSection({
         const saved = customLinks[key];
         list.push({
           name: d.trim(),
+          areas: saved?.areas || '',
           snomed_code: saved?.snomed || '',
           duration: saved?.duration || '',
           type: 'db',
@@ -579,6 +583,7 @@ export default function PrescriptionDiagnosisSection({
         return {
           id: `diag_${Date.now()}_${index}`,
           diagnosis,
+          areas: savedPair.areas || '',
           date: date || '',
           snomed_code: savedPair.snomed,
           duration: savedPair.duration,
@@ -591,6 +596,7 @@ export default function PrescriptionDiagnosisSection({
       return {
         id: `diag_${Date.now()}_${index}`,
         diagnosis,
+        areas: match?.areas ?? '',
         date: date || '',
         snomed_code: match?.snomed_code ?? '',
         duration: match?.duration ?? '',
@@ -657,10 +663,10 @@ export default function PrescriptionDiagnosisSection({
     onUpdateDiagnosisSummary(updated.map((d) => d.diagnosis).filter(Boolean).join(', '));
     scheduleAutoSave(updated);
 
-    // Auto-save linkage of all 3 fields when updated
+    // Auto-save linkage of all fields when updated
     const target = updated.find((r) => r.id === id);
     if (target && target.diagnosis.trim()) {
-      saveCustomDiagnosisLink(target.diagnosis, target.snomed_code, target.duration);
+      saveCustomDiagnosisLink(target.diagnosis, target.snomed_code, target.duration, target.areas || '');
     }
   };
 
@@ -681,8 +687,8 @@ export default function PrescriptionDiagnosisSection({
         names.add(name);
         rows.push(row);
         added = true;
-        if (!getSavedPair<DiagnosisPair>(DIAGNOSIS_PAIR_KEY, row.diagnosis) && (row.snomed_code || row.duration)) {
-          saveCustomDiagnosisLink(row.diagnosis, row.snomed_code, row.duration);
+        if (!getSavedPair<DiagnosisPair>(DIAGNOSIS_PAIR_KEY, row.diagnosis) && (row.areas || row.snomed_code || row.duration)) {
+          saveCustomDiagnosisLink(row.diagnosis, row.snomed_code, row.duration, row.areas || '');
           recordRowFieldHistory('diagnosis', { snomed_code: row.snomed_code, duration: row.duration });
         }
       }
@@ -757,12 +763,13 @@ export default function PrescriptionDiagnosisSection({
       if (savedPair) {
         return {
           ...row,
+          areas: row.areas || savedPair.areas || '',
           snomed_code: savedPair.snomed,
           duration: savedPair.duration,
         };
       }
-      if (row.snomed_code || row.duration) {
-        saveCustomDiagnosisLink(row.diagnosis, row.snomed_code, row.duration);
+      if (row.areas || row.snomed_code || row.duration) {
+        saveCustomDiagnosisLink(row.diagnosis, row.snomed_code, row.duration, row.areas || '');
         recordRowFieldHistory('diagnosis', { snomed_code: row.snomed_code, duration: row.duration });
       }
       return row;
@@ -888,7 +895,11 @@ export default function PrescriptionDiagnosisSection({
               <div className="divide-y divide-slate-100">
                 {gynaeSuggestions.map((item, i) => {
                   const isSelected = highlightedDiagIdx === i;
-                  const pairHint = [item.snomed_code, item.duration].filter(Boolean).join(' · ');
+                  const pairHint = [
+                    item.areas?.split(/[\n,]+/).map((a) => a.trim()).filter(Boolean).join(', '),
+                    item.snomed_code,
+                    item.duration,
+                  ].filter(Boolean).join(' · ');
                   return (
                     <button
                       key={i}
@@ -922,13 +933,13 @@ export default function PrescriptionDiagnosisSection({
       onRemove={handleRemove}
       onUpdate={handleUpdateRow}
       onCommit={(row, key, value) => {
-        if (key !== 'date' && value.trim()) {
+        if (key !== 'date' && key !== 'areas' && value.trim()) {
           recordFieldHistory('diagnosis', String(key), value);
           setHistoryVersion((v) => v + 1);
         }
         if (row.diagnosis.trim()) {
           const nextRow = { ...row, [key]: value };
-          saveCustomDiagnosisLink(nextRow.diagnosis, nextRow.snomed_code, nextRow.duration);
+          saveCustomDiagnosisLink(nextRow.diagnosis, nextRow.snomed_code, nextRow.duration, nextRow.areas || '');
         }
       }}
     />

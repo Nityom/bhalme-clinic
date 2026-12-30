@@ -1,5 +1,6 @@
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
+import { getBillCorrectionReasons } from "./paymentAuditNotes";
 
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
 const validDate = (value: string) => datePattern.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`));
@@ -26,6 +27,7 @@ type RegisterCase = {
   billed: number;
   due: number;
   receipts: { id: string; amount: number; date: string }[];
+  correctionReasons: string[];
   needsReview: boolean;
 };
 
@@ -46,11 +48,14 @@ export const list = query({
     const linkedVisits = new Set<string>();
     const readBill = async (key: string) => ctx.db.query("bills").withIndex("by_prescription", (q) => q.eq("prescription_id", key)).first();
     const withReceipts = async (bill: Awaited<ReturnType<typeof readBill>>) => {
-      if (!bill) return { billed: 0, due: 0, receipts: [], needsReview: false };
-      const transactions = await ctx.db.query("payment_transactions").withIndex("by_bill", (q) => q.eq("bill_id", String(bill._id))).collect();
+      if (!bill) return { billed: 0, due: 0, receipts: [], correctionReasons: [], needsReview: false };
+      const [transactions, correctionReasons] = await Promise.all([
+        ctx.db.query("payment_transactions").withIndex("by_bill", (q) => q.eq("bill_id", String(bill._id))).collect(),
+        getBillCorrectionReasons(ctx, String(bill._id)),
+      ]);
       const receipts = transactions.filter((txn) => txn.amount > 0 || txn.refund_of).map((txn) => ({ id: String(txn._id), amount: roundMoney(txn.amount), date: clinicDate(txn.payment_date) }));
       const received = roundMoney(receipts.reduce((sum, item) => sum + item.amount, 0));
-      return { billed: bill.total_amount, due: Math.max(0, roundMoney(bill.total_amount - received)), receipts, needsReview: bill.paid_amount > received + 0.009 };
+      return { billed: bill.total_amount, due: Math.max(0, roundMoney(bill.total_amount - received)), receipts, correctionReasons, needsReview: bill.paid_amount > received + 0.009 };
     };
 
     for (const rx of prescriptions) {
@@ -74,7 +79,7 @@ export const list = query({
 
     for (const entry of manual) {
       if (entry.status === "CANCELLED") continue;
-      cases.push({ caseId: `manual:${entry._id}`, serviceDate: entry.service_date, serialNumber: entry.serial_number, patientName: entry.patient_name, patientReference: entry.patient_reference || "", patientPhone: entry.patient_phone || "", patientAge: entry.patient_age || "", patientSex: entry.patient_sex || "", service: entry.service, doctor: entry.doctor || "", branch: entry.branch || "", source: "Manual", billed: entry.fees_received, due: 0, receipts: entry.receipt_date ? [{ id: String(entry._id), amount: entry.fees_received, date: entry.receipt_date }] : [], needsReview: false });
+      cases.push({ caseId: `manual:${entry._id}`, serviceDate: entry.service_date, serialNumber: entry.serial_number, patientName: entry.patient_name, patientReference: entry.patient_reference || "", patientPhone: entry.patient_phone || "", patientAge: entry.patient_age || "", patientSex: entry.patient_sex || "", service: entry.service, doctor: entry.doctor || "", branch: entry.branch || "", source: "Manual", billed: entry.fees_received, due: 0, receipts: entry.receipt_date ? [{ id: String(entry._id), amount: entry.fees_received, date: entry.receipt_date }] : [], correctionReasons: [], needsReview: false });
     }
 
     cases.sort((a, b) => a.serviceDate.localeCompare(b.serviceDate) || a.caseId.localeCompare(b.caseId));
