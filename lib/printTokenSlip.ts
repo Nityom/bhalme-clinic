@@ -60,18 +60,22 @@ function buildTokenSlipHtml(data: TokenSlipData, origin: string): string {
   const tokenText = String(data.token || "").replace(/^#+/, "").trim();
   const printedUhid = normalizePatientReference(data.uhid || "");
 
-  const clinicMeta = [clinicAddress, clinicPhone && `Ph: ${clinicPhone}`].filter(Boolean).join(" · ");
+  const clinicMetaParts = [
+    clinicAddress ? escapeHtml(clinicAddress) : "",
+    clinicPhone ? `Ph: ${escapeHtml(clinicPhone)}` : "",
+  ].filter(Boolean);
+  const clinicMetaHtml = clinicMetaParts.join("<br />");
   const amount = data.consultationFee ?? 0;
   const hasFee = amount > 0;
-  const fee = hasFee
-    ? `₹${amount.toLocaleString("en-IN")}${data.paymentMode ? ` (${data.paymentMode})` : ""}`
+  const feeHtml = hasFee
+    ? `<span class="currency">&#8377;</span>${escapeHtml(amount.toLocaleString("en-IN"))}${data.paymentMode ? ` (${escapeHtml(data.paymentMode)})` : ""}`
     : data.paymentMode === "Free / Exempt" ? "Free / Exempt" : "";
 
-  const renderField = (fieldLabel: string, value: string, valueClass = "") => `
+  const renderField = (fieldLabel: string, valueHtml: string, valueClass = "") => `
     <div class="field">
       <span class="field-label">${fieldLabel}</span>
       <span class="field-colon">:</span>
-      <strong class="field-value${valueClass ? ` ${valueClass}` : ""}">${escapeHtml(value)}</strong>
+      <strong class="field-value${valueClass ? ` ${valueClass}` : ""}">${valueHtml}</strong>
     </div>`;
 
   const renderCopy = (label: string, instruction = "") => `
@@ -80,7 +84,7 @@ function buildTokenSlipHtml(data: TokenSlipData, origin: string): string {
         <img src="${escapeHtml(logoSrc)}" alt="" class="logo" />
         <div class="clinic-info">
           <h1 class="clinic-name">${escapeHtml(clinicName)}</h1>
-          ${clinicMeta ? `<p class="clinic-meta">${escapeHtml(clinicMeta)}</p>` : ""}
+          ${clinicMetaHtml ? `<p class="clinic-meta">${clinicMetaHtml}</p>` : ""}
         </div>
         <div class="token">
           <div class="token-label">OPD TOKEN</div>
@@ -96,13 +100,13 @@ function buildTokenSlipHtml(data: TokenSlipData, origin: string): string {
 
       <div class="details-grid">
         <div class="col col-left">
-          ${data.doctor ? renderField("Doctor", data.doctor) : ""}
-          ${printedUhid ? renderField("UHID", printedUhid, "uhid") : ""}
-          ${fee ? renderField(hasFee ? "Fee Paid" : "Fee", fee) : ""}
+          ${data.doctor ? renderField("Doctor", escapeHtml(data.doctor)) : ""}
+          ${printedUhid ? renderField("UHID", escapeHtml(printedUhid), "uhid") : ""}
+          ${feeHtml ? renderField(hasFee ? "Fee Paid" : "Fee", feeHtml) : ""}
         </div>
         <div class="col col-right">
-          ${ageSexDisplay ? renderField("Age / Gender", ageSexDisplay) : ""}
-          ${renderField("Date &amp; Time", `${displayDate} ${displayTime}`)}
+          ${ageSexDisplay ? renderField("Age / Gender", escapeHtml(ageSexDisplay)) : ""}
+          ${renderField("Date &amp; Time", `${escapeHtml(displayDate)} ${escapeHtml(displayTime)}`)}
         </div>
       </div>
 
@@ -117,7 +121,7 @@ function buildTokenSlipHtml(data: TokenSlipData, origin: string): string {
   <style>
     @page {
       size: auto;
-      margin: 3mm;
+      margin: 1mm 1.5mm;
     }
     * {
       box-sizing: border-box;
@@ -129,36 +133,35 @@ function buildTokenSlipHtml(data: TokenSlipData, origin: string): string {
       background: #ffffff;
       color: #000000;
       font-family: "Courier New", Courier, monospace;
-      line-height: 1.25;
+      line-height: 1.18;
       overflow-wrap: anywhere;
     }
     .slip {
       width: 100%;
-      max-width: 152mm;
+      max-width: 68mm;
       margin: 0 auto;
-      /* Keep the header below the printer's leading non-printable area. */
-      padding: 6mm 2mm 0;
+      padding: 2.5mm 0.5mm 0;
       break-inside: avoid;
       page-break-inside: avoid;
     }
     .copy {
       border: 0;
-      padding: 1.5mm 0;
+      padding: 0.8mm 0;
       break-inside: avoid;
       page-break-inside: avoid;
     }
     .header {
       display: grid;
-      grid-template-columns: 12mm minmax(0, 1fr) auto;
+      grid-template-columns: 7.5mm minmax(0, 1fr) auto;
       align-items: center;
-      gap: 0 3mm;
-      padding-bottom: 2mm;
+      gap: 0 1.5mm;
+      padding-bottom: 1.2mm;
       border-bottom: 1px dashed #000000;
     }
     .logo {
       display: block;
-      width: 12mm;
-      height: 12mm;
+      width: 7.5mm;
+      height: 7.5mm;
       object-fit: contain;
     }
     .clinic-info {
@@ -166,82 +169,77 @@ function buildTokenSlipHtml(data: TokenSlipData, origin: string): string {
     }
     .clinic-name {
       margin: 0;
-      font-size: 15pt;
+      font-size: 9.5pt;
       font-weight: 700;
       text-transform: uppercase;
-      letter-spacing: 0.03em;
-      line-height: 1.15;
+      letter-spacing: 0.02em;
+      line-height: 1.1;
     }
     .clinic-meta {
-      margin: 0.8mm 0 0;
-      font-size: 9pt;
-      line-height: 1.25;
+      margin: 0.4mm 0 0;
+      font-size: 6.5pt;
+      line-height: 1.2;
     }
     .token {
       text-align: right;
       white-space: nowrap;
-      padding-left: 2mm;
+      padding-left: 1mm;
     }
     .token-label {
-      font-size: 9pt;
+      font-size: 6.5pt;
       font-weight: 700;
       text-transform: uppercase;
-      letter-spacing: 0.04em;
+      letter-spacing: 0.03em;
       line-height: 1.1;
     }
     .token-value {
-      margin-top: 0.5mm;
-      font-size: 25pt;
+      margin-top: 0.3mm;
+      font-size: 16pt;
       font-weight: 700;
       line-height: 1;
       font-variant-numeric: tabular-nums;
     }
     .patient-row {
       display: grid;
-      grid-template-columns: auto auto minmax(0, 1fr);
+      grid-template-columns: 12.5ch 1.5ch minmax(0, 1fr);
       align-items: baseline;
-      gap: 0;
-      padding: 2mm 0;
+      padding: 1.1mm 0;
       border-bottom: 1px dashed #000000;
+      font-size: 7.5pt;
     }
     .patient-label {
-      font-size: 10pt;
       font-weight: 400;
       white-space: nowrap;
     }
     .patient-name {
-      font-size: 12.5pt;
+      font-size: 9pt;
       font-weight: 700;
-      line-height: 1.2;
+      line-height: 1.15;
       word-break: break-word;
     }
     .details-grid {
       display: grid;
-      grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
-      gap: 1mm 4mm;
-      padding-top: 2mm;
-      font-size: 9.5pt;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0.5mm;
+      padding-top: 1.1mm;
+      font-size: 7.5pt;
     }
     .col {
       display: grid;
-      gap: 1mm;
+      gap: 0.5mm;
       align-content: start;
       min-width: 0;
     }
     .field {
       display: grid;
-      grid-template-columns: 9ch 2ch minmax(0, 1fr);
+      grid-template-columns: 12.5ch 1.5ch minmax(0, 1fr);
       align-items: baseline;
-    }
-    .col-right .field {
-      grid-template-columns: 12.5ch 2ch minmax(0, 1fr);
     }
     .field-label {
       white-space: nowrap;
     }
     .field-colon {
       text-align: center;
-      padding: 0 0.5ch;
       white-space: nowrap;
     }
     .field-value {
@@ -249,33 +247,27 @@ function buildTokenSlipHtml(data: TokenSlipData, origin: string): string {
       min-width: 0;
       word-break: break-word;
     }
+    .currency {
+      font-family: Arial, Helvetica, sans-serif;
+    }
     .uhid {
       word-break: break-all;
     }
     .instruction {
-      margin: 2mm 0 0;
-      padding-top: 1.5mm;
+      margin: 1.2mm 0 0;
+      padding-top: 1mm;
       border-top: 1px dashed #000000;
-      font-size: 9pt;
+      font-size: 7pt;
       text-align: center;
     }
     .cut-line {
-      margin: 4.5mm 0;
+      margin: 2.2mm 0;
       border: 0;
       border-top: 1px dashed #000000;
       break-before: avoid;
       break-after: avoid;
       page-break-before: avoid;
       page-break-after: avoid;
-    }
-    @media (max-width: 105mm) {
-      .details-grid {
-        grid-template-columns: minmax(0, 1fr);
-      }
-      .col-left .field,
-      .col-right .field {
-        grid-template-columns: 12.5ch 2ch minmax(0, 1fr);
-      }
     }
     @media print {
       html, body {
