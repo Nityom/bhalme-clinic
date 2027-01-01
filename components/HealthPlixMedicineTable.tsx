@@ -33,6 +33,7 @@ import { MedicineEntry, DosageSchedule } from '@/services/prescription';
 import { isMealTimingText, isTopicalMedicineUnit } from '@/lib/medicineRoute';
 import { medicineEndDate as calculateEndDate } from '@/lib/prescriptionUtils';
 import { calculateMedicineQuantity } from '@/lib/medicineQuantity';
+import { getCachedCustomTranslations, recordRecentMedicineName } from '@/lib/clinicSettings';
 import {
   CLINICAL_SECTION_PRESETS,
   ClinicalSectionPreset,
@@ -49,7 +50,13 @@ interface HealthPlixMedicineTableProps {
   prescriptionDate?: string;
   onOpenLoadTemplate?: () => void;
   onOpenSaveTemplate?: () => void;
-  onAutoSaveMedicine?: (name: string, composition?: string, searchCode?: string) => void;
+  onAutoSaveMedicine?: (
+    name: string,
+    composition?: string,
+    searchCode?: string,
+    extra?: { details?: string; defaultDosage?: string }
+  ) => void;
+  doctorName?: string;
   category?: string;
   onRestorePreviousMedicines?: () => void;
   templateEditor?: boolean;
@@ -170,11 +177,18 @@ function MedicineWhereInput({ value, onChange }: { value: string; onChange: (val
   const picker = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const listId = React.useId();
+  const customTranslations = getCachedCustomTranslations();
+  const customTerms = customTranslations.flatMap((t) => [t.english, t.marathi, t.hindi]).filter(Boolean);
   const selected = value.split(/[,;]+/).map(site => site.trim()).filter(Boolean);
   const options = Array.from(new Set([
-    ...getFieldSuggestions('medicines', 'where', WHERE_OPTIONS.filter(Boolean)),
+    ...getFieldSuggestions('medicines', 'where', [...WHERE_OPTIONS.filter(Boolean), ...customTerms]),
     ...selected,
   ]));
+  const matchingTranslation = customTranslations.find((t) => {
+    const q = value.trim().toLowerCase();
+    if (!q) return false;
+    return t.english.toLowerCase() === q || t.marathi.toLowerCase() === q || t.hindi.toLowerCase() === q;
+  });
   useEffect(() => {
     if (!open) return;
     const closeOutside = (event: PointerEvent) => {
@@ -202,7 +216,7 @@ function MedicineWhereInput({ value, onChange }: { value: string; onChange: (val
         onChange={event => onChange(event.target.value)}
         onBlur={() => selected.forEach(site => recordFieldHistory('medicines', 'where', site))}
         list={listId}
-        title={value}
+        title={matchingTranslation ? `${value} -> ${matchingTranslation.marathi || matchingTranslation.hindi}` : value}
         className="min-h-7 w-full min-w-0 bg-transparent px-1.5 text-xs focus:bg-emerald-50 focus:outline-none"
       />
       <datalist id={listId}>{options.map(site => <option key={site} value={site} />)}</datalist>
@@ -212,8 +226,8 @@ function MedicineWhereInput({ value, onChange }: { value: string; onChange: (val
       </button>
       {open && (
         <MedicineGridPopup anchor={anchor}>
-          <div ref={picker} className="space-y-2 p-3" role="group" aria-label="Application sites">
-            <div className="grid grid-cols-2 gap-2">
+          <div ref={picker} className="space-y-2 p-3 w-72" role="group" aria-label="Application sites">
+            <div className="grid grid-cols-2 gap-2 max-h-48 overflow-y-auto">
               {options.map(site => {
                 const active = selected.some(entry => entry.toLowerCase() === site.toLowerCase());
                 return (
@@ -227,7 +241,145 @@ function MedicineWhereInput({ value, onChange }: { value: string; onChange: (val
                 );
               })}
             </div>
+            {customTranslations.length > 0 && (
+              <div className="border-t border-slate-100 pt-2">
+                <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">Custom Terms</p>
+                <div className="flex flex-wrap gap-1">
+                  {customTranslations.map((t) => {
+                    const label = t.english || t.marathi || t.hindi;
+                    if (!label) return null;
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => {
+                          const updated = selected.includes(label) ? selected : [...selected, label];
+                          onChange(updated.join(', '));
+                        }}
+                        className="rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[11px] font-medium text-emerald-800 hover:bg-emerald-100"
+                        title={[t.english, t.hindi, t.marathi].filter(Boolean).join(' / ')}
+                      >
+                        {label}{t.marathi ? ` (${t.marathi})` : ''}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
             <button type="button" className="text-xs font-semibold text-emerald-800" onClick={() => setOpen(false)}>Done</button>
+          </div>
+        </MedicineGridPopup>
+      )}
+    </div>
+  );
+}
+
+function MedicineDetailsCell({
+  medicineName,
+  doctorReference,
+  value,
+  onChange,
+  onSaveToCatalog,
+}: {
+  medicineName: string;
+  doctorReference?: string;
+  value: string;
+  onChange: (value: string) => void;
+  onSaveToCatalog?: (details: string) => void;
+}) {
+  const anchor = useRef<HTMLDivElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState(value);
+
+  useEffect(() => {
+    if (!open) setDraft(value);
+  }, [value, open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      if (
+        event.target instanceof Node &&
+        !anchor.current?.contains(event.target) &&
+        !popoverRef.current?.contains(event.target)
+      ) {
+        onChange(draft);
+        onSaveToCatalog?.(draft);
+        setOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [open, draft, onChange, onSaveToCatalog]);
+
+  const commit = () => {
+    onChange(draft);
+    onSaveToCatalog?.(draft);
+    setOpen(false);
+  };
+
+  return (
+    <div ref={anchor} className="w-full">
+      <button
+        type="button"
+        onClick={() => {
+          setDraft(value);
+          setOpen(true);
+        }}
+        title={value || 'Click to view/edit doctor reference details (not printed on Rx)'}
+        className="flex min-h-7 w-full items-center justify-between gap-1 px-2 py-1 text-left text-xs transition hover:bg-emerald-50/60 focus:bg-emerald-50/60 focus:outline-none"
+      >
+        <span className={`truncate ${value ? 'font-medium text-slate-800' : 'italic text-slate-400'}`}>
+          {value || 'Add details...'}
+        </span>
+      </button>
+      {open && (
+        <MedicineGridPopup anchor={anchor}>
+          <div ref={popoverRef} className="w-80 sm:w-[420px] space-y-2.5 p-3.5 text-left">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="truncate text-xs font-bold text-slate-900">{medicineName || 'Medicine Details'}</p>
+                <p className="text-[11px] font-medium text-slate-500">
+                  {doctorReference ? `Ref: ${doctorReference}` : 'Doctor Reference'} · Not printed on Rx
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                aria-label="Close details"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <textarea
+              rows={5}
+              autoFocus
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              placeholder="Enter doctor reference details, clinical notes, or brand notes (saved to medicine & prescription, not printed)..."
+              className="w-full rounded-lg border border-slate-300 bg-white p-2.5 text-sm leading-relaxed text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+            />
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] text-slate-500">Saves to Medicine Master & Rx</span>
+              <button
+                type="button"
+                onClick={commit}
+                className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800"
+              >
+                Save & Close
+              </button>
+            </div>
           </div>
         </MedicineGridPopup>
       )}
@@ -508,6 +660,7 @@ export default function HealthPlixMedicineTable({
   onOpenLoadTemplate,
   onOpenSaveTemplate,
   onAutoSaveMedicine,
+  doctorName,
   category,
   onRestorePreviousMedicines,
   noteDraftStatus,
@@ -908,6 +1061,7 @@ export default function HealthPlixMedicineTable({
         where: sch.where,
         frequency: sch.frequency,
         duration: sch.duration,
+        details: sch.details,
         composition: target.composition,
       });
       triggerMedAutoSaved();
@@ -921,39 +1075,45 @@ export default function HealthPlixMedicineTable({
     const linked = getLinkedMedicineDefaults(cleanMedName);
     const master = findMasterMedicine(cleanMedName);
     const defaultDuration = linked.duration || master?.duration || '15 days';
-    const comp = med.composition || master?.composition || linked.composition || linked.details || '';
+    const defaultDosage = med.default_dosage?.trim() || linked.dosage || master?.dosage || '0-0-1';
+    const defaultWhen = linked.when || master?.when || 'After Food';
+    const defaultTime = getTimeFromDosage(defaultDosage) || linked.time || '';
+    const defaultNotes = linked.notes || getMarathiNoteForDosage(defaultDosage, defaultWhen) || '';
+    const defaultDetails = (med.description || '').trim() || linked.details || '';
+    const comp = med.composition || master?.composition || linked.composition || '';
 
     const newEntry: MedicineEntry = {
       name: cleanMedName.toUpperCase(),
-      dosage: linked.dosage || master?.dosage || '0-0-1',
+      dosage: defaultDosage,
       unit: linked.unit || master?.unit || 'tab',
       frequency: linked.frequency || master?.frequency || 'daily',
       duration: defaultDuration,
-      quantity: calculateMedicineQuantity({ dosage: linked.dosage || master?.dosage || '0-0-1', frequency: linked.frequency || master?.frequency || 'daily', duration: defaultDuration }),
-      when: linked.when || master?.when || 'After Food',
+      quantity: calculateMedicineQuantity({ dosage: defaultDosage, frequency: linked.frequency || master?.frequency || 'daily', duration: defaultDuration }),
+      when: defaultWhen,
       where: linked.where || master?.where || 'oral',
       composition: comp,
-      note: linked.notes || '',
+      note: defaultNotes,
       start_from: prescriptionDate,
       to_date: calculateEndDate(prescriptionDate, defaultDuration),
       schedules: [
         {
           id: `sch_${Date.now()}`,
-          dosage: linked.dosage || master?.dosage || '0-0-1',
+          dosage: defaultDosage,
           unit: linked.unit || master?.unit || 'tab',
-          time: linked.time || '',
-          when: linked.when || master?.when || 'After Food',
+          time: defaultTime,
+          when: defaultWhen,
           where: linked.where || master?.where || 'oral',
           frequency: linked.frequency || master?.frequency || 'daily',
           duration: defaultDuration,
           start_from: prescriptionDate,
           to_date: calculateEndDate(prescriptionDate, defaultDuration),
-          details: "",
-          notes: linked.notes || '',
+          details: defaultDetails,
+          notes: defaultNotes,
         },
       ],
     };
 
+    recordRecentMedicineName(cleanMedName);
     focusNextMedicine.current = true;
     onChange([...medicines, newEntry]);
     setNewMedSearch('');
@@ -962,17 +1122,21 @@ export default function HealthPlixMedicineTable({
     if (!templateEditor) saveCustomMedicineLink(cleanMedName, {
       dosage: newEntry.dosage,
       unit: newEntry.unit,
-      time: linked.time,
+      time: defaultTime,
       when: newEntry.when,
       where: newEntry.where,
       frequency: newEntry.frequency,
       duration: newEntry.duration,
+      details: defaultDetails,
       composition: newEntry.composition,
       notes: newEntry.note,
     });
 
     if (onAutoSaveMedicine) {
-      onAutoSaveMedicine(cleanMedName.toUpperCase(), comp, parsed.searchCode || undefined);
+      onAutoSaveMedicine(cleanMedName.toUpperCase(), comp, parsed.searchCode || undefined, {
+        details: defaultDetails || undefined,
+        defaultDosage,
+      });
     }
     triggerMedAutoSaved();
   };
@@ -984,15 +1148,17 @@ export default function HealthPlixMedicineTable({
     const linked = getLinkedMedicineDefaults(cleanMedName);
     const master = findMasterMedicine(cleanMedName);
     const defaultDuration = linked.duration || master?.duration || '15 days';
-    const comp = master?.composition || linked.composition || linked.details || '';
+    const defaultDosage = linked.dosage || master?.dosage || '0-0-1';
+    const defaultDetails = linked.details || '';
+    const comp = master?.composition || linked.composition || '';
 
     const newEntry: MedicineEntry = {
       name: cleanMedName.toUpperCase(),
-      dosage: linked.dosage || master?.dosage || '0-0-1',
+      dosage: defaultDosage,
       unit: linked.unit || master?.unit || 'tab',
       frequency: linked.frequency || master?.frequency || 'daily',
       duration: defaultDuration,
-      quantity: calculateMedicineQuantity({ dosage: linked.dosage || master?.dosage || '0-0-1', frequency: linked.frequency || master?.frequency || 'daily', duration: defaultDuration }),
+      quantity: calculateMedicineQuantity({ dosage: defaultDosage, frequency: linked.frequency || master?.frequency || 'daily', duration: defaultDuration }),
       when: linked.when || master?.when || 'After Food',
       where: linked.where || master?.where || 'oral',
       composition: comp,
@@ -1002,7 +1168,7 @@ export default function HealthPlixMedicineTable({
       schedules: [
         {
           id: `sch_${Date.now()}`,
-          dosage: linked.dosage || master?.dosage || '0-0-1',
+          dosage: defaultDosage,
           unit: linked.unit || master?.unit || 'tab',
           time: linked.time || '',
           when: linked.when || master?.when || 'After Food',
@@ -1011,12 +1177,13 @@ export default function HealthPlixMedicineTable({
           duration: defaultDuration,
           start_from: prescriptionDate,
           to_date: calculateEndDate(prescriptionDate, defaultDuration),
-          details: "",
+          details: defaultDetails,
           notes: linked.notes || '',
         },
       ],
     };
 
+    recordRecentMedicineName(cleanMedName);
     focusNextMedicine.current = true;
     onChange([...medicines, newEntry]);
     setNewMedSearch('');
@@ -1030,12 +1197,16 @@ export default function HealthPlixMedicineTable({
       where: newEntry.where,
       frequency: newEntry.frequency,
       duration: newEntry.duration,
+      details: defaultDetails,
       composition: newEntry.composition,
       notes: newEntry.note,
     });
 
     if (onAutoSaveMedicine) {
-      onAutoSaveMedicine(cleanMedName.toUpperCase(), comp, parsed.searchCode || undefined);
+      onAutoSaveMedicine(cleanMedName.toUpperCase(), comp, parsed.searchCode || undefined, {
+        details: defaultDetails || undefined,
+        defaultDosage,
+      });
     }
     triggerMedAutoSaved();
   };
@@ -1294,6 +1465,13 @@ export default function HealthPlixMedicineTable({
                             onChange={(e) =>
                               handleUpdateSchedule(medIndex, schIndex, 'dosage', e.target.value)
                             }
+                            onBlur={(e) => {
+                              if (!templateEditor && onAutoSaveMedicine && med.name && e.target.value.trim()) {
+                                onAutoSaveMedicine(med.name, med.composition, undefined, {
+                                  defaultDosage: e.target.value.trim(),
+                                });
+                              }
+                            }}
                             placeholder=""
                             list={`dosage-list-${medIndex}-${schIndex}`}
                             className="w-full text-slate-900 font-semibold"
@@ -1435,15 +1613,32 @@ export default function HealthPlixMedicineTable({
 
                         {/* 10. Details */}
                         <td data-label="Details" className="align-top">
-                          <input
-                            type="text"
-                            aria-label="Details"
-                            value={sch.details?.trim().toLowerCase() === med.composition?.trim().toLowerCase() ? '' : sch.details || ''}
-                            onChange={(e) =>
-                              handleUpdateSchedule(medIndex, schIndex, 'details', e.target.value)
+                          <MedicineDetailsCell
+                            medicineName={med.name}
+                            doctorReference={
+                              medicineOptions.find(
+                                (opt) =>
+                                  parseMedicineCodeAndName(opt.name, opt.search_code).displayName.trim().toLowerCase() ===
+                                    med.name.trim().toLowerCase() ||
+                                  opt.name.trim().toLowerCase() === med.name.trim().toLowerCase()
+                              )?.doctor_name || doctorName
                             }
-                            placeholder=""
-                            className="w-full h-full min-h-7 px-2 py-0.5 bg-transparent text-slate-800 text-xs font-medium focus:bg-emerald-50/50 focus:outline-none transition"
+                            value={
+                              sch.details?.trim().toLowerCase() === med.composition?.trim().toLowerCase()
+                                ? ''
+                                : sch.details || ''
+                            }
+                            onChange={(nextDetails) =>
+                              handleUpdateSchedule(medIndex, schIndex, 'details', nextDetails)
+                            }
+                            onSaveToCatalog={(nextDetails) => {
+                              if (!templateEditor && onAutoSaveMedicine && med.name) {
+                                onAutoSaveMedicine(med.name, med.composition, undefined, {
+                                  details: nextDetails,
+                                  defaultDosage: sch.dosage || undefined,
+                                });
+                              }
+                            }}
                           />
                         </td>
 

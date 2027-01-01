@@ -29,6 +29,8 @@ export type Medicine = {
   quantity_per_strip?: number;
   doctor_name?: string;
   search_code?: string;
+  default_dosage?: string;
+  is_active?: boolean;
 };
 
 const MEDICINES_CACHE_KEY = 'bhalme_medicines_catalog_cache_v1';
@@ -61,6 +63,8 @@ export const addMedicine = async (medicine: Medicine) => {
     quantity_per_strip: medicine.quantity_per_strip ? Number(medicine.quantity_per_strip) : undefined,
     doctor_name: medicine.doctor_name || master?.doctor_name || undefined,
     search_code: medicine.search_code?.trim().toUpperCase() || undefined,
+    default_dosage: medicine.default_dosage?.trim() || undefined,
+    is_active: medicine.is_active ?? true,
   });
   return data;
 };
@@ -127,6 +131,8 @@ export const getAllMedicines = async (forceRefresh = false): Promise<Medicine[]>
           strips: item.strips !== undefined ? Number(item.strips) : undefined,
           quantity_per_strip: item.quantity_per_strip !== undefined ? Number(item.quantity_per_strip) : undefined,
           search_code: item.search_code || '',
+          default_dosage: item.default_dosage || '',
+          is_active: item.is_active !== false,
         });
       });
     }
@@ -134,7 +140,11 @@ export const getAllMedicines = async (forceRefresh = false): Promise<Medicine[]>
     console.warn('Convex medicines query error (using master catalog fallback):', err);
   }
 
-  const result = Array.from(medicineMap.values());
+  const result = Array.from(medicineMap.values()).sort((a, b) => {
+    const aActive = a.is_active !== false ? 0 : 1;
+    const bActive = b.is_active !== false ? 0 : 1;
+    return aActive - bActive;
+  });
   if (typeof window !== 'undefined' && result.length > 0) {
     try {
       localStorage.setItem(MEDICINES_CACHE_KEY, JSON.stringify({ timestamp: Date.now(), data: result }));
@@ -150,6 +160,7 @@ export const updateMedicine = async (id: string, updates: Partial<Medicine>) => 
     return addMedicine({
       name: updates.name || '',
       composition: updates.composition,
+      description: updates.description,
       company: updates.company,
       quantity: updates.quantity,
       rate: updates.rate,
@@ -157,6 +168,8 @@ export const updateMedicine = async (id: string, updates: Partial<Medicine>) => 
       cost_price: updates.cost_price,
       doctor_name: updates.doctor_name,
       search_code: updates.search_code,
+      default_dosage: updates.default_dosage,
+      is_active: updates.is_active ?? true,
     });
   }
 
@@ -175,6 +188,8 @@ export const updateMedicine = async (id: string, updates: Partial<Medicine>) => 
   if (updates.quantity_per_strip !== undefined) validUpdate.quantity_per_strip = Number(updates.quantity_per_strip);
   if (updates.doctor_name !== undefined) validUpdate.doctor_name = updates.doctor_name;
   if (updates.search_code !== undefined) validUpdate.search_code = updates.search_code.trim().toUpperCase();
+  if (updates.default_dosage !== undefined) validUpdate.default_dosage = updates.default_dosage.trim();
+  if (updates.is_active !== undefined) validUpdate.is_active = Boolean(updates.is_active);
 
   const data = await convex.mutation(api.medicines.update, validUpdate as any);
   return data;

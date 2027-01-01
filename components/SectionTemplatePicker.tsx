@@ -19,6 +19,7 @@ import {
   fetchSectionTemplatesFromConvex,
   cleanTemplateName,
 } from '@/services/clinicalSectionPresets';
+import { getHiddenPresetTemplateIds } from '@/lib/clinicSettings';
 
 interface SectionTemplatePickerProps {
   sectionKey: string;
@@ -42,7 +43,8 @@ export default function SectionTemplatePicker({
   category,
 }: SectionTemplatePickerProps) {
   const [isOpen, setIsOpen] = useState(false);
-  const presets = CLINICAL_SECTION_PRESETS[sectionKey] || [];
+  const hiddenPresetIds = new Set(getHiddenPresetTemplateIds());
+  const presets = (CLINICAL_SECTION_PRESETS[sectionKey] || []).filter((p) => !hiddenPresetIds.has(p.id));
   const [activeTab, setActiveTab] = useState<'saved' | 'presets'>(presets.length > 0 ? 'presets' : 'saved');
   const [searchQuery, setSearchQuery] = useState('');
   const [newTemplateName, setNewTemplateName] = useState('');
@@ -166,13 +168,22 @@ export default function SectionTemplatePicker({
       showToast(`Current ${sectionTitle} is empty. Enter instructions below or in form first.`);
       return;
     }
-    const saved = saveSectionCustomTemplate(sectionKey, trimmed, dataToSave, category || 'General');
+    const existingMatch = savedTemplates.find(
+      (s) => cleanTemplateName(s.name).toLowerCase() === trimmed.toLowerCase()
+    );
+    const saved = saveSectionCustomTemplate(
+      sectionKey,
+      trimmed,
+      dataToSave,
+      category || 'Custom',
+      existingMatch?.id
+    );
     // Instantly update component state so the item shows immediately
     setSavedTemplates((prev) => [saved, ...prev.filter((p) => p.id !== saved.id)]);
     setNewTemplateName('');
     setDirectContentInput('');
     setActiveTab('saved');
-    showToast(`Saved "${saved.name}" to templates!`);
+    showToast(existingMatch ? `Replaced "${saved.name}"!` : `Saved "${saved.name}" to templates!`);
   };
 
   const handleSaveCurrent = (e?: React.SyntheticEvent) => {
@@ -334,7 +345,15 @@ export default function SectionTemplatePicker({
                 className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg text-xs transition cursor-pointer flex items-center gap-1 shadow-xs whitespace-nowrap"
               >
                 <Plus className="w-3 h-3" />
-                <span>Save</span>
+                <span>
+                  {(() => {
+                    const candidate = (newTemplateName || searchQuery).trim().toLowerCase();
+                    const matches =
+                      candidate &&
+                      savedTemplates.some((s) => cleanTemplateName(s.name).toLowerCase() === candidate);
+                    return matches ? 'Replace' : 'Save';
+                  })()}
+                </span>
               </button>
             </div>
             {!isCurrentValueEmpty() && typeof currentValue === 'string' && currentValue.startsWith('data:image/') && (

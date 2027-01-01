@@ -1,4 +1,5 @@
 import { transliterate } from 'indic-transliterator';
+import { getCachedCustomTranslations } from '@/lib/clinicSettings';
 
 export type PrescriptionPrintLanguage = 'en' | 'hi' | 'mr';
 
@@ -17,9 +18,56 @@ const nestedClinicalKeys = new Set([
 ]);
 const unchangedWords = new Set(['mg', 'ml', 'mcg', 'bp', 'spo', 'icd', 'snomed', 'rx', 'iv', 'im', 'od', 'bd', 'tds']);
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function applyCustomTranslations(text: string, language: PrescriptionPrintLanguage): string {
+  if (language === 'en' || !text) return text;
+  const customEntries = getCachedCustomTranslations()
+    .map((entry) => ({
+      source: (entry.english || '').trim(),
+      target: (language === 'hi' ? entry.hindi || entry.marathi : entry.marathi || entry.hindi || '').trim(),
+    }))
+    .filter((item) => item.source && item.target)
+    .sort((a, b) => b.source.length - a.source.length);
+
+  let next = text;
+  for (const item of customEntries) {
+    const pattern = new RegExp(`(^|[^A-Za-z0-9])${escapeRegExp(item.source)}(?=$|[^A-Za-z0-9])`, 'gi');
+    next = next.replace(pattern, (_match, prefix) => `${prefix}${item.target}`);
+  }
+  return next;
+}
+
 export function transliteratePrescriptionText(text: string, language: PrescriptionPrintLanguage): string {
   if (language === 'en' || !text) return text;
-  return text.replace(/[A-Za-z]+/g, (word) => {
+  const trimmed = text.trim();
+  if (trimmed.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (Array.isArray(parsed)) {
+        return JSON.stringify(
+          parsed.map((item) => {
+            if (typeof item === 'string') return transliteratePrescriptionText(item, language);
+            if (item && typeof item === 'object') {
+              return {
+                ...item,
+                ...(typeof item.name === 'string'
+                  ? { name: transliteratePrescriptionText(item.name, language) }
+                  : {}),
+              };
+            }
+            return item;
+          })
+        );
+      }
+    } catch {
+      // Fall back to regular text translation
+    }
+  }
+  const withCustom = applyCustomTranslations(text, language);
+  return withCustom.replace(/[A-Za-z]+/g, (word) => {
     if (unchangedWords.has(word.toLowerCase()) || /^[A-Z]{1,4}$/.test(word)) return word;
     return transliterate(word.toLowerCase(), 'devanagari');
   });

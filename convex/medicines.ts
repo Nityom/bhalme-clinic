@@ -16,16 +16,26 @@ export const create = mutation({
         quantity_per_strip: v.optional(v.number()),
         doctor_name: v.optional(v.string()),
         search_code: v.optional(v.string()),
+        default_dosage: v.optional(v.string()),
+        is_active: v.optional(v.boolean()),
     },
     handler: async (ctx, args) => {
-        return await ctx.db.insert("medicines", args);
+        return await ctx.db.insert("medicines", {
+            ...args,
+            is_active: args.is_active ?? true,
+        });
     },
 });
 
 export const list = query({
     args: {},
     handler: async (ctx) => {
-        return await ctx.db.query("medicines").order("desc").collect();
+        const docs = await ctx.db.query("medicines").order("desc").collect();
+        return docs.sort((a, b) => {
+            const aActive = a.is_active !== false ? 0 : 1;
+            const bActive = b.is_active !== false ? 0 : 1;
+            return aActive - bActive;
+        });
     },
 });
 
@@ -52,6 +62,8 @@ export const update = mutation({
         quantity_per_strip: v.optional(v.number()),
         doctor_name: v.optional(v.string()),
         search_code: v.optional(v.string()),
+        default_dosage: v.optional(v.string()),
+        is_active: v.optional(v.boolean()),
     },
     handler: async (ctx, args) => {
         const { id, ...updates } = args;

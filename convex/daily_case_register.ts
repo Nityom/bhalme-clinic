@@ -26,10 +26,51 @@ type RegisterCase = {
   source: "Prescription" | "OPD" | "Manual";
   billed: number;
   due: number;
+  consultationCharge: number;
+  procedureCharge: number;
   receipts: { id: string; amount: number; date: string }[];
   correctionReasons: string[];
   needsReview: boolean;
 };
+
+function splitBillItemCharges(rawItems: unknown): { consultationCharge: number; procedureCharge: number } {
+  let parsed = rawItems;
+  if (typeof parsed === "string") {
+    try {
+      parsed = JSON.parse(parsed);
+    } catch {
+      parsed = [];
+    }
+  }
+  if (!Array.isArray(parsed)) return { consultationCharge: 0, procedureCharge: 0 };
+  let consultationCharge = 0;
+  let procedureCharge = 0;
+  for (const item of parsed) {
+    if (!item || typeof item !== "object") continue;
+    const rec = item as Record<string, unknown>;
+    const qtyRaw = Number(rec.quantity ?? 1);
+    const qty = Number.isFinite(qtyRaw) && qtyRaw > 0 ? qtyRaw : 1;
+    const unitRaw = Number(rec.unit_price ?? rec.unitPrice ?? rec.price ?? rec.rate ?? 0);
+    const unit = Number.isFinite(unitRaw) ? unitRaw : 0;
+    const discountRaw = Number(rec.discount ?? 0);
+    const discount = Number.isFinite(discountRaw) ? discountRaw : 0;
+    const explicitTotal = Number(rec.total_price ?? rec.totalPrice);
+    const lineAmount = Number.isFinite(explicitTotal)
+      ? Math.max(0, explicitTotal)
+      : Math.max(0, qty * unit - discount);
+    const itemType = String(rec.item_type ?? rec.itemType ?? "").trim().toLowerCase();
+    const label = String(rec.description ?? rec.name ?? "").trim();
+    const isConsultation =
+      itemType === "consultation" ||
+      (!itemType && /\bconsult(?:ation)?\b/i.test(label));
+    if (isConsultation) consultationCharge += lineAmount;
+    else procedureCharge += lineAmount;
+  }
+  return {
+    consultationCharge: roundMoney(consultationCharge),
+    procedureCharge: roundMoney(procedureCharge),
+  };
+}
 
 export const list = query({
   args: { startDate: v.string(), endDate: v.string() },
@@ -48,14 +89,15 @@ export const list = query({
     const linkedVisits = new Set<string>();
     const readBill = async (key: string) => ctx.db.query("bills").withIndex("by_prescription", (q) => q.eq("prescription_id", key)).first();
     const withReceipts = async (bill: Awaited<ReturnType<typeof readBill>>) => {
-      if (!bill) return { billed: 0, due: 0, receipts: [], correctionReasons: [], needsReview: false };
+      if (!bill) return { billed: 0, due: 0, consultationCharge: 0, procedureCharge: 0, receipts: [], correctionReasons: [], needsReview: false };
+      const { consultationCharge, procedureCharge } = splitBillItemCharges(bill.items);
       const [transactions, correctionReasons] = await Promise.all([
         ctx.db.query("payment_transactions").withIndex("by_bill", (q) => q.eq("bill_id", String(bill._id))).collect(),
         getBillCorrectionReasons(ctx, String(bill._id)),
       ]);
       const receipts = transactions.filter((txn) => txn.amount > 0 || txn.refund_of).map((txn) => ({ id: String(txn._id), amount: roundMoney(txn.amount), date: clinicDate(txn.payment_date) }));
       const received = roundMoney(receipts.reduce((sum, item) => sum + item.amount, 0));
-      return { billed: bill.total_amount, due: Math.max(0, roundMoney(bill.total_amount - received)), receipts, correctionReasons, needsReview: bill.paid_amount > received + 0.009 };
+      return { billed: bill.total_amount, due: Math.max(0, roundMoney(bill.total_amount - received)), consultationCharge, procedureCharge, receipts, correctionReasons, needsReview: bill.paid_amount > received + 0.009 };
     };
 
     for (const rx of prescriptions) {
@@ -79,7 +121,8 @@ export const list = query({
 
     for (const entry of manual) {
       if (entry.status === "CANCELLED") continue;
-      cases.push({ caseId: `manual:${entry._id}`, serviceDate: entry.service_date, serialNumber: entry.serial_number, patientName: entry.patient_name, patientReference: entry.patient_reference || "", patientPhone: entry.patient_phone || "", patientAge: entry.patient_age || "", patientSex: entry.patient_sex || "", service: entry.service, doctor: entry.doctor || "", branch: entry.branch || "", source: "Manual", billed: entry.fees_received, due: 0, receipts: entry.receipt_date ? [{ id: String(entry._id), amount: entry.fees_received, date: entry.receipt_date }] : [], correctionReasons: [], needsReview: false });
+      const isConsult = /\bconsult(?:ation)?\b/i.test(entry.service || "");
+      cases.push({ caseId: `manual:${entry._id}`, serviceDate: entry.service_date, serialNumber: entry.serial_number, patientName: entry.patient_name, patientReference: entry.patient_reference || "", patientPhone: entry.patient_phone || "", patientAge: entry.patient_age || "", patientSex: entry.patient_sex || "", service: entry.service, doctor: entry.doctor || "", branch: entry.branch || "", source: "Manual", billed: entry.fees_received, due: 0, consultationCharge: isConsult ? entry.fees_received : 0, procedureCharge: isConsult ? 0 : entry.fees_received, receipts: entry.receipt_date ? [{ id: String(entry._id), amount: entry.fees_received, date: entry.receipt_date }] : [], correctionReasons: [], needsReview: false });
     }
 
     cases.sort((a, b) => a.serviceDate.localeCompare(b.serviceDate) || a.caseId.localeCompare(b.caseId));

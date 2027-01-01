@@ -9,6 +9,7 @@ import {
   matchesMedicineSearch,
   parseMedicineCodeAndName,
 } from '@/lib/medicineSearch';
+import { getRecentMedicineNames } from '@/lib/clinicSettings';
 
 interface MedicineSearchInputProps {
   value: string;
@@ -72,18 +73,40 @@ export default function MedicineSearchInput({
     }
   }, [isOpen, debouncedQuery, inlineGrid]);
 
-  // Filter options based on debounced search query (matches code word, name, generic composition, company)
+  // Filter active options, putting recently prescribed medicines on top when idle
+  const recentRankMap = useMemo(() => {
+    const map = new Map<string, number>();
+    getRecentMedicineNames().forEach((name, idx) => {
+      map.set(name.trim().toLowerCase(), idx);
+    });
+    return map;
+  }, [isOpen, options]);
+
   const filteredOptions = useMemo(() => {
+    const activeOptions = options.filter((med) => med.is_active !== false);
     const query = debouncedQuery.trim().toLowerCase();
+    const rankOf = (med: Medicine) => {
+      const { displayName } = parseMedicineCodeAndName(med.name, med.search_code);
+      const byDisplay = recentRankMap.get((displayName || med.name).trim().toLowerCase());
+      if (byDisplay !== undefined) return byDisplay;
+      const byRaw = recentRankMap.get(med.name.trim().toLowerCase());
+      return byRaw !== undefined ? byRaw : Number.MAX_SAFE_INTEGER;
+    };
+
     if (!query) {
-      return options.slice(0, 8);
+      return [...activeOptions]
+        .sort((a, b) => rankOf(a) - rankOf(b))
+        .slice(0, 10);
     }
 
-    return options
+    return activeOptions
       .filter((med) => matchesMedicineSearch(med, query))
-      .sort((a, b) => compareMedicineMatch(a, b, query))
+      .sort((a, b) => {
+        const cmp = compareMedicineMatch(a, b, query);
+        return cmp !== 0 ? cmp : rankOf(a) - rankOf(b);
+      })
       .slice(0, 12);
-  }, [debouncedQuery, options]);
+  }, [debouncedQuery, options, recentRankMap]);
 
   useEffect(() => {
     setHighlightedIndex(-1);
@@ -209,6 +232,12 @@ export default function MedicineSearchInput({
                   <span className="font-semibold text-base text-gray-900 truncate">
                     {shownName}
                   </span>
+                  {(recentRankMap.has(shownName.toLowerCase()) ||
+                    recentRankMap.has(med.name.trim().toLowerCase())) && (
+                    <span className="shrink-0 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">
+                      Recent
+                    </span>
+                  )}
                 </div>
                 {med.company && (
                   <span className="text-xs text-gray-400 font-normal shrink-0">

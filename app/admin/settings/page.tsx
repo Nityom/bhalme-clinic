@@ -9,9 +9,18 @@ import { getDoctorBadgeStyle } from "@/lib/doctorColors";
 import { compressSignatureImage } from "@/lib/doctorSignatureImage";
 import { sanitizePhone10 } from "@/lib/utils";
 import {
+  cacheCustomTranslations,
+  cacheVisitCategoryFees,
+  getCachedCustomTranslations,
+  getCachedVisitCategoryFees,
+  type CustomTranslationEntry,
+} from "@/lib/clinicSettings";
+import {
   CheckCircle2,
   Clock,
   IndianRupee,
+  Languages,
+  Pencil,
   Phone,
   Plus,
   RefreshCw,
@@ -52,8 +61,22 @@ export default function AdminSettingsPage() {
   const upsertDoctorProfile = useMutation(api.doctors.upsertDoctorProfile);
   const createDoctor = useMutation(api.doctors.create);
   const removeDoctor = useMutation(api.doctors.remove);
+  const savedCategoryFees = useQuery(api.clinic_settings.getByKey, { key: "visit_category_fees" });
+  const savedCustomTranslations = useQuery(api.clinic_settings.getByKey, { key: "custom_translations" });
+  const setClinicSetting = useMutation(api.clinic_settings.setSetting);
 
-  const [section, setSection] = useState<"doctors" | "archive">("doctors");
+  const [section, setSection] = useState<"doctors" | "translations" | "archive">("doctors");
+  const [vipFeeInput, setVipFeeInput] = useState(() => String(getCachedVisitCategoryFees().VIP));
+  const [emergencyFeeInput, setEmergencyFeeInput] = useState(() => String(getCachedVisitCategoryFees().Emergency));
+  const [onlineFeeInput, setOnlineFeeInput] = useState(() => String(getCachedVisitCategoryFees()["Online Consultation"]));
+  const [savingCategoryFees, setSavingCategoryFees] = useState(false);
+
+  const [translations, setTranslations] = useState<CustomTranslationEntry[]>(() => getCachedCustomTranslations());
+  const [trEnglish, setTrEnglish] = useState("");
+  const [trHindi, setTrHindi] = useState("");
+  const [trMarathi, setTrMarathi] = useState("");
+  const [editingTranslationId, setEditingTranslationId] = useState<string | null>(null);
+  const [savingTranslations, setSavingTranslations] = useState(false);
   const [doctorSearch, setDoctorSearch] = useState("");
   const [selectedDoctor, setSelectedDoctor] = useState<string | null>(null);
   const [keepAdding, setKeepAdding] = useState(false);
@@ -66,6 +89,96 @@ export default function AdminSettingsPage() {
   const [newDoctor, setNewDoctor] = useState(EMPTY_NEW_DOCTOR);
   const [addingDoctor, setAddingDoctor] = useState(false);
   const [loadingSignature, setLoadingSignature] = useState(false);
+
+  useEffect(() => {
+    if (savedCategoryFees && typeof savedCategoryFees === "object") {
+      cacheVisitCategoryFees(savedCategoryFees as any);
+      const cached = getCachedVisitCategoryFees();
+      setVipFeeInput(String(cached.VIP));
+      setEmergencyFeeInput(String(cached.Emergency));
+      setOnlineFeeInput(String(cached["Online Consultation"]));
+    }
+  }, [savedCategoryFees]);
+
+  useEffect(() => {
+    if (Array.isArray(savedCustomTranslations)) {
+      const cleaned = savedCustomTranslations.filter((x: any) => x && typeof x.english === "string");
+      setTranslations(cleaned);
+      cacheCustomTranslations(cleaned);
+    }
+  }, [savedCustomTranslations]);
+
+  const handleSaveCategoryFees = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingCategoryFees(true);
+    setErrorMsg(null);
+    try {
+      const next = {
+        VIP: Math.max(0, Number(vipFeeInput) || 0),
+        Emergency: Math.max(0, Number(emergencyFeeInput) || 0),
+        "Online Consultation": Math.max(0, Number(onlineFeeInput) || 0),
+      };
+      await setClinicSetting({ key: "visit_category_fees", value: next });
+      cacheVisitCategoryFees(next);
+      setSavedKey("__category_fees__");
+      setTimeout(() => setSavedKey((curr) => (curr === "__category_fees__" ? null : curr)), 2500);
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Failed to save visit category fees.");
+    } finally {
+      setSavingCategoryFees(false);
+    }
+  };
+
+  const persistTranslations = async (next: CustomTranslationEntry[]) => {
+    setSavingTranslations(true);
+    setErrorMsg(null);
+    try {
+      await setClinicSetting({ key: "custom_translations", value: next });
+      setTranslations(next);
+      cacheCustomTranslations(next);
+      setSavedKey("__translations__");
+      setTimeout(() => setSavedKey((curr) => (curr === "__translations__" ? null : curr)), 2000);
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Failed to save custom translations.");
+    } finally {
+      setSavingTranslations(false);
+    }
+  };
+
+  const handleSaveTranslation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const eng = trEnglish.trim();
+    const hi = trHindi.trim();
+    const mr = trMarathi.trim();
+    if (!eng || (!hi && !mr)) {
+      setErrorMsg("Enter the English keyword and at least one Hindi or Marathi translation.");
+      return;
+    }
+    const existingByEng = translations.find(
+      (t) => t.english.trim().toLowerCase() === eng.toLowerCase() && t.id !== editingTranslationId
+    );
+    const id = editingTranslationId || existingByEng?.id || `tr_${Date.now()}`;
+    const entry: CustomTranslationEntry = { id, english: eng, hindi: hi, marathi: mr };
+    const next = translations.some((t) => t.id === id)
+      ? translations.map((t) => (t.id === id ? entry : t))
+      : [entry, ...translations];
+    await persistTranslations(next);
+    setTrEnglish("");
+    setTrHindi("");
+    setTrMarathi("");
+    setEditingTranslationId(null);
+  };
+
+  const handleDeleteTranslation = async (id: string) => {
+    const next = translations.filter((t) => t.id !== id);
+    await persistTranslations(next);
+    if (editingTranslationId === id) {
+      setEditingTranslationId(null);
+      setTrEnglish("");
+      setTrHindi("");
+      setTrMarathi("");
+    }
+  };
 
   useEffect(() => {
     if (doctors === undefined) return;
@@ -329,15 +442,154 @@ export default function AdminSettingsPage() {
     <div className="min-h-screen bg-slate-50/60 pb-12">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 space-y-6">
         <nav aria-label="Settings sections" className="flex flex-wrap gap-2">
-          {(["doctors", "archive"] as const).map((item) => (
+          {(["doctors", "translations", "archive"] as const).map((item) => (
             <button type="button" key={item} aria-pressed={section === item}
               onClick={() => setSection(item)}
               className={`rounded-lg px-4 py-2 text-sm font-semibold ${section === item ? "bg-emerald-700 text-white" : "border border-slate-200 bg-white text-slate-700"}`}>
-              {item === "doctors" ? "Doctors & fees" : "Data archive"}
+              {item === "doctors" ? "Doctors & fees" : item === "translations" ? "Custom translations" : "Data archive"}
             </button>
           ))}
         </nav>
-        {section === "archive" ? <ClinicArchiveSettings /> : <>
+        {section === "archive" ? <ClinicArchiveSettings /> : section === "translations" ? (
+          <div className="space-y-6">
+            <header>
+              <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl flex items-center gap-2">
+                <Languages className="w-6 h-6 text-emerald-700" />
+                Custom Translations
+              </h1>
+              <p className="mt-1 text-sm text-slate-600">
+                Map English keywords (e.g. <code className="bg-slate-100 px-1.5 py-0.5 rounded">thumb</code>) to custom Hindi and Marathi text for medicines, Where/Notes fields, and printed prescriptions.
+              </p>
+            </header>
+
+            {errorMsg && (
+              <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm font-semibold flex items-center justify-between">
+                <span>{errorMsg}</span>
+                <button type="button" onClick={() => setErrorMsg(null)} className="text-red-400 hover:text-red-700">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+
+            <form onSubmit={handleSaveTranslation} className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <label className="block text-xs font-bold text-slate-600 uppercase tracking-wide">
+                  English keyword
+                  <input
+                    type="text"
+                    value={trEnglish}
+                    onChange={(e) => setTrEnglish(e.target.value)}
+                    placeholder="e.g. thumb"
+                    className="mt-1.5 w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </label>
+                <label className="block text-xs font-bold text-slate-600 uppercase tracking-wide">
+                  Hindi
+                  <input
+                    type="text"
+                    value={trHindi}
+                    onChange={(e) => setTrHindi(e.target.value)}
+                    placeholder="Hindi translation"
+                    className="mt-1.5 w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </label>
+                <label className="block text-xs font-bold text-slate-600 uppercase tracking-wide">
+                  Marathi
+                  <input
+                    type="text"
+                    value={trMarathi}
+                    onChange={(e) => setTrMarathi(e.target.value)}
+                    placeholder="e.g. botawar or बोटावर"
+                    className="mt-1.5 w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </label>
+              </div>
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {editingTranslationId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingTranslationId(null);
+                      setTrEnglish("");
+                      setTrHindi("");
+                      setTrMarathi("");
+                    }}
+                    className="px-4 py-2 rounded-lg border border-slate-300 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    Cancel edit
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  disabled={savingTranslations}
+                  className="inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50 cursor-pointer"
+                >
+                  <Save className="w-4 h-4" />
+                  {editingTranslationId ? "Update translation" : "Save translation"}
+                </button>
+                {savedKey === "__translations__" && (
+                  <span className="text-xs font-semibold text-emerald-700 inline-flex items-center gap-1">
+                    <CheckCircle2 className="w-3.5 h-3.5" /> Saved
+                  </span>
+                )}
+              </div>
+            </form>
+
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
+                <h2 className="text-sm font-bold text-slate-800">Saved Custom Translations ({translations.length})</h2>
+              </div>
+              {translations.length === 0 ? (
+                <p className="p-6 text-sm text-slate-500 text-center">No custom translations added yet. Add one above (e.g. English: thumb, Marathi: botawar).</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead className="bg-slate-50 text-xs uppercase text-slate-600">
+                      <tr>
+                        <th className="px-5 py-3">English</th>
+                        <th className="px-5 py-3">Hindi</th>
+                        <th className="px-5 py-3">Marathi</th>
+                        <th className="px-5 py-3 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {translations.map((item) => (
+                        <tr key={item.id} className="hover:bg-slate-50">
+                          <td className="px-5 py-3 font-semibold text-slate-900">{item.english}</td>
+                          <td className="px-5 py-3 text-slate-700">{item.hindi || "—"}</td>
+                          <td className="px-5 py-3 text-slate-700">{item.marathi || "—"}</td>
+                          <td className="px-5 py-3 text-right whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingTranslationId(item.id);
+                                setTrEnglish(item.english);
+                                setTrHindi(item.hindi);
+                                setTrMarathi(item.marathi);
+                              }}
+                              className="p-1.5 text-slate-500 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg mr-1 cursor-pointer"
+                              title="Edit translation"
+                            >
+                              <Pencil className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteTranslation(item.id)}
+                              className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer"
+                              title="Delete translation"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
+        ) : <>
         <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
@@ -703,6 +955,65 @@ export default function AdminSettingsPage() {
               );
             })()}
           </div>
+
+          {/* Visit Category Prices (VIP / Emergency / Online Consultation) */}
+          <form onSubmit={handleSaveCategoryFees} className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div>
+                <h2 className="text-base font-bold text-slate-900">Visit Category Fees</h2>
+                <p className="text-xs text-slate-500">
+                  Configure fixed consultation charges for VIP, Emergency, and Online Consultation visits across OPD Queue &amp; Appointments.
+                </p>
+              </div>
+              {savedKey === "__category_fees__" && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-xs font-semibold text-emerald-700">
+                  <CheckCircle2 className="w-3.5 h-3.5" /> Saved
+                </span>
+              )}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <label className="block text-xs font-bold text-slate-600 uppercase tracking-wide">
+                VIP fee (₹)
+                <input
+                  type="number"
+                  min="0"
+                  value={vipFeeInput}
+                  onChange={(e) => setVipFeeInput(e.target.value)}
+                  className="mt-1.5 w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </label>
+              <label className="block text-xs font-bold text-slate-600 uppercase tracking-wide">
+                Emergency fee (₹)
+                <input
+                  type="number"
+                  min="0"
+                  value={emergencyFeeInput}
+                  onChange={(e) => setEmergencyFeeInput(e.target.value)}
+                  className="mt-1.5 w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </label>
+              <label className="block text-xs font-bold text-slate-600 uppercase tracking-wide">
+                Online Consultation fee (₹)
+                <input
+                  type="number"
+                  min="0"
+                  value={onlineFeeInput}
+                  onChange={(e) => setOnlineFeeInput(e.target.value)}
+                  className="mt-1.5 w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </label>
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={savingCategoryFees}
+                className="inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50 cursor-pointer"
+              >
+                <Save className="w-4 h-4" />
+                {savingCategoryFees ? "Saving..." : "Save category prices"}
+              </button>
+            </div>
+          </form>
       </>}
       </div>
 

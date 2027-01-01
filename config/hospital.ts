@@ -127,8 +127,8 @@ export const hospitalConfig: HospitalConfig = {
       email: "drnitinbhalme@gmail.com",
       signatureUrl: "",
       consultationFee: {
-        firstVisit: 400,
-        followupVisit: 300,
+        firstVisit: 300,
+        followupVisit: 200,
         followupValidityDays: 30,
       },
     },
@@ -219,8 +219,8 @@ export function resolveDoctorFeeConfig(
 ): { firstVisit: number; followupVisit: number; followupValidityDays: number } {
   const doc = getDoctorProfile(doctorName);
   const fallback = doc?.consultationFee ?? {
-    firstVisit: 400,
-    followupVisit: 300,
+    firstVisit: 300,
+    followupVisit: 200,
     followupValidityDays: 30,
   };
 

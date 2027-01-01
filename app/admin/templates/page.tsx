@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useQuery, useMutation } from 'convex/react';
 import { api } from '@/convex/_generated/api';
 import { getTimingFromDosage } from '@/lib/prescriptionUtils';
+import { getHiddenPresetTemplateIds, cacheHiddenPresetTemplateIds } from '@/lib/clinicSettings';
 import {
   getAllTemplates,
   saveTemplate,
@@ -119,6 +120,8 @@ export default function TemplatesManagementPage() {
   // Convex clinical templates query & mutation
   const convexTemplates = useQuery(api.clinical_templates.list, { limit: 150 });
   const bulkSyncMutation = useMutation(api.clinical_templates.bulkSync);
+  const hiddenPresetsSetting = useQuery(api.clinic_settings.getByKey, { key: 'hidden_preset_templates' });
+  const setClinicSettingMutation = useMutation(api.clinic_settings.setSetting);
 
   // Toast / feedback notification
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -267,12 +270,14 @@ export default function TemplatesManagementPage() {
       isPreset: false,
     }));
 
-    // 3. Built-in clinical section presets
+    // 3. Built-in clinical section presets (excluding hidden/deleted presets)
+    const hiddenIds = new Set(getHiddenPresetTemplateIds());
     const presetList: UnifiedSectionTemplateItem[] = [];
     for (const key of ALL_CLINICAL_SECTION_KEYS) {
       const presets = CLINICAL_SECTION_PRESETS[key] || [];
       const meta = SECTION_METADATA[key] || { title: key };
       for (const p of presets) {
+        if (hiddenIds.has(p.id)) continue;
         presetList.push({
           id: p.id,
           name: p.name,
@@ -288,6 +293,13 @@ export default function TemplatesManagementPage() {
 
     setSectionTemplates([...customSectionList, ...presetList]);
   }, []);
+
+  useEffect(() => {
+    if (Array.isArray(hiddenPresetsSetting?.value)) {
+      cacheHiddenPresetTemplateIds(hiddenPresetsSetting.value.map(String));
+      loadAllTemplates();
+    }
+  }, [hiddenPresetsSetting, loadAllTemplates]);
 
   useEffect(() => {
     loadAllTemplates();
@@ -350,6 +362,24 @@ export default function TemplatesManagementPage() {
     setIsPrescriptionModalOpen(true);
   };
 
+  const matchingPrescriptionTemplate = formName.trim()
+    ? prescriptionTemplates.find(
+        (t) =>
+          t.name.trim().toLowerCase() === formName.trim().toLowerCase() &&
+          t.id !== editingPrescriptionTemplate?.id
+      )
+    : undefined;
+
+  const matchingSectionTemplate = sectionFormName.trim()
+    ? sectionTemplates.find(
+        (t) =>
+          t.sectionKey === sectionFormKey &&
+          !t.isPreset &&
+          t.name.trim().toLowerCase() === sectionFormName.trim().toLowerCase() &&
+          t.id !== editingSectionTemplate?.id
+      )
+    : undefined;
+
   const handleSavePrescriptionModal = (e: React.FormEvent) => {
     e.preventDefault();
     if (!formName.trim()) {
@@ -358,7 +388,7 @@ export default function TemplatesManagementPage() {
     }
 
     const saved = saveTemplate({
-      id: editingPrescriptionTemplate?.id,
+      id: editingPrescriptionTemplate?.id ?? matchingPrescriptionTemplate?.id,
       name: formName.trim(),
       category: formCategory,
       doctor_name: formDoctorName,
@@ -472,22 +502,44 @@ export default function TemplatesManagementPage() {
       }
     }
 
+    const targetId = editingSectionTemplate
+      ? editingSectionTemplate.isPreset
+        ? matchingSectionTemplate?.id
+        : editingSectionTemplate.id
+      : matchingSectionTemplate?.id;
+
     const saved = saveSectionCustomTemplate(
       sectionFormKey,
       sectionFormName.trim(),
       parsedData,
       sectionFormCategory,
-      editingSectionTemplate?.id
+      targetId
     );
+
+    if (editingSectionTemplate?.isPreset) {
+      const nextHidden = Array.from(new Set([...getHiddenPresetTemplateIds(), editingSectionTemplate.id]));
+      cacheHiddenPresetTemplateIds(nextHidden);
+      setClinicSettingMutation({ key: 'hidden_preset_templates', value: nextHidden }).catch(() => {});
+    }
 
     loadAllTemplates();
     setIsSectionModalOpen(false);
-    showToast(`Saved template "${saved.name}" to ${SECTION_METADATA[sectionFormKey]?.title || sectionFormKey}!`);
+    showToast(
+      matchingSectionTemplate && !editingSectionTemplate
+        ? `Replaced template "${saved.name}" in ${SECTION_METADATA[sectionFormKey]?.title || sectionFormKey}!`
+        : `Saved template "${saved.name}" to ${SECTION_METADATA[sectionFormKey]?.title || sectionFormKey}!`
+    );
   };
 
-  const handleDeleteSectionTemplate = (sectionKey: string, id: string, name: string) => {
+  const handleDeleteSectionTemplate = (sectionKey: string, id: string, name: string, isPreset?: boolean) => {
     if (confirm(`Delete template "${name}" from ${SECTION_METADATA[sectionKey]?.title || sectionKey}?`)) {
-      deleteSectionCustomTemplate(sectionKey, id);
+      if (isPreset) {
+        const nextHidden = Array.from(new Set([...getHiddenPresetTemplateIds(), id]));
+        cacheHiddenPresetTemplateIds(nextHidden);
+        setClinicSettingMutation({ key: 'hidden_preset_templates', value: nextHidden }).catch(() => {});
+      } else {
+        deleteSectionCustomTemplate(sectionKey, id);
+      }
       loadAllTemplates();
       showToast(`Deleted "${name}"`);
     }
@@ -878,30 +930,27 @@ export default function TemplatesManagementPage() {
             {/* Footer */}
             <div className="p-3 bg-white border-t border-slate-100 flex items-center justify-between">
               <div className="flex items-center gap-1">
-                {!item.isPreset && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => handleOpenEditSectionModal(item)}
-                      className="p-1.5 text-slate-500 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition cursor-pointer"
-                      title="Edit Section Template"
-                    >
-                      <Edit2 className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteSectionTemplate(item.sectionKey, item.id, item.name)}
-                      className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition cursor-pointer"
-                      title="Delete Template"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </>
-                )}
+                <button
+                  type="button"
+                  onClick={() => handleOpenEditSectionModal(item)}
+                  className="p-1.5 text-slate-500 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition cursor-pointer"
+                  title="Edit Section Template"
+                >
+                  <Edit2 className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDeleteSectionTemplate(item.sectionKey, item.id, item.name, item.isPreset)}
+                  className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition cursor-pointer"
+                  title="Delete Template"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
                 {item.isPreset && (
                   <button
                     type="button"
                     onClick={() => {
+                      setEditingSectionTemplate(null);
                       setSectionFormKey(item.sectionKey);
                       setSectionFormName(`${item.name} (Custom)`);
                       setSectionFormCategory(item.category || 'Orthopaedics');
@@ -913,7 +962,7 @@ export default function TemplatesManagementPage() {
                       setIsSectionModalOpen(true);
                     }}
                     className="p-1.5 text-slate-500 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition cursor-pointer"
-                    title="Clone Preset into Custom Template"
+                    title="Duplicate Preset into Custom Template"
                   >
                     <Copy className="w-4 h-4" />
                   </button>
@@ -1051,6 +1100,11 @@ export default function TemplatesManagementPage() {
                     className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 outline-none focus:ring-2 focus:ring-emerald-500 font-semibold"
                     required
                   />
+                  {matchingSectionTemplate && (
+                    <p className="mt-1 text-[11px] font-semibold text-amber-700">
+                      Matches existing template &quot;{matchingSectionTemplate.name}&quot; — saving will replace it.
+                    </p>
+                  )}
                 </div>
 
                 <div>
@@ -1114,7 +1168,7 @@ export default function TemplatesManagementPage() {
                   type="submit"
                   className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-xs transition cursor-pointer"
                 >
-                  Save Template
+                  {matchingSectionTemplate ? 'Replace Template' : 'Save Template'}
                 </button>
               </div>
             </form>
@@ -1157,6 +1211,11 @@ export default function TemplatesManagementPage() {
                     className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 outline-none focus:ring-2 focus:ring-emerald-500"
                     required
                   />
+                  {matchingPrescriptionTemplate && (
+                    <p className="mt-1 text-[11px] font-semibold text-amber-700">
+                      Matches existing template &quot;{matchingPrescriptionTemplate.name}&quot; — saving will replace it.
+                    </p>
+                  )}
                 </div>
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Specialty</label>
@@ -1365,7 +1424,7 @@ export default function TemplatesManagementPage() {
                   type="submit"
                   className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-xs transition cursor-pointer"
                 >
-                  Save Master Template
+                  {matchingPrescriptionTemplate ? 'Replace Master Template' : 'Save Master Template'}
                 </button>
               </div>
             </form>

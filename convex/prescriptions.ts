@@ -961,29 +961,46 @@ export const getLastVisitsForPatients = query({
         ),
     },
     handler: async (ctx, args) => {
-        const result: Record<string, { date: string; doctor?: string }> = {};
+        const result: Record<string, { date: string; doctor?: string; visitCategory?: string }> = {};
         const batch = args.items.slice(0, 50);
 
         await Promise.all(
             batch.map(async (item) => {
                 const uhid = (item.uhid || "").trim().toUpperCase();
                 let latestRx: any = null;
+                let latestQueueVisit: any = null;
 
                 if (uhid) {
                     const refs = getPatientReferenceAliases(uhid);
-                    const hits = await Promise.all(
-                        refs.map((ref) =>
-                            ctx.db
-                                .query("prescriptions")
-                                .withIndex("by_reference_date", (q) => q.eq("reference_number", ref))
-                                .order("desc")
-                                .take(1)
-                        )
-                    );
+                    const [hits, queueHits] = await Promise.all([
+                        Promise.all(
+                            refs.map((ref) =>
+                                ctx.db
+                                    .query("prescriptions")
+                                    .withIndex("by_reference_date", (q) => q.eq("reference_number", ref))
+                                    .order("desc")
+                                    .take(1)
+                            )
+                        ),
+                        Promise.all(
+                            refs.map((ref) =>
+                                ctx.db
+                                    .query("opd_queue")
+                                    .withIndex("by_uhid_registered_at", (q) => q.eq("uhid", ref))
+                                    .order("desc")
+                                    .take(1)
+                            )
+                        ),
+                    ]);
                     const flat = hits.flat().sort((a, b) =>
                         (b.prescription_date || "").localeCompare(a.prescription_date || "")
                     );
                     latestRx = flat[0] || null;
+                    const qFlat = queueHits
+                        .flat()
+                        .filter((q) => !String(q.queue_id || "").startsWith("appointment_"))
+                        .sort((a, b) => (b.registeredAt || "").localeCompare(a.registeredAt || ""));
+                    latestQueueVisit = qFlat[0] || null;
                 }
 
                 if (!latestRx && item.phone) {
@@ -998,13 +1015,15 @@ export const getLastVisitsForPatients = query({
                     }
                 }
 
-                if (latestRx) {
+                if (latestRx || latestQueueVisit) {
                     const date =
-                        latestRx.prescription_date ||
-                        new Date(latestRx._creationTime).toISOString().split("T")[0];
+                        latestRx?.prescription_date ||
+                        (latestRx?._creationTime ? new Date(latestRx._creationTime).toISOString().split("T")[0] : "") ||
+                        (latestQueueVisit?.registeredAt ? String(latestQueueVisit.registeredAt).split("T")[0] : "");
                     result[item.key] = {
                         date,
-                        doctor: latestRx.doctor_name,
+                        doctor: latestRx?.doctor_name || latestQueueVisit?.doctor,
+                        visitCategory: latestQueueVisit?.visitCategory,
                     };
                 }
             })

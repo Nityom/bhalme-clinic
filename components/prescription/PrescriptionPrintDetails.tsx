@@ -78,7 +78,6 @@ function getPrintSchedules(medicine: MedicineEntry) {
       details: [
         ['Timing', timing],
         ['Where', applicationSite],
-        ['Details', schedule?.details?.trim() || (index === 0 ? medicine.details : '')],
         ['Notes', notes],
       ].filter(([, value]) => value?.trim()),
     };

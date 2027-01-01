@@ -70,7 +70,10 @@ import { PrescriptionEmailModalData } from '@/components/prescription/Prescripti
 import { updateBill, getBillByPrescriptionId } from '@/services/bills';
 import { paymentTransactionService } from '@/services/payment-transactions';
 import { calculateMedicineQuantity } from '@/lib/medicineQuantity';
-import { getDoctorProfile, resolveDoctorFeeConfig, hospitalConfig } from '@/config/hospital';
+import { cacheLiveDoctorFees, getDoctorProfile, resolveDoctorFeeConfig, hospitalConfig } from '@/config/hospital';
+import { getFixedConsultationFee, type VisitCategory } from '@/convex/visitCategory';
+import { getCachedVisitCategoryFees } from '@/lib/clinicSettings';
+import { parseProcedureAdvice } from '@/lib/procedureAdvice';
 import type { PrescriptionPrintLanguage } from '@/lib/prescriptionPrintLanguage';
 import { extractDoctorSpecialty } from '@/hooks/useDoctors';
 import { useQuery } from 'convex/react';
@@ -249,6 +252,24 @@ export function usePrescriptionForm() {
 
   // Live doctor fee settings from Convex (synced with /admin/settings)
   const liveDoctors = useQuery(api.doctors.list, {});
+  const visitCategoryFeesSetting = useQuery(api.clinic_settings.getByKey, { key: 'visit_category_fees' });
+  const customTranslationsSetting = useQuery(api.clinic_settings.getByKey, { key: 'custom_translations' });
+
+  useEffect(() => {
+    if (visitCategoryFeesSetting && typeof visitCategoryFeesSetting === 'object') {
+      import('@/lib/clinicSettings').then(({ cacheVisitCategoryFees }) => {
+        cacheVisitCategoryFees(visitCategoryFeesSetting as any);
+      }).catch(() => {});
+    }
+  }, [visitCategoryFeesSetting]);
+
+  useEffect(() => {
+    if (Array.isArray(customTranslationsSetting)) {
+      import('@/lib/clinicSettings').then(({ cacheCustomTranslations }) => {
+        cacheCustomTranslations(customTranslationsSetting as any);
+      }).catch(() => {});
+    }
+  }, [customTranslationsSetting]);
 
   // Print Modal with section checkboxes and live preview
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
@@ -324,10 +345,41 @@ export function usePrescriptionForm() {
     }))
   );
   const [includeSignature, setIncludeSignature] = useState(true);
+  const [nextReadyPatient, setNextReadyPatient] = useState<any | null>(null);
+  const [movingToNextPatient, setMovingToNextPatient] = useState(false);
 
-  // Keep availableDoctors synced reactively with Convex doctors (e.g. newly added in Settings)
+  // Consultation & Billing State
+  const [isNewPatient, setIsNewPatient] = useState(true);
+  const [applyConsultationCharge, setApplyConsultationCharge] = useState(true);
+  const [procedureEntry, setProcedureEntry] = useState<{ name: string; price: string; quantity: number; date: string; surgeon?: string }>({ name: '', price: '', quantity: 1, date: '' });
+  const manualConsultationFeeRef = useRef(false);
+  const [consultationCharge, setConsultationChargeState] = useState<number>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const p = new URLSearchParams(window.location.search);
+        const qDoc = p.get('doctorName') || p.get('doctor') || p.get('doc') || localStorage.getItem('bhalme_active_doctor') || 'Dr. Nitin Bhalme';
+        return resolveDoctorFeeConfig(qDoc).firstVisit;
+      } catch {}
+    }
+    return resolveDoctorFeeConfig('Dr. Nitin Bhalme').firstVisit;
+  });
+  const setConsultationCharge = useCallback((value: number, isManual = false) => {
+    if (isManual) manualConsultationFeeRef.current = true;
+    setConsultationChargeState(value);
+  }, []);
+  const [treatmentDiscount, setTreatmentDiscount] = useState<string | number>(0);
+  const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const [currentBill, setCurrentBill] = useState<any>(null);
+  const [paymentDetails, setPaymentDetails] = useState({
+    amountPaid: 0,
+    discountPercent: 0,
+    paymentMethod: 'Cash',
+  });
+
+  // Keep availableDoctors and default consultation fee synced reactively with Convex doctors & settings
   useEffect(() => {
     if (!liveDoctors || liveDoctors.length === 0) return;
+    cacheLiveDoctorFees(liveDoctors);
     const active = liveDoctors
       .filter((d: any) => d.status !== 'INACTIVE')
       .map((d: any) => ({
@@ -337,33 +389,11 @@ export function usePrescriptionForm() {
     if (active.length > 0) {
       setAvailableDoctors(active);
     }
-  }, [liveDoctors]);
-  const [nextReadyPatient, setNextReadyPatient] = useState<any | null>(null);
-  const [movingToNextPatient, setMovingToNextPatient] = useState(false);
-
-  // Consultation & Billing State
-  const [isNewPatient, setIsNewPatient] = useState(true);
-  const [applyConsultationCharge, setApplyConsultationCharge] = useState(true);
-  const [procedureEntry, setProcedureEntry] = useState<{ name: string; price: string; quantity: number; date: string; surgeon?: string }>({ name: '', price: '', quantity: 1, date: '' });
-  const [consultationCharge, setConsultationCharge] = useState<number>(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const p = new URLSearchParams(window.location.search);
-        const qDoc = p.get('doctorName') || p.get('doctor') || p.get('doc') || localStorage.getItem('bhalme_active_doctor') || 'Dr. Nitin Bhalme';
-        const isGynae = qDoc.toLowerCase().includes('minal') || qDoc.toLowerCase().includes('swati');
-        return isGynae ? 200 : 400;
-      } catch {}
+    if (!manualConsultationFeeRef.current && !currentBill && !isEditMode) {
+      const feeConfig = resolveDoctorFeeConfig(selectedDoctorName, liveDoctors);
+      setConsultationChargeState(isNewPatient ? feeConfig.firstVisit : feeConfig.followupVisit);
     }
-    return 400;
-  });
-  const [treatmentDiscount, setTreatmentDiscount] = useState<string | number>(0);
-  const [showPaymentModal, setShowPaymentModal] = useState(false);
-  const [currentBill, setCurrentBill] = useState<any>(null);
-  const [paymentDetails, setPaymentDetails] = useState({
-    amountPaid: 0,
-    discountPercent: 0,
-    paymentMethod: 'Cash',
-  });
+  }, [liveDoctors, selectedDoctorName, isNewPatient, currentBill, isEditMode]);
 
   // Past Visits Dashboard & History
   const [pastVisitsList, setPastVisitsList] = useState<any[]>([]);
@@ -1213,6 +1243,7 @@ export function usePrescriptionForm() {
   // Medicine Filter & Auto-save
   const filteredMedicineOptions = useMemo(() => {
     return medicineOptions.filter((med) => {
+      if (med.is_active === false) return false;
       const doc = med.doctor_name || 'Both Doctors';
       if (selectedDoctorName === 'Dr. Nitin Bhalme') {
         return doc === 'Dr. Nitin Bhalme' || doc === 'Both Doctors';
@@ -1224,13 +1255,18 @@ export function usePrescriptionForm() {
   }, [medicineOptions, selectedDoctorName]);
 
   const autoSaveMedicineIfNew = useCallback(
-    async (medName: string, composition?: string, searchCode?: string) => {
+    async (
+      medName: string,
+      composition?: string,
+      searchCode?: string,
+      extra?: { details?: string; defaultDosage?: string }
+    ) => {
       const trimmed = (medName || '').trim();
       if (!trimmed) return;
-      const exists = medicineOptions.some(
+      const existing = medicineOptions.find(
         (m) => m.name.toLowerCase() === trimmed.toLowerCase()
       );
-      if (!exists) {
+      if (!existing) {
         try {
           const master = findMasterMedicine(trimmed);
           const finalComposition = composition?.trim() || master?.composition || '';
@@ -1238,6 +1274,9 @@ export function usePrescriptionForm() {
             name: trimmed,
             composition: finalComposition,
             search_code: searchCode?.trim().toUpperCase() || undefined,
+            description: extra?.details?.trim() || undefined,
+            default_dosage: extra?.defaultDosage?.trim() || undefined,
+            is_active: true,
             price: 0,
             quantity: 100,
             doctor_name: selectedDoctorName || master?.doctor_name || 'Both Doctors',
@@ -1249,6 +1288,40 @@ export function usePrescriptionForm() {
           }
         } catch (err) {
           console.warn('Auto-save medicine skipped:', err);
+        }
+        return;
+      }
+
+      if (extra?.details !== undefined || extra?.defaultDosage !== undefined) {
+        const nextDetails = extra.details !== undefined ? extra.details.trim() : existing.description;
+        const nextDosage = extra.defaultDosage !== undefined ? extra.defaultDosage.trim() : existing.default_dosage;
+        const nextDoctor = existing.doctor_name || selectedDoctorName || 'Both Doctors';
+        if (
+          existing.id &&
+          (nextDetails !== (existing.description || '') || nextDosage !== (existing.default_dosage || ''))
+        ) {
+          try {
+            const { updateMedicine } = await import('@/services/medicine');
+            await updateMedicine(existing.id, {
+              description: nextDetails || undefined,
+              default_dosage: nextDosage || undefined,
+              doctor_name: nextDoctor,
+            });
+            setMedicineOptions((prev) =>
+              prev.map((m) =>
+                m.id === existing.id
+                  ? {
+                      ...m,
+                      description: nextDetails || undefined,
+                      default_dosage: nextDosage || undefined,
+                      doctor_name: nextDoctor,
+                    }
+                  : m
+              )
+            );
+          } catch (err) {
+            console.warn('Update medicine details/dosage skipped:', err);
+          }
         }
       }
     },
@@ -1447,7 +1520,7 @@ export function usePrescriptionForm() {
       }
 
       setIsNewPatient(false);
-      setConsultationCharge(200);
+      setConsultationChargeState(resolveDoctorFeeConfig(pastRx.doctor_name || selectedDoctorName, liveDoctors).followupVisit);
 
       const visitDateStr = pastRx.prescription_date || 'past consultation';
       if (isGynaeAutoFill) {
@@ -1456,7 +1529,7 @@ export function usePrescriptionForm() {
         showTemplateToast(`Loaded records from visit (${visitDateStr}) into new active prescription!`);
       }
     },
-    [autoPopulateAntenatalFromPastRx, loadClinicalEntries, todayDate]
+    [autoPopulateAntenatalFromPastRx, loadClinicalEntries, todayDate, selectedDoctorName, liveDoctors]
   );
 
   // Create brand new consultation from past prescription (HealthPlix IMG_0902 flow)
@@ -1849,8 +1922,12 @@ export function usePrescriptionForm() {
         ? diagnosesList.map((d) => d.diagnosis).filter(Boolean).join(', ')
         : '');
     const finalName = templateNameInput.trim() || (diagText ? `${diagText} Protocol` : 'Prescription Template');
+    const existingMatch = savedTemplatesList.find(
+      (t) => t.name.trim().toLowerCase() === finalName.toLowerCase()
+    );
 
     const saved = saveTemplateService({
+      id: existingMatch?.id,
       name: finalName,
       diagnosis: diagText,
       category: templateCategoryInput || (isGynaeDoc ? 'Gynaecology' : 'Dermatology'),
@@ -2279,7 +2356,11 @@ export function usePrescriptionForm() {
   const getEmailModalData = useCallback((): PrescriptionEmailModalData => {
     const allComplaints = clinicalSummary(complaintsList, 'complaint', formData.cc);
     const allDiagnoses = clinicalSummary(diagnosesList, 'diagnosis', formData.de);
-    const allAdvice = [formData.advice, procedureAdvice].filter(Boolean).join('\n');
+    const parsedProcAdvice = parseProcedureAdvice(procedureAdvice);
+    const formattedProcAdvice = parsedProcAdvice.length
+      ? `Procedure Advice:\n${parsedProcAdvice.map((row) => `- ${row.name}${row.cost ? `: ₹${row.cost}` : ''}`).join('\n')}`
+      : procedureAdvice;
+    const allAdvice = [formData.advice, formattedProcAdvice].filter(Boolean).join('\n');
     const allInvestigations = [
       investigationText || formData.investigation,
       ...testsRequested.map((t) => `${t.name.toUpperCase()}${t.by_when && t.by_when !== 'Next Visit' ? ` (By: ${t.by_when})` : ''}`),
@@ -2436,7 +2517,9 @@ export function usePrescriptionForm() {
     // Open the print tab synchronously from the click so the browser does not
     // block it while the new prescription is being saved.
     const printWindow = window.open('about:blank', '_blank');
-    const includeProcedures = enabledSections?.procedure === true;
+    const includeProcedures = enabledSections
+      ? enabledSections.procedure !== false
+      : enabledPrintSections?.procedure !== false && treatmentItems.length > 0;
     const finalEnabledSections: Record<string, boolean> = {
       ...(enabledSections || enabledPrintSections),
       procedure: includeProcedures,
@@ -2454,7 +2537,6 @@ export function usePrescriptionForm() {
 
     const allComplaints = clinicalSummary(complaintsList, 'complaint', formData.cc);
     const allDiagnoses = clinicalSummary(diagnosesList, 'diagnosis', formData.de);
-    const allAdvice = [formData.advice, procedureAdvice].filter(Boolean).join('\n');
     const allInvestigations = [
       investigationText || formData.investigation,
       ...testsRequested.map((t) => `${t.name.toUpperCase()}${t.by_when && t.by_when !== 'Next Visit' ? ` (By: ${t.by_when})` : ''}`),
@@ -2482,7 +2564,7 @@ export function usePrescriptionForm() {
       treatment_done: includeProcedures
         ? treatmentItems.map(({ description, quantity }) => ({ description, quantity }))
         : [],
-      advice: formData.advice || allAdvice,
+      advice: formData.advice || '',
       procedure_advice: procedureAdvice,
       procedureAdvice: procedureAdvice,
       dr_notes: drNotes,
@@ -2692,8 +2774,9 @@ export function usePrescriptionForm() {
         if (qOpdId) setOpdVisitId(qOpdId);
         if (qDoctor) {
           setSelectedDoctorName(qDoctor);
-          const isGynae = qDoctor.toLowerCase().includes('minal') || qDoctor.toLowerCase().includes('swati');
-          setConsultationCharge(isGynae ? 200 : 400);
+          if (!manualConsultationFeeRef.current) {
+            setConsultationChargeState(resolveDoctorFeeConfig(qDoctor, liveDoctors).firstVisit);
+          }
         }
 
         if (qId) {
@@ -2861,13 +2944,28 @@ export function usePrescriptionForm() {
 
           const isGynaeDoc = (qDoctor || selectedDoctorName || '').toLowerCase().includes('minal') || (qDoctor || selectedDoctorName || '').toLowerCase().includes('swati');
 
+          const qVisitCategory = params.get('visitCategory') as VisitCategory | null;
+          const qConsultationFee = params.get('consultationFee');
+          const parsedQFee = qConsultationFee !== null && qConsultationFee !== '' ? Number(qConsultationFee) : NaN;
+          const fixedQFee = qVisitCategory
+            ? getFixedConsultationFee(qVisitCategory, visitCategoryFeesSetting?.value || getCachedVisitCategoryFees())
+            : undefined;
+          if (Number.isFinite(parsedQFee) && parsedQFee >= 0) {
+            setConsultationChargeState(parsedQFee);
+            manualConsultationFeeRef.current = true;
+          } else if (fixedQFee !== undefined) {
+            setConsultationChargeState(fixedQFee);
+            manualConsultationFeeRef.current = true;
+          } else if (qVisitCategory === 'VIP Free') {
+            setConsultationChargeState(0);
+            manualConsultationFeeRef.current = true;
+          }
+
           let patientRef = qReference;
           if (qReference) {
             try {
               const existingPatient = await getPatientByReference(qReference);
               if (existingPatient) {
-                setIsNewPatient(false);
-                setConsultationCharge(200);
                 setFormData((prev) => ({
                   ...prev,
                   patientAddress: existingPatient.address,
@@ -2886,8 +2984,6 @@ export function usePrescriptionForm() {
             try {
               const existingPatient = await getPatientByPhoneNumber(qPhone, qName || undefined);
               if (existingPatient) {
-                setIsNewPatient(false);
-                setConsultationCharge(200);
                 setFormData((prev) => ({
                   ...prev,
                   patientAddress: existingPatient.address,
@@ -2916,7 +3012,9 @@ export function usePrescriptionForm() {
               setSelectedPastVisit(pastRxList[0]);
               setPreviousPrescription(pastRxList[0]);
               setIsNewPatient(false);
-              setConsultationCharge(200);
+              if (!manualConsultationFeeRef.current) {
+                setConsultationChargeState(resolveDoctorFeeConfig(qDoctor || selectedDoctorName, liveDoctors).followupVisit);
+              }
 
               // Pre-fill latest past prescription into form with today's date in background
               handleLoadPastPrescription(pastRxList[0], true);
@@ -2979,7 +3077,7 @@ export function usePrescriptionForm() {
     setIsNewPatient,
     setRepeatPatient,
     consultationCharge,
-    setConsultationCharge,
+    setConsultationCharge: (value: number) => setConsultationCharge(value, true),
     applyConsultationCharge,
     setApplyConsultationCharge,
     procedureEntry,

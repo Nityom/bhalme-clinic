@@ -41,14 +41,15 @@ import { createPatient, getOrCreatePatient, getPatients, getPhoneRefMap, getPati
 import { Patient } from "@/types/patient";
 import { PatientSearchIndex } from "@/lib/patientSearchIndex";
 import PatientRegistrationForm, { type RegistrationValues } from "@/components/PatientRegistrationForm";
-import { VisitCategoryBadge, VisitCategorySelect } from "@/components/VisitCategory";
-import { type VisitCategory, getFixedConsultationFee, ONLINE_CONSULTATION_FEE, VIP_CONSULTATION_FEE } from "@/convex/visitCategory";
+import { VisitCategoryBadge, VisitCategorySelect, useVisitCategoryFees } from "@/components/VisitCategory";
+import { type VisitCategory, getFixedConsultationFee } from "@/convex/visitCategory";
 import PatientManagementModal from "@/components/PatientManagementModal";
 import PatientSearchInput from "@/components/PatientSearchInput";
 import { getPrescriptionsByPatient } from "@/services/prescription";
 import { getBillByPrescriptionId } from "@/services/bills";
 import { formatDate } from "@/lib/utils";
 import { cacheLiveDoctorFees } from "@/config/hospital";
+import { cacheVisitCategoryFees } from "@/lib/clinicSettings";
 import { isShillpaDoctor } from "@/lib/doctorColors";
 import { printTokenSlip } from "@/lib/printTokenSlip";
 import { normalizeOpdStatus, type OPDQueueStatus } from "@/services/opdQueue";
@@ -442,11 +443,17 @@ export default function OPDManagementPage() {
       : "skip"
   );
   const liveDoctors = useQuery(api.doctors.list, {});
+  const visitCategoryFeesSetting = useQuery(api.clinic_settings.getByKey, { key: "visit_category_fees" });
   useEffect(() => {
     if (liveDoctors && liveDoctors.length > 0) {
       cacheLiveDoctorFees(liveDoctors);
     }
   }, [liveDoctors]);
+  useEffect(() => {
+    if (visitCategoryFeesSetting?.value) {
+      cacheVisitCategoryFees(visitCategoryFeesSetting.value);
+    }
+  }, [visitCategoryFeesSetting]);
   const allBills = useQuery(api.bills.list, { startDate: todayStr });
   const updateAppointmentMutation = useMutation(api.appointments.update);
 
@@ -465,6 +472,16 @@ export default function OPDManagementPage() {
   const removeOpdQueueMutation = useMutation(api.opd_queue.remove);
   const syncLocalOpdQueueMutation = useMutation(api.opd_queue.syncLocalItems);
   const clearOpdQueueMutation = useMutation(api.opd_queue.clearAll);
+  const setStarredMutation = useMutation(api.opd_queue.setStarred);
+  const updateVisitCategoryMutation = useMutation(api.opd_queue.updateVisitCategory);
+  const categoryFees = useVisitCategoryFees();
+  const [upgradeVisitItem, setUpgradeVisitItem] = useState<OPDQueueItem | null>(null);
+  const [upgradeCategory, setUpgradeCategory] = useState<VisitCategory>("VIP");
+  const [upgradeMethod, setUpgradeMethod] = useState<"Cash" | "UPI" | "Cash + UPI" | "">("Cash");
+  const [upgradeCash, setUpgradeCash] = useState("");
+  const [upgradeUpi, setUpgradeUpi] = useState("");
+  const [upgradeError, setUpgradeError] = useState("");
+  const [upgradingCategory, setUpgradingCategory] = useState(false);
   const syncingAppointmentIds = React.useRef(new Set<string>());
   const dismissedAppointmentIds = React.useRef(new Set<string>());
 
@@ -1032,10 +1049,10 @@ export default function OPDManagementPage() {
 
       const queuePaymentMode = values.paymentMode;
       const isExempt = queuePaymentMode === "Free / Exempt";
-      const fixedFee = getFixedConsultationFee(values.visitCategory);
+      const fixedFee = getFixedConsultationFee(values.visitCategory, categoryFees);
       const collectedAmount = isExempt ? 0 : (fixedFee ?? Math.round(Number(values.paymentAmount) * 100) / 100);
       const queuePaymentStatus = "PAID" as const;
-      const consultationDescription = `${values.visitCategory === "VIP" ? "VIP Consultation" : values.visitCategory === "Online Consultation" ? "Online Consultation" : "Consultation"} (${formData.doctor})`;
+      const consultationDescription = `${values.visitCategory === "VIP" ? "VIP Consultation" : values.visitCategory === "Emergency" ? "Emergency Consultation" : values.visitCategory === "Online Consultation" ? "Online Consultation" : "Consultation"} (${formData.doctor})`;
 
       if (existingInToday) {
         const existingPaid = paymentByVisit.get(existingInToday.id)?.paid || 0;
@@ -1313,24 +1330,124 @@ export default function OPDManagementPage() {
     });
   };
 
+  // Toggle subtle star on OPD queue visit
+  const toggleQueueStar = async (item: OPDQueueItem) => {
+    if (!item.uhid) {
+      setOperationError("Patient UHID is required before toggling star.");
+      return;
+    }
+    const nextStarred = !item.isStarred;
+    saveQueue(queue.map((q) => (q.id === item.id ? { ...q, isStarred: nextStarred } : q)));
+    try {
+      await setStarredMutation({
+        queueId: item.id,
+        reference: item.uhid,
+        isStarred: nextStarred,
+      });
+    } catch (err) {
+      console.warn("Could not toggle star:", err);
+      saveQueue(queue.map((q) => (q.id === item.id ? { ...q, isStarred: item.isStarred } : q)));
+      setOperationError("Could not update star status. Please try again.");
+    }
+  };
+
+  const openUpgradeVisitModal = (item: OPDQueueItem) => {
+    setUpgradeVisitItem(item);
+    setUpgradeCategory(item.visitCategory || "VIP");
+    setUpgradeMethod("Cash");
+    setUpgradeCash("");
+    setUpgradeUpi("");
+    setUpgradeError("");
+  };
+
+  const handleSaveUpgradeVisitCategory = async () => {
+    if (!upgradeVisitItem) return;
+    if (!upgradeVisitItem.uhid) {
+      setUpgradeError("Patient UHID is missing for this visit.");
+      return;
+    }
+    const targetFee = getFixedConsultationFee(upgradeCategory, categoryFees);
+    const requiresMethod = upgradeCategory === "VIP" || upgradeCategory === "Emergency";
+    const resolvedMethod =
+      upgradeCategory === "Online Consultation"
+        ? "UPI"
+        : upgradeCategory === "VIP Free"
+        ? undefined
+        : upgradeMethod || undefined;
+    if (requiresMethod && !resolvedMethod) {
+      setUpgradeError(`Select a payment method for ${upgradeCategory} (₹${targetFee ?? 0}).`);
+      return;
+    }
+    const splitPayment =
+      resolvedMethod === "Cash + UPI"
+        ? { cash: Number(upgradeCash), upi: Number(upgradeUpi) }
+        : undefined;
+    if (
+      splitPayment &&
+      targetFee &&
+      (splitPayment.cash <= 0 ||
+        splitPayment.upi <= 0 ||
+        Math.round(splitPayment.cash * 100) + Math.round(splitPayment.upi * 100) !== Math.round(targetFee * 100))
+    ) {
+      setUpgradeError(`Enter positive Cash and UPI amounts adding up to ₹${targetFee}.`);
+      return;
+    }
+    setUpgradingCategory(true);
+    setUpgradeError("");
+    try {
+      const res = await updateVisitCategoryMutation({
+        queueId: upgradeVisitItem.id,
+        reference: upgradeVisitItem.uhid,
+        visitCategory: upgradeCategory,
+        paymentMethod: resolvedMethod,
+        splitPayment,
+      });
+      const updated = queue.map((q) =>
+        q.id === upgradeVisitItem.id
+          ? {
+              ...q,
+              visitCategory: upgradeCategory,
+              consultationFee: res?.consultationFee ?? targetFee ?? q.consultationFee,
+              paymentMode:
+                upgradeCategory === "VIP Free"
+                  ? ("Free / Exempt" as const)
+                  : resolvedMethod || q.paymentMode,
+              paymentStatus:
+                res?.consultationFee && res.consultationFee > 0 ? ("PAID" as const) : q.paymentStatus,
+            }
+          : q
+      );
+      saveQueue(updated);
+      setSuccessNotification(
+        `${upgradeVisitItem.name} updated to ${upgradeCategory}${targetFee ? ` (₹${targetFee})` : ""}.`
+      );
+      setUpgradeVisitItem(null);
+    } catch (err: any) {
+      setUpgradeError(err?.message || "Could not update visit category.");
+    } finally {
+      setUpgradingCategory(false);
+    }
+  };
+
   // Check In Appointment to OPD Queue
   const handleCheckInAppointment = async (appt: any, customVitals?: typeof checkInVitals) => {
     setCheckInError("");
     const isOnline = checkInCategory === "Online Consultation";
-    const fixedFee = getFixedConsultationFee(checkInCategory);
-    const paymentMethod = isOnline ? "UPI" : checkInCategory === "VIP" ? checkInMethod || undefined : undefined;
-    if (checkInCategory === "VIP" && !paymentMethod) {
-      setCheckInError(`Choose a payment method for the ₹${VIP_CONSULTATION_FEE} VIP consultation.`);
+    const requiresUpfront = checkInCategory === "VIP" || checkInCategory === "Emergency";
+    const fixedFee = getFixedConsultationFee(checkInCategory, categoryFees);
+    const paymentMethod = isOnline ? "UPI" : requiresUpfront ? checkInMethod || undefined : undefined;
+    if (requiresUpfront && !paymentMethod) {
+      setCheckInError(`Choose a payment method for the ₹${fixedFee ?? 0} ${checkInCategory} consultation.`);
       return;
     }
     const splitPayment = paymentMethod === "Cash + UPI"
       ? { cash: Number(checkInCash), upi: Number(checkInUpi) }
       : undefined;
-    if (splitPayment && (
+    if (splitPayment && fixedFee && (
       splitPayment.cash <= 0 || splitPayment.upi <= 0 ||
-      Math.round(splitPayment.cash * 100) + Math.round(splitPayment.upi * 100) !== VIP_CONSULTATION_FEE * 100
+      Math.round(splitPayment.cash * 100) + Math.round(splitPayment.upi * 100) !== Math.round(fixedFee * 100)
     )) {
-      setCheckInError(`Enter positive Cash and UPI amounts that add up to ₹${VIP_CONSULTATION_FEE}.`);
+      setCheckInError(`Enter positive Cash and UPI amounts that add up to ₹${fixedFee}.`);
       return;
     }
     setSubmitting(true);
@@ -1442,6 +1559,18 @@ export default function OPDManagementPage() {
 
     if (item.id) {
       params.append("opdVisitId", item.id);
+    }
+
+    if (item.visitCategory) {
+      params.append("visitCategory", item.visitCategory);
+    }
+    const fixedCategoryFee = getFixedConsultationFee(item.visitCategory, categoryFees);
+    const effectiveConsultationFee =
+      fixedCategoryFee !== undefined
+        ? fixedCategoryFee
+        : item.consultationFee;
+    if (effectiveConsultationFee !== undefined && effectiveConsultationFee !== null) {
+      params.append("consultationFee", String(effectiveConsultationFee));
     }
 
     if (prescriptionId) {
@@ -2171,31 +2300,47 @@ export default function OPDManagementPage() {
                       );
                       const waitDuration = getElapsedWaitTime(item.registeredAt, item.time, effectiveStatus);
 
-                      return <tr key={item.id} className={`group transition-colors ${item.isStarred ? "bg-amber-50/60 hover:bg-amber-50" : "hover:bg-[#fbfdfb]"}`}>
+                      return <tr key={item.id} className="group transition-colors hover:bg-[#fbfdfb]">
                         <td className="px-5 py-4 text-sm tabular-nums text-[#829188]">{String(displayedQueue.length - index).padStart(2, "0")}</td>
                         <td className="px-4 py-4">
                           <div className="flex min-w-[205px] items-center justify-between gap-4">
                             <span className="min-w-0">
                               <div className="flex min-w-0 items-center gap-1.5">
                                 <button type="button" onClick={() => startBilling(item)} className="block truncate text-left text-base font-bold text-[#176e56] hover:underline" aria-label={`Open patient details for ${item.name}`}>{item.name}</button>
-                                {item.isStarred && (
-                                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-900" title="Starred OPD visit">
-                                    <Star aria-hidden="true" className="h-3.5 w-3.5 fill-amber-500 text-amber-700" />
-                                    Starred
-                                  </span>
-                                )}
                               </div>
                               {item.uhid ? (
                                 <span className="mt-1 block text-sm font-medium text-slate-500">{item.uhid}</span>
                               ) : null}
-                              <div className="mt-1"><VisitCategoryBadge category={item.visitCategory} /></div>
+                              <button
+                                type="button"
+                                onClick={() => openUpgradeVisitModal(item)}
+                                title="Click to change or upgrade visit category"
+                                className="mt-1 inline-flex items-center gap-1 rounded-md text-left hover:ring-2 hover:ring-emerald-200 transition cursor-pointer"
+                              >
+                                <VisitCategoryBadge category={item.visitCategory} />
+                              </button>
                               {item.priority !== "Normal" && (
                                 <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-xs font-bold uppercase ${item.priority === "Emergency" ? "bg-red-50 text-red-700" : "bg-amber-50 text-amber-700"}`}>
                                   {item.priority}
                                 </span>
                               )}
                             </span>
-                            <button type="button" onClick={() => openVitals(item)} title="Add or edit vitals" aria-label={`Add or edit vitals for ${item.name}`} className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-slate-200 text-slate-500 hover:bg-emerald-50 hover:text-emerald-700"><Info className="h-4 w-4" /></button>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => void toggleQueueStar(item)}
+                                title={item.isStarred ? "Remove star" : "Star visit"}
+                                aria-label={item.isStarred ? `Remove star for ${item.name}` : `Star visit for ${item.name}`}
+                                className={`grid h-7 w-7 place-items-center rounded-md transition cursor-pointer ${
+                                  item.isStarred
+                                    ? "text-amber-500 hover:bg-amber-50/60"
+                                    : "text-slate-300 opacity-30 group-hover:opacity-100 hover:text-slate-500 hover:bg-slate-50"
+                                }`}
+                              >
+                                <Star className={`h-3.5 w-3.5 ${item.isStarred ? "fill-amber-400" : ""}`} />
+                              </button>
+                              <button type="button" onClick={() => openVitals(item)} title="Add or edit vitals" aria-label={`Add or edit vitals for ${item.name}`} className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-slate-200 text-slate-500 hover:bg-emerald-50 hover:text-emerald-700"><Info className="h-4 w-4" /></button>
+                            </div>
                           </div>
                         </td>
                         <td className="px-4 py-4">
@@ -2853,11 +2998,11 @@ export default function OPDManagementPage() {
             <div className="space-y-3 py-4">
               <VisitCategorySelect value={checkInCategory} onChange={(category) => { setCheckInCategory(category); setCheckInError(""); }} className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2" />
               {checkInCategory === "Online Consultation" && (
-                <p className="text-sm text-slate-700">Consultation fee ₹{ONLINE_CONSULTATION_FEE} · UPI</p>
+                <p className="text-sm text-slate-700">Consultation fee ₹{getFixedConsultationFee("Online Consultation", categoryFees) ?? 0} · UPI</p>
               )}
-              {checkInCategory === "VIP" && (
+              {(checkInCategory === "VIP" || checkInCategory === "Emergency") && (
                 <label className="block text-sm font-semibold text-slate-700">
-                  VIP payment method
+                  {checkInCategory} payment method (₹{getFixedConsultationFee(checkInCategory, categoryFees) ?? 0})
                   <select className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2" value={checkInMethod} onChange={(event) => setCheckInMethod(event.target.value as typeof checkInMethod)}>
                     <option value="">Choose a payment method</option>
                     <option value="Cash">Cash</option>
@@ -2866,7 +3011,7 @@ export default function OPDManagementPage() {
                   </select>
                 </label>
               )}
-              {checkInCategory === "VIP" && checkInMethod === "Cash + UPI" && (
+              {(checkInCategory === "VIP" || checkInCategory === "Emergency") && checkInMethod === "Cash + UPI" && (
                 <div className="grid grid-cols-2 gap-3">
                   {[
                     { method: "Cash", amount: checkInCash, setAmount: setCheckInCash },
@@ -3005,6 +3150,116 @@ export default function OPDManagementPage() {
               >
                 <CheckCircle2 className="w-4 h-4" />
                 {submitting ? "Assigning Token..." : "Check In & Generate Token"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {upgradeVisitItem && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="upgrade-visit-title"
+          onClick={() => setUpgradeVisitItem(null)}
+        >
+          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-md w-full p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 id="upgrade-visit-title" className="text-base font-bold text-slate-900">
+                  Update Visit Category
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {upgradeVisitItem.name} · Token #{upgradeVisitItem.token} ({upgradeVisitItem.uhid || "No UHID"})
+                </p>
+              </div>
+              <button type="button" onClick={() => setUpgradeVisitItem(null)} className="text-slate-400 hover:text-slate-700">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <VisitCategorySelect
+                label="New Visit Category"
+                value={upgradeCategory}
+                onChange={(category) => {
+                  setUpgradeCategory(category);
+                  setUpgradeError("");
+                }}
+                className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+
+              {(upgradeCategory === "VIP" || upgradeCategory === "Emergency") && (
+                <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                  <p className="text-xs font-semibold text-slate-700">
+                    Fixed Fee: ₹{getFixedConsultationFee(upgradeCategory, categoryFees) ?? 0}
+                  </p>
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Payment Method
+                    <select
+                      value={upgradeMethod}
+                      onChange={(e) => setUpgradeMethod(e.target.value as any)}
+                      className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                    >
+                      <option value="Cash">Cash</option>
+                      <option value="UPI">UPI</option>
+                      <option value="Cash + UPI">Cash + UPI</option>
+                    </select>
+                  </label>
+                  {upgradeMethod === "Cash + UPI" && (
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <label className="text-xs font-semibold text-slate-700">
+                        Cash (₹)
+                        <input
+                          type="number"
+                          min="0.01"
+                          step="0.01"
+                          value={upgradeCash}
+                          onChange={(e) => setUpgradeCash(e.target.value)}
+                          className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
+                        />
+                      </label>
+                      <label className="text-xs font-semibold text-slate-700">
+                        UPI (₹)
+                        <input
+                          type="number"
+                          min="0.01"
+                          step="0.01"
+                          value={upgradeUpi}
+                          onChange={(e) => setUpgradeUpi(e.target.value)}
+                          className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
+                        />
+                      </label>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {upgradeCategory === "Online Consultation" && (
+                <p className="text-xs font-medium text-slate-700">
+                  Consultation fee: ₹{getFixedConsultationFee("Online Consultation", categoryFees) ?? 0} · UPI
+                </p>
+              )}
+
+              {upgradeError && <p role="alert" className="text-xs font-semibold text-red-700">{upgradeError}</p>}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setUpgradeVisitItem(null)}
+                className="px-3.5 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={upgradingCategory}
+                onClick={() => void handleSaveUpgradeVisitCategory()}
+                className="px-4 py-2 rounded-lg bg-emerald-700 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
+              >
+                {upgradingCategory ? "Updating..." : "Save Category"}
               </button>
             </div>
           </div>

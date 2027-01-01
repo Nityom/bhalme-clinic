@@ -169,7 +169,7 @@ export default function PrescriptionProcedureSection({
               const checked = e.target.checked;
               setApplyConsultationCharge(checked);
               if (checked && (!consultationCharge || consultationCharge === 0)) {
-                setConsultationCharge(isNewPatient ? 400 : 200);
+                setConsultationCharge(isNewPatient ? 300 : 200);
               }
             }}
             className="mt-1 h-5 w-5 shrink-0 accent-emerald-600 cursor-pointer"

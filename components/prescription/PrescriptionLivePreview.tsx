@@ -10,6 +10,7 @@ import { hospitalConfig, getDoctorProfile } from '@/config/hospital';
 import { extractDoctorSpecialty } from '@/hooks/useDoctors';
 import { transliteratePrescriptionDisplay, transliteratePrescriptionText, type PrescriptionPrintLanguage } from '@/lib/prescriptionPrintLanguage';
 import { formatReferralEntryDisplay, parseReferralsFromLegacyFields } from '@/lib/clinicalStructuredText';
+import { parseProcedureAdvice } from '@/lib/procedureAdvice';
 
 interface PrescriptionLivePreviewProps {
   formData: {
@@ -386,16 +387,40 @@ function PrescriptionLivePreviewContent({
             </div>
           </div>
         )}
-        {procedureAdvice && (
-          <div>
-            <div className="font-bold text-black uppercase tracking-wider text-[11px]">
-              Procedure Advice / कार्यपद्धती सल्ला:
+        {procedureAdvice && (() => {
+          const rows = parseProcedureAdvice(procedureAdvice);
+          return (
+            <div>
+              <div className="font-bold text-black uppercase tracking-wider text-[11px]">
+                Procedure Advice / कार्यपद्धती सल्ला:
+              </div>
+              {rows.length > 0 ? (
+                <table className="mt-1 w-full max-w-md border-collapse border border-slate-300 text-xs">
+                  <thead>
+                    <tr className="bg-slate-50 text-left">
+                      <th className="border border-slate-300 px-2 py-1 font-bold text-slate-900">Procedure</th>
+                      <th className="w-28 border border-slate-300 px-2 py-1 text-right font-bold text-slate-900">Cost (₹)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((row, idx) => (
+                      <tr key={`${row.id}-${idx}`}>
+                        <td className="border border-slate-300 px-2 py-1 font-medium text-slate-800">{row.name}</td>
+                        <td className="border border-slate-300 px-2 py-1 text-right font-semibold tabular-nums text-slate-900">
+                          {row.cost ? `₹${row.cost}` : '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : (
+                <div className="text-slate-800 font-medium whitespace-pre-line mt-0.5">
+                  {procedureAdvice}
+                </div>
+              )}
             </div>
-            <div className="text-slate-800 font-medium whitespace-pre-line mt-0.5">
-              {procedureAdvice}
-            </div>
-          </div>
-        )}
+          );
+        })()}
         {allInvestigations && (
           <div className="text-slate-900 font-bold mt-1">
             <span className="font-extrabold mr-1.5">चाचणी / Investigation Advice:</span>

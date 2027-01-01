@@ -233,6 +233,14 @@ export default function PrescriptionMasterTemplateModals({
                   placeholder="e.g. Knee OA Standard Protocol"
                   className="w-full p-2.5 border border-slate-300 rounded-lg font-bold text-slate-800 focus:ring-1 focus:ring-purple-500 outline-none"
                 />
+                {templateNameInput.trim() &&
+                  savedTemplatesList.some(
+                    (t) => t.name.trim().toLowerCase() === templateNameInput.trim().toLowerCase()
+                  ) && (
+                    <p className="mt-1 text-[11px] font-semibold text-amber-700">
+                      Matches an existing template — saving will replace it.
+                    </p>
+                  )}
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -304,7 +312,12 @@ export default function PrescriptionMasterTemplateModals({
                   onClick={onSaveTemplate}
                   className="px-5 py-2 bg-purple-700 hover:bg-purple-800 text-white rounded-lg font-bold shadow-xs transition cursor-pointer"
                 >
-                  Save Template
+                  {templateNameInput.trim() &&
+                  savedTemplatesList.some(
+                    (t) => t.name.trim().toLowerCase() === templateNameInput.trim().toLowerCase()
+                  )
+                    ? 'Replace Template'
+                    : 'Save Template'}
                 </button>
               </div>
             </div>

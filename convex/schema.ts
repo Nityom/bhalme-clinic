@@ -177,6 +177,8 @@ export default defineSchema({
     quantity_per_strip: v.optional(v.number()),
     doctor_name: v.optional(v.string()),
     search_code: v.optional(v.string()),
+    default_dosage: v.optional(v.string()),
+    is_active: v.optional(v.boolean()),
   }).index("by_name", ["name"]),
 
   inventory: defineTable({
@@ -863,5 +865,11 @@ export default defineSchema({
     fields: v.optional(v.record(v.string(), v.string())),
     updated_at: v.number(),
   }).index("by_memory_key", ["memory_key"]),
+
+  clinic_settings: defineTable({
+    key: v.string(),
+    value: v.any(),
+    updated_at: v.number(),
+  }).index("by_key", ["key"]),
 });
 

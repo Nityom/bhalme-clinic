@@ -545,14 +545,33 @@ export const search = query({
                 .take(limit);
             addRows(byPhone);
             if (results.length > 0) return await attachLastVisits(results);
-        } else if (digits.length >= 2 && digits.length === rawTerm.replace(/[\s+-]/g, "").length) {
-            const phonePrefix = await ctx.db
-                .query("patients")
-                .withIndex("by_phone", (q) =>
-                    q.gte("phone_number", digits).lt("phone_number", `${digits}\uffff`)
-                )
-                .take(limit);
-            addRows(phonePrefix);
+        } else if (digits.length >= 1 && digits.length === rawTerm.replace(/[\s+-]/g, "").length) {
+            if (digits.length <= 6) {
+                const candidateRefs = Array.from(new Set([
+                    `${PATIENT_REFERENCE_PREFIX}${digits.padStart(4, "0")}`,
+                    `${PATIENT_REFERENCE_PREFIX}${digits}`,
+                ]));
+                for (const ref of candidateRefs) {
+                    const exactById = await ctx.db.query("patients")
+                        .withIndex("by_reference", (q) => q.eq("reference_number", ref)).first();
+                    if (exactById) addRows([exactById]);
+                }
+                const prefixRef = `${PATIENT_REFERENCE_PREFIX}${digits}`;
+                const refPrefixMatches = await ctx.db.query("patients")
+                    .withIndex("by_reference", (q) =>
+                        q.gte("reference_number", prefixRef).lt("reference_number", `${prefixRef}\uffff`)
+                    ).take(limit);
+                addRows(refPrefixMatches);
+            }
+            if (digits.length >= 2) {
+                const phonePrefix = await ctx.db
+                    .query("patients")
+                    .withIndex("by_phone", (q) =>
+                        q.gte("phone_number", digits).lt("phone_number", `${digits}\uffff`)
+                    )
+                    .take(limit);
+                addRows(phonePrefix);
+            }
             if (results.length >= limit) return await attachLastVisits(results);
         }
 

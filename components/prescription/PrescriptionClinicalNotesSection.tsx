@@ -11,6 +11,11 @@ import PrescriptionEntryDetails from './PrescriptionEntryDetails';
 import PrescriptionTypingSuggestions from './PrescriptionTypingSuggestions';
 import { usePrescriptionTransliteration } from './usePrescriptionTransliteration';
 import {
+  parseProcedureAdvice,
+  serializeProcedureAdvice,
+  type ProcedureAdviceRow,
+} from '@/lib/procedureAdvice';
+import {
   getSectionCustomTemplates,
   saveSectionCustomTemplate,
   fetchSectionTemplatesFromConvex,
@@ -106,6 +111,7 @@ export function parseTestsFromTemplate(val: any): Array<{ id: string; name: stri
 }
 
 interface PrescriptionClinicalNotesSectionProps {
+  dentalProcedures?: Array<{ id?: number | string; name: string; price?: number }>;
   procedureAdvice: string;
   setProcedureAdvice: React.Dispatch<React.SetStateAction<string>>;
   advice: string;
@@ -136,6 +142,7 @@ interface PrescriptionClinicalNotesSectionProps {
 }
 
 export default function PrescriptionClinicalNotesSection({
+  dentalProcedures = [],
   procedureAdvice,
   setProcedureAdvice,
   advice,
@@ -506,10 +513,14 @@ export default function PrescriptionClinicalNotesSection({
 
   return (
     <div className="divide-y divide-slate-100">
-      <ClinicalNoteField fieldKey="procedure_advice" templateKey="procedure_done" title="Procedure Advice"
+      <ProcedureAdviceTableField
         titlePrefix={titlePrefix}
-        value={procedureAdvice} onChange={setProcedureAdvice} placeholder="Add procedure advice"
-        category={docCategory} onRestore={onRestorePreviousNote} />
+        value={procedureAdvice}
+        onChange={setProcedureAdvice}
+        dentalProcedures={dentalProcedures}
+        category={docCategory}
+        onRestore={onRestorePreviousNote}
+      />
       <PrescriptionFieldRow title="Advice" htmlFor="rx-general-advice">
           {/* Right Pill/Box: Actions + Input + Clear */}
           <div className="relative flex-1 min-h-[42px] px-3 py-1.5 rounded-xl border border-slate-200 bg-white flex items-center gap-2 shadow-2xs focus-within:border-emerald-500 focus-within:ring-1 focus-within:ring-emerald-500 transition">
@@ -825,6 +836,240 @@ export default function PrescriptionClinicalNotesSection({
         </React.Fragment>
       ))}
     </div>
+  );
+}
+
+function ProcedureAdviceTableField({
+  titlePrefix,
+  value,
+  onChange,
+  dentalProcedures,
+  category,
+  onRestore,
+}: {
+  titlePrefix?: React.ReactNode;
+  value: string;
+  onChange: (value: string) => void;
+  dentalProcedures: Array<{ id?: number | string; name: string; price?: number }>;
+  category: string;
+  onRestore?: (key: string) => void;
+}) {
+  const listId = React.useId();
+  const [newName, setNewName] = useState('');
+  const [newCost, setNewCost] = useState('');
+  const rows = useMemo(() => parseProcedureAdvice(value), [value]);
+
+  const commitRows = (nextRows: ProcedureAdviceRow[]) => {
+    onChange(serializeProcedureAdvice(nextRows));
+  };
+
+  const handleProcedureNameSelect = (val: string) => {
+    setNewName(val);
+    const matched = dentalProcedures.find(
+      (p) => p.name.trim().toLowerCase() === val.trim().toLowerCase()
+    );
+    if (matched && matched.price !== undefined && !newCost) {
+      setNewCost(String(matched.price));
+    }
+  };
+
+  const handleAddRow = () => {
+    const cleanName = newName.trim();
+    const cleanCost = newCost.trim();
+    if (!cleanName && !cleanCost) return;
+    const matched = dentalProcedures.find(
+      (p) => p.name.trim().toLowerCase() === cleanName.toLowerCase()
+    );
+    const resolvedCost =
+      cleanCost || (matched && matched.price !== undefined ? String(matched.price) : '');
+    commitRows([...rows, { id: `pa_${Date.now()}`, name: cleanName, cost: resolvedCost }]);
+    setNewName('');
+    setNewCost('');
+  };
+
+  return (
+    <PrescriptionFieldRow
+      title="Procedure Advice"
+      titlePrefix={titlePrefix}
+      actions={
+        <>
+          <SectionTemplatePicker
+            sectionKey="procedure_done"
+            sectionTitle="Procedure Advice"
+            currentValue={value}
+            category={category}
+            align="left"
+            onApplyPreset={(preset) => {
+              if (typeof preset === 'string') {
+                onChange(preset);
+              } else if (Array.isArray(preset)) {
+                commitRows(
+                  preset.map((item: any, idx: number) => ({
+                    id: `pa_${idx}_${Date.now()}`,
+                    name: String(item?.name || item?.description || '').trim(),
+                    cost:
+                      item?.cost !== undefined && item?.cost !== null
+                        ? String(item.cost)
+                        : item?.price !== undefined && item?.price !== null
+                        ? String(item.price)
+                        : '',
+                  }))
+                );
+              } else if (preset && typeof preset === 'object') {
+                const name = String(preset.name || '').trim();
+                const cost =
+                  preset.cost !== undefined
+                    ? String(preset.cost)
+                    : preset.price !== undefined
+                    ? String(preset.price)
+                    : '';
+                if (name) {
+                  commitRows([...rows, { id: `pa_${Date.now()}`, name, cost }]);
+                }
+              }
+            }}
+          />
+          {onRestore && (
+            <button
+              type="button"
+              onClick={() => onRestore('procedure_advice')}
+              title="Restore previous Procedure Advice"
+              className="rounded p-1 hover:bg-emerald-50 hover:text-emerald-700"
+            >
+              <Undo2 className="size-3.5" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => onChange('')}
+            title="Clear Procedure Advice"
+            className="rounded p-1 hover:bg-rose-50 hover:text-rose-700"
+          >
+            <Trash2 className="size-3.5" />
+          </button>
+        </>
+      }
+    >
+      <div className="w-full overflow-hidden rounded-lg border border-slate-200 bg-white">
+        <datalist id={listId}>
+          {dentalProcedures.map((proc, idx) => (
+            <option key={`${proc.name}-${idx}`} value={proc.name} />
+          ))}
+        </datalist>
+        <table className="w-full border-collapse text-xs">
+          <thead>
+            <tr className="border-b border-slate-200 bg-slate-50 text-left text-[11px] font-bold uppercase tracking-wider text-slate-600">
+              <th className="px-2.5 py-1.5">Procedure Name</th>
+              <th className="w-32 border-l border-slate-200 px-2.5 py-1.5">Cost (₹)</th>
+              <th className="w-10 border-l border-slate-200 px-1.5 py-1.5 text-center" />
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {rows.map((row, idx) => (
+              <tr key={`${row.id}-${idx}`} className="hover:bg-slate-50/70">
+                <td className="p-0">
+                  <input
+                    type="text"
+                    aria-label="Advised procedure name"
+                    value={row.name}
+                    list={listId}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      const matched = dentalProcedures.find(
+                        (p) => p.name.trim().toLowerCase() === val.trim().toLowerCase()
+                      );
+                      const next = rows.map((r, rIdx) =>
+                        rIdx === idx
+                          ? {
+                              ...r,
+                              name: val,
+                              cost: !r.cost && matched?.price !== undefined ? String(matched.price) : r.cost,
+                            }
+                          : r
+                      );
+                      commitRows(next);
+                    }}
+                    placeholder="Procedure name"
+                    className="h-8 w-full bg-transparent px-2.5 text-xs font-medium text-slate-800 outline-none focus:bg-emerald-50/40"
+                  />
+                </td>
+                <td className="border-l border-slate-200 p-0">
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    aria-label="Advised procedure cost"
+                    value={row.cost}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      const next = rows.map((r, rIdx) => (rIdx === idx ? { ...r, cost: val } : r));
+                      commitRows(next);
+                    }}
+                    placeholder="₹"
+                    className="h-8 w-full bg-transparent px-2.5 text-xs font-semibold tabular-nums text-slate-800 outline-none focus:bg-emerald-50/40"
+                  />
+                </td>
+                <td className="border-l border-slate-200 text-center">
+                  <button
+                    type="button"
+                    onClick={() => commitRows(rows.filter((_, rIdx) => rIdx !== idx))}
+                    title="Remove row"
+                    className="inline-flex rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </td>
+              </tr>
+            ))}
+            <tr className="bg-slate-50/40">
+              <td className="p-0">
+                <input
+                  type="text"
+                  aria-label="Add advised procedure"
+                  value={newName}
+                  list={listId}
+                  onChange={(e) => handleProcedureNameSelect(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddRow();
+                    }
+                  }}
+                  placeholder="Add procedure name..."
+                  className="h-8 w-full bg-transparent px-2.5 text-xs text-slate-800 outline-none placeholder:text-slate-400 focus:bg-emerald-50/40"
+                />
+              </td>
+              <td className="border-l border-slate-200 p-0">
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  aria-label="Add advised procedure cost"
+                  value={newCost}
+                  onChange={(e) => setNewCost(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddRow();
+                    }
+                  }}
+                  placeholder="Cost (₹)"
+                  className="h-8 w-full bg-transparent px-2.5 text-xs tabular-nums text-slate-800 outline-none placeholder:text-slate-400 focus:bg-emerald-50/40"
+                />
+              </td>
+              <td className="border-l border-slate-200 text-center">
+                <button
+                  type="button"
+                  onClick={handleAddRow}
+                  disabled={!newName.trim() && !newCost.trim()}
+                  className="px-1.5 py-1 text-[11px] font-bold text-emerald-700 hover:bg-emerald-50 rounded disabled:opacity-30"
+                >
+                  Add
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </PrescriptionFieldRow>
   );
 }
 

@@ -16,6 +16,8 @@ export default function AddMedicinePage() {
     description: '',
     doctor_name: 'Both Doctors',
     search_code: '',
+    default_dosage: '',
+    is_active: true,
   });
   const [treatFirstWordAsCode, setTreatFirstWordAsCode] = useState<boolean>(false);
 
@@ -88,6 +90,8 @@ export default function AddMedicinePage() {
         company: (formData.company || '').trim(),
         description: (formData.description || '').trim(),
         doctor_name: formData.doctor_name || 'Both Doctors',
+        default_dosage: (formData.default_dosage || '').trim(),
+        is_active: formData.is_active !== false,
       };
 
       if (editMode && editingMedicine?.id) {
@@ -131,6 +135,8 @@ export default function AddMedicinePage() {
       company: medicine.company || '',
       description: medicine.description || '',
       doctor_name: medicine.doctor_name || 'Both Doctors',
+      default_dosage: medicine.default_dosage || '',
+      is_active: medicine.is_active !== false,
     });
     setTreatFirstWordAsCode(false);
     setEditMode(true);
@@ -147,6 +153,8 @@ export default function AddMedicinePage() {
       company: '',
       description: '',
       doctor_name: 'Both Doctors',
+      default_dosage: '',
+      is_active: true,
     });
     setTreatFirstWordAsCode(false);
     setError('');
@@ -175,12 +183,35 @@ export default function AddMedicinePage() {
   });
 
   const sortedMedicines = [...filteredMedicines].sort((a: Medicine, b: Medicine) => {
+    const aInactive = a.is_active === false ? 1 : 0;
+    const bInactive = b.is_active === false ? 1 : 0;
+    if (aInactive !== bInactive) return aInactive - bInactive;
     const valueA = (a[sortField] || '').toString().toLowerCase();
     const valueB = (b[sortField] || '').toString().toLowerCase();
     return sortDirection === 'asc'
       ? valueA.localeCompare(valueB)
       : valueB.localeCompare(valueA);
   });
+
+  const handleToggleActive = async (medicine: Medicine) => {
+    const nextActive = medicine.is_active === false;
+    try {
+      await updateMedicine(medicine.id || `master_med_toggle_${medicine.name}`, {
+        name: medicine.name,
+        composition: medicine.composition,
+        description: medicine.description,
+        company: medicine.company,
+        doctor_name: medicine.doctor_name,
+        search_code: medicine.search_code,
+        default_dosage: medicine.default_dosage,
+        is_active: nextActive,
+      });
+      await fetchMedicines();
+    } catch (err) {
+      console.error('Failed to toggle medicine status:', err);
+      setError('Failed to update medicine active status.');
+    }
+  };
 
   const totalPages = Math.ceil(sortedMedicines.length / pageSize) || 1;
   const startIndex = (currentPage - 1) * pageSize;
@@ -361,18 +392,49 @@ export default function AddMedicinePage() {
                 </div>
 
                 <div>
-                  <label htmlFor="description" className="block text-sm font-semibold text-gray-700 mb-1.5">
-                    Notes / Category (Optional)
+                  <label htmlFor="default_dosage" className="block text-sm font-semibold text-gray-700 mb-1.5">
+                    Default Dosage (Optional)
                   </label>
                   <input
                     type="text"
+                    id="default_dosage"
+                    name="default_dosage"
+                    value={formData.default_dosage || ''}
+                    onChange={handleChange}
+                    className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:bg-white transition font-mono text-sm"
+                    placeholder="e.g. 1-0-1, 0-0-1, 1-1-1"
+                  />
+                  <p className="text-xs text-gray-500 mt-1">Auto-fills Dosage whenever this medicine is added in Prescription</p>
+                </div>
+
+                <div>
+                  <label htmlFor="description" className="block text-sm font-semibold text-gray-700 mb-1.5">
+                    Details (Doctor Reference — Not Printed on Rx)
+                  </label>
+                  <textarea
                     id="description"
                     name="description"
                     value={formData.description || ''}
                     onChange={handleChange}
-                    className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:bg-white transition"
-                    placeholder="e.g. Tablet, Capsule, Painkiller, Antibiotic"
+                    rows={3}
+                    className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:bg-white transition text-sm"
+                    placeholder="Clinical notes, indications, contraindications, or usage details for doctor reference"
                   />
+                </div>
+
+                <div>
+                  <label className="flex items-center justify-between gap-3 px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl cursor-pointer select-none">
+                    <div>
+                      <span className="block text-sm font-semibold text-gray-800">Active Medicine</span>
+                      <span className="block text-xs text-gray-500">Inactive medicines appear at the bottom and stay hidden in prescriptions</span>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={formData.is_active !== false}
+                      onChange={(e) => setFormData((prev) => ({ ...prev, is_active: e.target.checked }))}
+                      className="h-4 w-4 accent-emerald-600 rounded"
+                    />
+                  </label>
                 </div>
 
                 <div className="flex justify-between items-center pt-2">
@@ -528,8 +590,9 @@ export default function AddMedicinePage() {
                       <tbody className="bg-white divide-y divide-gray-100 text-sm">
                         {paginatedMedicines.map((medicine, idx) => {
                           const docName = medicine.doctor_name || 'Both Doctors';
+                          const isInactive = medicine.is_active === false;
                           return (
-                            <tr key={medicine.id || idx} className="hover:bg-emerald-50/40 transition">
+                            <tr key={medicine.id || idx} className={`transition ${isInactive ? 'bg-gray-50/80 opacity-65' : 'hover:bg-emerald-50/40'}`}>
                               <td className="px-5 py-3.5">
                                 <div className="flex items-center gap-2 flex-wrap">
                                   {(() => {
@@ -547,11 +610,21 @@ export default function AddMedicinePage() {
                                       </>
                                     );
                                   })()}
+                                  {medicine.default_dosage && (
+                                    <span className="inline-flex items-center px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 font-mono text-[11px] font-bold">
+                                      {medicine.default_dosage}
+                                    </span>
+                                  )}
+                                  {isInactive && (
+                                    <span className="inline-flex items-center px-2 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px] font-bold uppercase">
+                                      Inactive
+                                    </span>
+                                  )}
                                 </div>
                                 {medicine.description && (
-                                  <span className="inline-block text-[11px] font-medium bg-gray-100 text-gray-600 px-2 py-0.5 rounded mt-1">
+                                  <p className="text-[11px] font-medium bg-gray-100 text-gray-700 px-2 py-1 rounded mt-1 whitespace-pre-wrap">
                                     {medicine.description}
-                                  </span>
+                                  </p>
                                 )}
                               </td>
                               <td className="px-5 py-3.5 whitespace-nowrap">
@@ -585,6 +658,18 @@ export default function AddMedicinePage() {
                               </td>
                               <td className="px-5 py-3.5 text-right font-medium">
                                 <div className="flex items-center justify-end gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleToggleActive(medicine)}
+                                    className={`px-2 py-1 rounded-md text-[11px] font-semibold border transition cursor-pointer ${
+                                      isInactive
+                                        ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
+                                    }`}
+                                    title={isInactive ? 'Activate medicine' : 'Mark medicine inactive'}
+                                  >
+                                    {isInactive ? 'Activate' : 'Deactivate'}
+                                  </button>
                                   <button
                                     onClick={() => handleEdit(medicine)}
                                     className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 transition"

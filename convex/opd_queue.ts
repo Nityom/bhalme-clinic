@@ -1,5 +1,7 @@
 import { saveOpdBill } from "./patient_management";
 import { getFixedConsultationFee, visitCategoryValidator } from "./visitCategory";
+import { getVisitCategoryFeeOverrides } from "./clinic_settings";
+import { nextInvoiceNumber } from "./invoiceNumber";
 import { normalizePatientReference } from "./patientReference";
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
@@ -533,6 +535,151 @@ export const setStarred = mutation({
   },
 });
 
+export const updateVisitCategory = mutation({
+  args: {
+    queueId: v.string(),
+    reference: v.string(),
+    visitCategory: visitCategoryValidator,
+    paymentMethod: v.optional(v.union(v.literal("Cash"), v.literal("UPI"), v.literal("Cash + UPI"))),
+    splitPayment: v.optional(v.object({ cash: v.number(), upi: v.number() })),
+  },
+  handler: async (ctx, { queueId, reference, visitCategory, paymentMethod, splitPayment }) => {
+    const visit = await ctx.db.query("opd_queue")
+      .withIndex("by_queue_id", (q) => q.eq("queue_id", queueId)).first();
+    if (!visit || !reference.trim() || normalizePatientReference(visit.uhid) !== normalizePatientReference(reference)) {
+      throw new Error("OPD visit not found for this patient.");
+    }
+
+    const feeOverrides = await getVisitCategoryFeeOverrides(ctx);
+    const fixedFee = getFixedConsultationFee(visitCategory, feeOverrides);
+    const isOnline = visitCategory === "Online Consultation";
+    const isVipFree = visitCategory === "VIP Free";
+    const requiresFixedFee = fixedFee !== undefined;
+
+    if (isOnline && ((paymentMethod && paymentMethod !== "UPI") || splitPayment)) {
+      throw new Error("Online consultations must be paid by UPI.");
+    }
+
+    const opdBill = (await ctx.db.query("bills").order("desc").collect()).find(
+      (b) => b.prescription_id === `OPD_VISIT:${queueId}` && normalizePatientReference(b.reference_number) === normalizePatientReference(reference)
+    );
+
+    const alreadyPaid = opdBill ? Math.max(0, Number(opdBill.paid_amount || 0)) : 0;
+    const targetFee = isVipFree ? 0 : fixedFee;
+    const delta = targetFee !== undefined ? Math.round((targetFee - alreadyPaid) * 100) / 100 : 0;
+
+    if (splitPayment) {
+      const cashPaise = Math.round(splitPayment.cash * 100);
+      const upiPaise = Math.round(splitPayment.upi * 100);
+      if (
+        paymentMethod !== "Cash + UPI" ||
+        !Number.isSafeInteger(cashPaise) || !Number.isSafeInteger(upiPaise) ||
+        cashPaise <= 0 || upiPaise <= 0 ||
+        (cashPaise + upiPaise) !== Math.round(delta * 100)
+      ) {
+        throw new Error(`Cash and UPI must add up to ₹${delta}.`);
+      }
+    } else if (paymentMethod === "Cash + UPI") {
+      throw new Error("Enter both Cash and UPI amounts.");
+    }
+
+    if (opdBill) {
+      if (targetFee !== undefined) {
+        if (alreadyPaid > targetFee) {
+          throw new Error(`Already paid ₹${alreadyPaid} exceeds ₹${targetFee}. Reverse payment before downgrading.`);
+        }
+        const items = Array.isArray(opdBill.items) ? opdBill.items.map((it: any) => ({ ...it })) : [];
+        const consultIdx = items.findIndex((it: any) => it.item_type === "consultation");
+        const label =
+          visitCategory === "Emergency" ? `Emergency Consultation (${visit.doctor})`
+          : visitCategory === "VIP" ? `VIP Consultation (${visit.doctor})`
+          : visitCategory === "Online Consultation" ? `Online Consultation (${visit.doctor})`
+          : `Consultation (${visit.doctor})`;
+        if (consultIdx >= 0) {
+          items[consultIdx] = { ...items[consultIdx], description: label, unit_price: targetFee, discount: 0, total: targetFee };
+        } else {
+          items.unshift({ description: label, quantity: 1, unit_price: targetFee, discount: 0, total: targetFee, item_type: "consultation" });
+        }
+        const newTotal = Math.round(items.reduce((sum: number, it: any) => sum + Number(it.total || 0), 0) * 100) / 100;
+        let newPaid = alreadyPaid;
+        if (delta > 0 && paymentMethod) {
+          const payments = splitPayment
+            ? [{ amount: splitPayment.cash, method: "Cash" }, { amount: splitPayment.upi, method: "UPI" }]
+            : [{ amount: delta, method: paymentMethod }];
+          const paymentDate = new Date().toISOString();
+          const existingTxns = await ctx.db.query("payment_transactions").withIndex("by_bill", (q) => q.eq("bill_id", String(opdBill._id))).collect();
+          for (const [idx, p] of payments.entries()) {
+            await ctx.db.insert("payment_transactions", {
+              bill_id: String(opdBill._id),
+              patient_id: opdBill.patient_id,
+              amount: p.amount,
+              payment_method: p.method,
+              payment_date: paymentDate,
+              receipt_number: `${opdBill.bill_number || nextInvoiceNumber(await ctx.db.query("bills").collect())}-R${existingTxns.length + idx + 1}`,
+            });
+          }
+          newPaid = Math.round((alreadyPaid + delta) * 100) / 100;
+        }
+        const balance = Math.max(0, Math.round((newTotal - newPaid) * 100) / 100);
+        await ctx.db.patch(opdBill._id, {
+          items,
+          total_amount: newTotal,
+          paid_amount: newPaid,
+          balance_amount: balance,
+          payment_status: newTotal === 0 || balance === 0 ? "PAID" : newPaid > 0 ? "PARTIAL" : "PENDING",
+        });
+      }
+    } else if (requiresFixedFee && fixedFee !== undefined && paymentMethod && delta > 0) {
+      await saveOpdBill(ctx, {
+        reference: visit.uhid,
+        patientId: visit.patientId || "",
+        visitId: queueId,
+        doctor: visit.doctor,
+        items: [{
+          description: `${isOnline ? "Online Consultation" : visitCategory === "Emergency" ? "Emergency Consultation" : "VIP Consultation"} (${visit.doctor})`,
+          quantity: 1,
+          unit_price: fixedFee,
+          discount: 0,
+          item_type: "consultation",
+        }],
+        amount: fixedFee,
+        mode: isOnline ? "UPI" : paymentMethod,
+        splitPayment,
+      });
+    }
+
+    const finalPaid = opdBill ? (delta > 0 && paymentMethod ? alreadyPaid + delta : alreadyPaid) : (requiresFixedFee && paymentMethod ? (fixedFee ?? 0) : 0);
+    const nextPaymentStatus =
+      isVipFree ? "PAID"
+      : targetFee !== undefined ? (finalPaid >= targetFee ? "PAID" : finalPaid > 0 ? "PARTIAL" : "PENDING")
+      : visit.paymentStatus;
+
+    await ctx.db.patch(visit._id, {
+      visitCategory,
+      priority: visitCategory === "Emergency" ? "Emergency" : visit.priority === "Emergency" ? "Normal" : visit.priority,
+      consultationFee: targetFee ?? visit.consultationFee,
+      paymentMode: isVipFree ? "Free / Exempt" : (paymentMethod ?? visit.paymentMode),
+      paymentStatus: nextPaymentStatus,
+      updated_at: Date.now(),
+    });
+
+    if (visit.appointmentId) {
+      try {
+        const apptId = ctx.db.normalizeId("appointments", visit.appointmentId);
+        if (apptId) {
+          await ctx.db.patch(apptId, { visitCategory, updated_at: Date.now() });
+        }
+      } catch {}
+    }
+
+    return {
+      visitCategory,
+      consultationFee: targetFee ?? visit.consultationFee ?? 0,
+      paymentStatus: nextPaymentStatus,
+    };
+  },
+});
+
 // Check-in and token assignment are one transaction, including repeated requests.
 export const checkInAppointment = mutation({
   args: {
@@ -563,13 +710,15 @@ export const checkInAppointment = mutation({
     }
     const token = String(todays.reduce((max, q) => Math.max(max, parseInt(q.token, 10) || 0), 0) + 1).padStart(2, '0');
     const category = visitCategory ?? appointment.visitCategory ?? "General";
-    if (category === "VIP" && !paymentMethod) throw new Error("Choose a payment method for the ₹500 VIP consultation.");
+    const feeOverrides = await getVisitCategoryFeeOverrides(ctx);
+    const fixedFee = getFixedConsultationFee(category, feeOverrides);
+    const requiresUpfront = category === "VIP" || category === "Emergency";
+    if (requiresUpfront && !paymentMethod) throw new Error(`Choose a payment method for the ₹${fixedFee} ${category} consultation.`);
     const isOnline = category === "Online Consultation";
     if (isOnline && ((paymentMethod && paymentMethod !== "UPI") || splitPayment)) {
       throw new Error("Online consultations must be paid by UPI.");
     }
-    const mode = isOnline ? "UPI" : category === "VIP" ? paymentMethod : undefined;
-    const fixedFee = getFixedConsultationFee(category);
+    const mode = isOnline ? "UPI" : requiresUpfront ? paymentMethod : undefined;
     const { id, ...rest } = item;
     const isVipFree = category === "VIP Free";
     await ctx.db.insert('opd_queue', {
@@ -592,7 +741,7 @@ export const checkInAppointment = mutation({
         visitId: id,
         doctor: rest.doctor,
         items: [{
-          description: `${isOnline ? "Online Consultation" : "VIP Consultation"} (${rest.doctor})`,
+          description: `${isOnline ? "Online Consultation" : category === "Emergency" ? "Emergency Consultation" : "VIP Consultation"} (${rest.doctor})`,
           quantity: 1,
           unit_price: fixedFee,
           discount: 0,

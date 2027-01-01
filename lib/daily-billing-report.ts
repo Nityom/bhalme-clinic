@@ -38,7 +38,39 @@ function itemPrice(item: Record<string, unknown>) {
   return "";
 }
 
+export function splitBillItemCharges(items: unknown): { consultationCharge: number; procedureCharge: number } {
+  let consultationCharge = 0;
+  let procedureCharge = 0;
+  for (const item of getBillItems(items)) {
+    const qtyRaw = Number(item.quantity ?? 1);
+    const qty = Number.isFinite(qtyRaw) && qtyRaw > 0 ? qtyRaw : 1;
+    const rawUnit = itemPrice(item);
+    const unit = typeof rawUnit === "number" ? rawUnit : 0;
+    const discountRaw = Number(item.discount ?? 0);
+    const discount = Number.isFinite(discountRaw) ? discountRaw : 0;
+    const explicitTotal = Number(item.total_price ?? item.totalPrice);
+    const lineAmount = Number.isFinite(explicitTotal)
+      ? Math.max(0, explicitTotal)
+      : Math.max(0, qty * unit - discount);
+    const itemType = String(item.item_type ?? item.itemType ?? "").trim().toLowerCase();
+    const label = String(item.description ?? item.name ?? "").trim();
+    const isConsultation =
+      itemType === "consultation" ||
+      (!itemType && /\bconsult(?:ation)?\b/i.test(label));
+    if (isConsultation) {
+      consultationCharge += lineAmount;
+    } else {
+      procedureCharge += lineAmount;
+    }
+  }
+  return {
+    consultationCharge: Math.round(consultationCharge * 100) / 100,
+    procedureCharge: Math.round(procedureCharge * 100) / 100,
+  };
+}
+
 export function billingRegisterEntry(bill: ReportBill, date: string) {
+  const { consultationCharge, procedureCharge } = splitBillItemCharges(bill.items);
   const items = getBillItems(bill.items).map((item) => {
     const name = item.description ?? item.name ?? "";
     const quantity = Number(item.quantity);
@@ -51,6 +83,8 @@ export function billingRegisterEntry(bill: ReportBill, date: string) {
     name: bill.patient_name ?? "",
     billed: bill.total_amount,
     paid: bill.paid_amount,
+    consultationCharge,
+    procedureCharge,
     discount: bill.discount_amount ?? 0,
     refund: bill.refunded_amount || 0,
     correctionReasons: bill.correction_reasons ?? [],

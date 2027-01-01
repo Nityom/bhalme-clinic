@@ -6,16 +6,18 @@ import { Printer } from "lucide-react";
 import { billingReportDate, type BillingRegisterEntry } from "@/lib/daily-billing-report";
 
 const columns = [
-  { label: "#Order", width: 11 },
-  { label: "Bill date / time (IST)", width: 10 },
-  { label: "Name", width: 16 },
+  { label: "#Order", width: 10 },
+  { label: "Bill date / time (IST)", width: 9 },
+  { label: "Name", width: 14 },
+  { label: "Consult", width: 6, amount: true },
+  { label: "Proc.", width: 6, amount: true },
   { label: "Billed", width: 6, amount: true },
   { label: "Paid", width: 6, amount: true },
-  { label: "Discount", width: 7, amount: true },
-  { label: "Refund", width: 6, amount: true },
-  { label: "Item Price", width: 7, amount: true },
-  { label: "Service Name", width: 15 },
-  { label: "Billed Doctor", width: 16 },
+  { label: "Discount", width: 6, amount: true },
+  { label: "Refund", width: 5, amount: true },
+  { label: "Item Price", width: 6, amount: true },
+  { label: "Service Name", width: 13 },
+  { label: "Billed Doctor", width: 13 },
 ];
 
 const printAmount = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 });
@@ -136,6 +138,8 @@ function BillingRegisterPrint({ entries }: { entries: BillingRegisterEntry[] }) 
                     </div>
                   ) : null}
                 </td>
+                <td rowSpan={rowSpan} className="register-amount">{printAmount.format(entry.consultationCharge)}</td>
+                <td rowSpan={rowSpan} className="register-amount">{printAmount.format(entry.procedureCharge)}</td>
                 <td rowSpan={rowSpan} className="register-amount">{printAmount.format(entry.billed)}</td>
                 <td rowSpan={rowSpan} className="register-amount">{printAmount.format(entry.paid)}</td>
                 <td rowSpan={rowSpan} className="register-amount">{printAmount.format(entry.discount)}</td>

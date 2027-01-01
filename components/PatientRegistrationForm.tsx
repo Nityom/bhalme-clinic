@@ -7,7 +7,7 @@ import { cacheLiveDoctorFees, hospitalConfig, LiveDoctorFeeRecord, resolveDoctor
 import { isShillpaDoctor, isVipeenDoctor } from '@/lib/doctorColors';
 import { getOrCreatePatient } from '@/services/patients';
 import type { Patient } from '@/types/patient';
-import { VisitCategorySelect } from "@/components/VisitCategory";
+import { VisitCategorySelect, useVisitCategoryFees } from "@/components/VisitCategory";
 import { type VisitCategory, getFixedConsultationFee } from "@/convex/visitCategory";
 import { AppointmentAddressSuggestions } from "@/components/AppointmentAddressSuggestions";
 import { appointmentDraftKey, clearAppointmentDraft, readAppointmentDraft, saveAppointmentDraft } from "@/lib/appointmentDraft";
@@ -83,6 +83,7 @@ export default function PatientRegistrationForm({ mode, patients, doctors: docto
   const [manualGender, setManualGender] = useState(false);
   const manualFeeRef = useRef(false);
   const manualDoctorRef = useRef(Boolean(restoredDraft));
+  const manualVisitCategoryRef = useRef(Boolean(restoredDraft));
   const appliedDoctorKeyRef = useRef('');
   const [date, setDate] = useState(restoredDraft?.date ?? '');
   const [time, setTime] = useState(restoredDraft?.time ?? '');
@@ -107,17 +108,24 @@ export default function PatientRegistrationForm({ mode, patients, doctors: docto
   const [vipMethod, setVipMethod] = useState<typeof paymentMethods[number]>();
   const [cashAmount, setCashAmount] = useState('');
   const [upiAmount, setUpiAmount] = useState('');
+  const categoryFees = useVisitCategoryFees();
   const isVip = values.visitCategory === 'VIP';
+  const isEmergency = values.visitCategory === 'Emergency';
+  const requiresUpfrontMethod = isVip || isEmergency;
   const isVipFree = values.visitCategory === 'VIP Free';
   const isOnline = values.visitCategory === 'Online Consultation';
-  const fixedFee = getFixedConsultationFee(values.visitCategory);
-  const paymentMode = isOnline ? 'UPI' : isVip ? vipMethod : isVipFree ? 'Free / Exempt' : values.paymentMode;
+  const fixedFee = getFixedConsultationFee(values.visitCategory, categoryFees);
+  const paymentMode = isOnline ? 'UPI' : requiresUpfrontMethod ? vipMethod : isVipFree ? 'Free / Exempt' : values.paymentMode;
   const isFree = paymentMode === 'Free / Exempt';
   const isSplit = paymentMode === splitMode;
   const [error, setError] = useState('');
   const createAppointment = useMutation(api.appointments.create);
   const recentAppointments = useQuery(api.appointments.list, mode === 'appointment' ? {} : 'skip');
   const bookedSlots = useQuery(api.appointments.getBookedSlots, mode === 'appointment' && date && values.doctor ? { date, doctor_name: values.doctor } : 'skip');
+  const phoneMatches = useQuery(
+    api.patients.search,
+    /^\d{10}$/.test(values.phone) && !patient ? { searchTerm: values.phone, limit: 5 } : 'skip'
+  );
   const patientLookupKey = patient ? String(patient.id || patient.reference_number || patient.phone_number || patient.name) : '';
   const lastVisits = useQuery(
     api.prescriptions.getLastVisitsForPatients,
@@ -151,22 +159,53 @@ export default function PatientRegistrationForm({ mode, patients, doctors: docto
   }, [mode, suggestedFee]);
 
   useEffect(() => {
-    if (!patientLookupKey || !lastVisits || manualDoctorRef.current) return;
+    if (!patientLookupKey || !lastVisits) return;
     if (appliedDoctorKeyRef.current === patientLookupKey) return;
-    const visitDoctor = lastVisits[patientLookupKey]?.doctor;
-    const resolved = resolveDoctorName(visitDoctor);
+    const visitInfo = lastVisits[patientLookupKey];
     appliedDoctorKeyRef.current = patientLookupKey;
-    if (resolved) {
-      setValues(v => (v.doctor === resolved ? v : { ...v, doctor: resolved }));
+    if (!manualDoctorRef.current) {
+      const resolved = resolveDoctorName(visitInfo?.doctor);
+      if (resolved) {
+        setValues(v => (v.doctor === resolved ? v : { ...v, doctor: resolved }));
+      }
+    }
+    if (!manualVisitCategoryRef.current && visitInfo?.visitCategory) {
+      setValues(v => (
+        v.visitCategory === visitInfo.visitCategory
+          ? v
+          : { ...v, visitCategory: visitInfo.visitCategory as VisitCategory }
+      ));
     }
   }, [patientLookupKey, lastVisits]);
   const selectPatient = (p: Patient) => {
     manualDoctorRef.current = false;
     manualFeeRef.current = false;
+    manualVisitCategoryRef.current = false;
     appliedDoctorKeyRef.current = '';
     setPatient(p);
     setValues(v => ({ ...v, name: p.name, phone: p.phone_number, age: String(p.age ?? ''), sex: p.sex as RegistrationValues['sex'], address: p.address || '' }));
   };
+  useEffect(() => {
+    if (patient || !/^\d{10}$/.test(values.phone)) return;
+    const localMatches = patients.filter(p => (p.phone_number || '').replace(/\D/g, '').slice(-10) === values.phone);
+    const remoteList: Patient[] = (phoneMatches || []).map((pt: any) => ({
+      id: String(pt._id || pt.id || ''),
+      name: pt.name || '',
+      phone_number: pt.phone_number || '',
+      age: Number(pt.age || 0),
+      sex: pt.sex || 'Male',
+      address: pt.address || '',
+      reference_number: pt.reference_number || '',
+      created_at: pt.created_at || '',
+    }));
+    const pool = localMatches.length > 0 ? localMatches : remoteList;
+    if (pool.length === 1) {
+      selectPatient(pool[0]);
+    } else if (pool.length > 1 && values.name.trim()) {
+      const byName = pool.find(p => p.name.trim().toLowerCase() === values.name.trim().toLowerCase());
+      if (byName) selectPatient(byName);
+    }
+  }, [values.phone, values.name, patient, patients, phoneMatches]);
   const isGynaeSelected = isGynaeDoctor(hospitalConfig.doctors.find(d => d.name === values.doctor));
   const input = 'mt-1.5 h-14 w-full rounded-xl border border-slate-300 bg-white px-4 text-base text-slate-900 outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-100 max-[1100px]:h-11 [@media(max-height:800px)]:h-10';
   const submit = async (e: React.FormEvent) => {
@@ -176,7 +215,7 @@ export default function PatientRegistrationForm({ mode, patients, doctors: docto
     const splitPayment = isSplit ? { cash: Number(cashAmount), upi: Number(upiAmount) } : undefined;
     if (mode === 'walkin') {
       if (!paymentMode) {
-        setError('Choose Cash, UPI, or Cash + UPI for the VIP consultation.');
+        setError(`Choose Cash, UPI, or Cash + UPI for the ${values.visitCategory} consultation.`);
         return;
       }
       if (!isFree && (!Number.isFinite(Number(paymentAmount)) || Number(paymentAmount) <= 0)) {
@@ -210,7 +249,34 @@ export default function PatientRegistrationForm({ mode, patients, doctors: docto
   };
   return <form onSubmit={submit} className="flex min-h-[650px] flex-col rounded-2xl border border-slate-200 bg-white p-8 shadow-sm max-[1100px]:min-h-0 max-[1100px]:p-6 [@media(max-height:800px)]:min-h-0 [@media(max-height:800px)]:p-4 max-[800px]:p-4">
     <div className="grid gap-7 max-[1100px]:gap-4 [@media(max-height:800px)]:gap-3">
-      <div className="grid gap-5 sm:grid-cols-2"><label className="text-sm font-semibold text-slate-700">Full Name <span className="text-red-600">*</span><PatientSearchInput value={values.name} searchType="name" required patients={patients} onChange={name => { setValues(v => ({ ...v, name })); if (patient && name !== patient.name) setPatient(null); }} onSelectPatient={selectPatient} inputClassName={`${input} !pl-10 !pr-9`} /></label><label className="text-sm font-semibold text-slate-700">Mobile Number <span className="text-red-600">*</span><PatientSearchInput value={values.phone} searchType="phone" required patients={patients} onChange={phone => { setValues(v => ({ ...v, phone: phone.replace(/\D/g, '').slice(0, 10) })); if (patient && phone !== patient.phone_number) setPatient(null); }} onSelectPatient={selectPatient} inputClassName={`${input} !pl-10 !pr-9`} /></label></div>
+      <div className="grid gap-5 sm:grid-cols-2"><label className="text-sm font-semibold text-slate-700">Full Name / UHID <span className="text-red-600">*</span><PatientSearchInput value={values.name} searchType="name" required patients={patients} onChange={name => { setValues(v => ({ ...v, name })); if (patient && name !== patient.name) setPatient(null); }} onSelectPatient={selectPatient} inputClassName={`${input} !pl-10 !pr-9`} /></label><label className="text-sm font-semibold text-slate-700">Mobile Number <span className="text-red-600">*</span><PatientSearchInput value={values.phone} searchType="phone" required patients={patients} onChange={phone => { setValues(v => ({ ...v, phone: phone.replace(/\D/g, '').slice(0, 10) })); if (patient && phone !== patient.phone_number) setPatient(null); }} onSelectPatient={selectPatient} inputClassName={`${input} !pl-10 !pr-9`} /></label></div>
+      {patient && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2 text-xs text-emerald-900">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-bold">Linked Patient</span>
+            {patient.reference_number && (
+              <span className="rounded border border-emerald-300 bg-white px-1.5 py-0.5 font-mono font-bold text-emerald-800">
+                {patient.reference_number}
+              </span>
+            )}
+            {lastVisitDate && <span>Last visit: {lastVisitDate}</span>}
+            {lastVisits?.[patientLookupKey]?.visitCategory && (
+              <span>· Past category: <strong>{lastVisits[patientLookupKey]?.visitCategory}</strong> (editable below)</span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setPatient(null);
+              manualVisitCategoryRef.current = false;
+              appliedDoctorKeyRef.current = '';
+            }}
+            className="font-semibold text-emerald-800 underline hover:text-emerald-950"
+          >
+            Unlink
+          </button>
+        </div>
+      )}
       <div className="grid gap-5 sm:grid-cols-2"><label className="text-sm font-semibold text-slate-700">Age <span className="text-red-600">*</span><input className={input} type="number" min="0" max="150" required value={values.age} onChange={e => setValues({ ...values, age: e.target.value })}/></label><label className="text-sm font-semibold text-slate-700">Gender <span className="text-red-600">*</span><select className={input} value={values.sex} onChange={e => { setManualGender(true); setValues({ ...values, sex: e.target.value as RegistrationValues['sex'] }); }}><option>Male</option><option>Female</option><option>Other</option></select></label></div>
       {mode === 'appointment' ? (
         <label className="text-sm font-semibold text-slate-700">
@@ -281,7 +347,15 @@ export default function PatientRegistrationForm({ mode, patients, doctors: docto
           })}
         </div>
       </fieldset>
-      <VisitCategorySelect value={values.visitCategory} onChange={(visitCategory) => { setVipMethod(undefined); setValues(v => ({ ...v, visitCategory })); }} className={input} />
+      <VisitCategorySelect
+        value={values.visitCategory}
+        onChange={(visitCategory) => {
+          manualVisitCategoryRef.current = true;
+          setVipMethod(undefined);
+          setValues(v => ({ ...v, visitCategory }));
+        }}
+        className={input}
+      />
       {mode === 'walkin' && (
         <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -293,7 +367,7 @@ export default function PatientRegistrationForm({ mode, patients, doctors: docto
             </div>
           </div>
           <div className="grid gap-4 sm:grid-cols-[1fr_170px] sm:items-end">
-            {!isVip && !isVipFree && !isOnline && <fieldset className="m-0 border-0 p-0">
+            {!requiresUpfrontMethod && !isVipFree && !isOnline && <fieldset className="m-0 border-0 p-0">
               <legend className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">Payment option</legend>
               <div className="flex flex-wrap gap-2">
                 {([...paymentMethods, 'Free / Exempt'] as const).map((pm) => {
@@ -342,9 +416,9 @@ export default function PatientRegistrationForm({ mode, patients, doctors: docto
               />
             </label>
           </div>
-          {isVip && (
+          {requiresUpfrontMethod && (
             <fieldset className="mt-3 border-0 p-0">
-              <legend className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">VIP payment method</legend>
+              <legend className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">{values.visitCategory} payment method</legend>
               <div className="flex flex-wrap gap-3">
                 {paymentMethods.map(method => (
                   <label key={method} className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700">

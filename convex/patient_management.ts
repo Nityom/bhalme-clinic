@@ -6,6 +6,7 @@ import { mutation, query } from './_generated/server';
 import { v, type Infer } from 'convex/values';
 import { requireBillEncounter } from './paymentValidation';
 import { getFixedConsultationFee } from './visitCategory';
+import { getVisitCategoryFeeOverrides } from './clinic_settings';
 
 async function findPatient(ctx: Pick<QueryCtx, "db">, reference: string) {
   for (const alias of getPatientReferenceAliases(reference)) {
@@ -73,7 +74,8 @@ export async function saveOpdBill(ctx: MutationCtx, a: Infer<typeof saveBillArgs
     throw new Error("Enter both amounts for a split payment.");
   }
   const consultation = items.find(i => i.item_type === 'consultation');
-  const fixedFee = getFixedConsultationFee(visit.visitCategory);
+  const feeOverrides = await getVisitCategoryFeeOverrides(ctx);
+  const fixedFee = getFixedConsultationFee(visit.visitCategory, feeOverrides);
   if (consultation && fixedFee !== undefined && consultation.total !== fixedFee) {
     throw new Error(`The ${visit.visitCategory} fee must be ₹${fixedFee}.`);
   }

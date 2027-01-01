@@ -18,6 +18,7 @@ import type * as clinicArchiveModel from "../clinicArchiveModel.js";
 import type * as clinicDate from "../clinicDate.js";
 import type * as clinicLogin from "../clinicLogin.js";
 import type * as clinicSessions from "../clinicSessions.js";
+import type * as clinic_settings from "../clinic_settings.js";
 import type * as clinical_field_memory from "../clinical_field_memory.js";
 import type * as clinical_templates from "../clinical_templates.js";
 import type * as consumables from "../consumables.js";
@@ -67,6 +68,7 @@ declare const fullApi: ApiFromModules<{
   clinicDate: typeof clinicDate;
   clinicLogin: typeof clinicLogin;
   clinicSessions: typeof clinicSessions;
+  clinic_settings: typeof clinic_settings;
   clinical_field_memory: typeof clinical_field_memory;
   clinical_templates: typeof clinical_templates;
   consumables: typeof consumables;

@@ -395,6 +395,7 @@ export default function PrescriptionSectionsContainer({ form }: PrescriptionSect
               medicineOptions={form.filteredMedicineOptions}
               prescriptionDate={form.formData.date}
               onAutoSaveMedicine={form.autoSaveMedicineIfNew}
+              doctorName={form.selectedDoctorName}
               category={doctorCategory}
               onRestorePreviousMedicines={form.restorePreviousMedicines}
               noteDraftStatus={form.currentDraft?.medicines === form.medicines
@@ -419,6 +420,7 @@ export default function PrescriptionSectionsContainer({ form }: PrescriptionSect
         return (
           <PrescriptionClinicalNotesSection
             titlePrefix={reorderHandle}
+            dentalProcedures={form.dentalProcedures}
             procedureAdvice={form.procedureAdvice}
             setProcedureAdvice={form.setProcedureAdvice}
             advice={form.formData.advice}

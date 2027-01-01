@@ -5,12 +5,16 @@ import { normalizePatientReference } from "@/convex/patientReference";
 import { getBundledDoctorSignature, resolveDoctorSignature } from '@/lib/doctorSignature';
 import { useEffect, useMemo, useState, Suspense, Fragment } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { useQuery } from 'convex/react';
+import { api } from '@/convex/_generated/api';
+import { cacheCustomTranslations } from '@/lib/clinicSettings';
 import { getPrescriptionById, getPrescriptionsByPatient, type MedicineEntry } from '@/services/prescription';
 import { getPatientByReference } from '@/services/patients';
 import { PrescriptionPrintMedicines, PrescriptionPrintPatientHeader } from '@/components/prescription/PrescriptionPrintDetails';
 import { doctorService } from '@/services/doctors';
 import { hospitalConfig, getDoctorProfile } from '@/config/hospital';
 import { transliteratePrescriptionDisplay, transliteratePrescriptionText, type PrescriptionPrintLanguage } from '@/lib/prescriptionPrintLanguage';
+import { parseProcedureAdvice } from '@/lib/procedureAdvice';
 import { formatHistoryParts, formatReferralEntryDisplay, parseReferralsFromLegacyFields, serializeReferralsToLegacyFields } from '@/lib/clinicalStructuredText';
 
 // The stationery settings use a 1300-unit page. Scale that coordinate space to A4.
@@ -122,11 +126,19 @@ function PrintPrescriptionContent() {
   const doctorNameParam = searchParams.get('doctorName') || 'Dr. Nitin Bhalme';
   const includeSigParam = searchParams.get('includeSignature') ?? searchParams.get('withSignature');
   const headerFooterParam = searchParams.get('headerFooter');
-  const includeProcedures = searchParams.get('includeProcedures') === 'true';
+  const includeProcedures = searchParams.get('includeProcedures') !== 'false';
   const fromEditor = searchParams.get('fromEditor') === 'true';
 
   const [rawPrescriptionData, setPrescriptionData] = useState<PrescriptionData | null>(null);
-  const prescriptionData = useMemo(() => transliteratePrescriptionDisplay(rawPrescriptionData, printLanguage), [rawPrescriptionData, printLanguage]);
+  const customTranslationsSetting = useQuery(api.clinic_settings.getByKey, { key: 'custom_translations' });
+  const [translationVersion, setTranslationVersion] = useState(0);
+  useEffect(() => {
+    if (Array.isArray(customTranslationsSetting?.value)) {
+      cacheCustomTranslations(customTranslationsSetting.value);
+      setTranslationVersion((v) => v + 1);
+    }
+  }, [customTranslationsSetting]);
+  const prescriptionData = useMemo(() => transliteratePrescriptionDisplay(rawPrescriptionData, printLanguage), [rawPrescriptionData, printLanguage, translationVersion]);
   const tx = (text: string) => transliteratePrescriptionText(text, printLanguage);
   const [includeSignature, setIncludeSignature] = useState<boolean>(includeSigParam !== 'false');
   const [includeHeaderFooter, setIncludeHeaderFooter] = useState<boolean>(() => {
@@ -722,12 +734,36 @@ function PrintPrescriptionContent() {
             <div className="advice-content-body">{prescriptionData.advice}</div>
           </div>
         )}
-        {prescriptionData.procedure_advice && (
-          <div style={{ marginBottom: '6px' }}>
-            <div className="advice-heading">Procedure Advice / कार्यपद्धती सल्ला:</div>
-            <div className="advice-content-body">{prescriptionData.procedure_advice}</div>
-          </div>
-        )}
+        {prescriptionData.procedure_advice && (() => {
+          const rows = parseProcedureAdvice(prescriptionData.procedure_advice);
+          return (
+            <div style={{ marginBottom: '6px' }}>
+              <div className="advice-heading">Procedure Advice / कार्यपद्धती सल्ला:</div>
+              {rows.length > 0 ? (
+                <table style={{ width: '100%', maxWidth: '420px', borderCollapse: 'collapse', marginTop: '4px', fontSize: '11px' }}>
+                  <thead>
+                    <tr style={{ backgroundColor: '#f8fafc' }}>
+                      <th style={{ border: '1px solid #cbd5e1', padding: '4px 8px', textAlign: 'left', fontWeight: 700, color: '#0f172a' }}>Procedure</th>
+                      <th style={{ border: '1px solid #cbd5e1', padding: '4px 8px', textAlign: 'right', fontWeight: 700, color: '#0f172a', width: '96px' }}>Cost (₹)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((row, idx) => (
+                      <tr key={`${row.id}-${idx}`}>
+                        <td style={{ border: '1px solid #cbd5e1', padding: '4px 8px', color: '#1e293b' }}>{row.name}</td>
+                        <td style={{ border: '1px solid #cbd5e1', padding: '4px 8px', textAlign: 'right', fontWeight: 600, color: '#0f172a' }}>
+                          {row.cost ? `₹${row.cost}` : '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : (
+                <div className="advice-content-body">{prescriptionData.procedure_advice}</div>
+              )}
+            </div>
+          );
+        })()}
         {prescriptionData.investigation && (
           <div className="marathi-item" style={{ marginTop: '6px' }}>
             <span className="marathi-label">चाचणी / Investigation Advice:</span>

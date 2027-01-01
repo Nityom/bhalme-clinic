@@ -30,7 +30,7 @@ export default function PatientSearchInput({
   onSelectPatient,
   patients = [],
   useServerSearch = false,
-  placeholder = searchType === 'phone' ? 'e.g. 9876543210' : 'Enter patient full name...',
+  placeholder = searchType === 'phone' ? 'e.g. 9876543210' : 'Enter full name or Patient ID (UHID)...',
   className = '',
   required = false,
   inputClassName = '',
@@ -91,7 +91,8 @@ export default function PatientSearchInput({
 
   // Search the patient index after typing pauses, including patients not in the
   // local list (e.g., PatientRegistrationForm inside PatientManagementModal).
-  const queryReady = !useServerSearch && isOpen && debouncedQuery.trim().length >= 2 && debouncedQuery === searchTerm;
+  const digitsOnly = debouncedQuery.trim().replace(/\D/g, '');
+  const queryReady = !useServerSearch && isOpen && (debouncedQuery.trim().length >= 2 || (searchType === 'name' && digitsOnly.length >= 1)) && debouncedQuery === searchTerm;
   const remotePatients = useQuery(api.patients.search, queryReady ? { searchTerm: debouncedQuery.trim(), limit: 20 } : 'skip');
 
   // Filter options using Hash + B+ Tree index or server results
@@ -128,6 +129,10 @@ export default function PatientSearchInput({
           if (aPhoneStarts && !bPhoneStarts) return -1;
           if (!aPhoneStarts && bPhoneStarts) return 1;
         } else {
+          const aRefMatch = (a.reference_number || '').toLowerCase().includes(query);
+          const bRefMatch = (b.reference_number || '').toLowerCase().includes(query);
+          if (aRefMatch && !bRefMatch) return -1;
+          if (!aRefMatch && bRefMatch) return 1;
           const aNameStarts = a.name?.toLowerCase().startsWith(query);
           const bNameStarts = b.name?.toLowerCase().startsWith(query);
           if (aNameStarts && !bNameStarts) return -1;

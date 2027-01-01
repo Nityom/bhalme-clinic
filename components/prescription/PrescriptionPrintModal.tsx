@@ -93,11 +93,11 @@ function PrintOptions({
     return DEFAULT_PRINT_ENABLED_SECTIONS;
   });
   const [printLanguage, setPrintLanguage] = useState<PrescriptionPrintLanguage>('en');
-  const [includeProcedures, setIncludeProcedures] = useState(false);
-  const [includeDrawing, setIncludeDrawing] = useState(false);
   const hasProcedures = Boolean(form?.treatmentItems?.length);
   const hasDrawing = Boolean(form?.drawingDataUrl);
   const baseSections = form?.enabledPrintSections || localEnabledSections;
+  const [includeProcedures, setIncludeProcedures] = useState(() => hasProcedures && baseSections?.procedure !== false);
+  const [includeDrawing, setIncludeDrawing] = useState(false);
   const [oneTimeSections, setOneTimeSections] = useState<Record<string, boolean> | null>(() =>
     form?.printDrawingOnly && hasDrawing ? drawingOnlySections(baseSections) : null,
   );

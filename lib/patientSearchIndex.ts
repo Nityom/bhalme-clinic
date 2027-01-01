@@ -314,6 +314,17 @@ export class PatientSearchIndex {
           if (collected.length >= limit) break;
         }
       }
+      if (digits.length > 0 && digits.length <= 6 && searchType !== "phone" && collected.length < limit) {
+        const paddedRef = this.byRefHash.get(`BNH${digits.padStart(4, "0")}`);
+        if (paddedRef) {
+          const idx = this.patients.indexOf(paddedRef);
+          if (idx !== -1) addIdx(idx);
+        }
+        for (const idx of this.refTree.rangePrefix(`BNH${digits}`, limit * 2)) {
+          addIdx(idx);
+          if (collected.length >= limit) break;
+        }
+      }
       if (digits.length > 0 && collected.length < limit) {
         for (const idx of this.phoneTree.rangePrefix(digits, limit * 2)) {
           addIdx(idx);

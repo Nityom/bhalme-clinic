@@ -20,7 +20,7 @@ import { useIsAdmin } from '@/hooks/use-is-admin';
 import { useDoctors } from '@/hooks/useDoctors';
 import { hospitalConfig } from '@/config/hospital';
 import { getDoctorBadgeStyle } from '@/lib/doctorColors';
-import { billingRegisterEntry, type BillingRegisterEntry } from '@/lib/daily-billing-report';
+import { billingRegisterEntry, splitBillItemCharges, type BillingRegisterEntry } from '@/lib/daily-billing-report';
 import { BillingRegisterButton, useBillingRegisterPrint } from '@/components/BillingRegisterPrint';
 import { TodayCollections } from '@/components/sales/TodayCollections';
 import { RevenueDailyCaseRegister } from '@/components/sales/RevenueDailyCaseRegister';
@@ -71,6 +71,8 @@ interface PatientSalesReport {
   total_amount: number;
   paid_amount: number;
   balance_amount: number;
+  consultation_charge: number;
+  procedure_charge: number;
   payment_status: string;
 }
 
@@ -216,6 +218,8 @@ function HistoricalSalesReport() {
             total_amount: 0,
             paid_amount: 0,
             balance_amount: 0,
+            consultation_charge: 0,
+            procedure_charge: 0,
             payment_status: '',
             bill_numbers: [],
             correction_reasons: [],
@@ -223,6 +227,7 @@ function HistoricalSalesReport() {
             notes: bill.notes,
           };
         }
+        const splitCharges = splitBillItemCharges(bill.items);
         grouped[key].registerBills?.push(billingRegisterEntry({
           ...bill, patient_name: grouped[key].patient_name, doctor_name: docName,
         }, billDate));
@@ -230,6 +235,8 @@ function HistoricalSalesReport() {
         grouped[key].total_amount += Number(bill.total_amount || 0);
         grouped[key].paid_amount += Number(bill.paid_amount || 0);
         grouped[key].balance_amount += Number(bill.balance_amount || 0);
+        grouped[key].consultation_charge += splitCharges.consultationCharge;
+        grouped[key].procedure_charge += splitCharges.procedureCharge;
         if (bill.bill_number && !grouped[key].bill_numbers?.includes(bill.bill_number)) {
           grouped[key].bill_numbers?.push(bill.bill_number);
         }
@@ -280,6 +287,8 @@ function HistoricalSalesReport() {
                         total_amount: net,
                         paid_amount: paid,
                         balance_amount: bal,
+                        consultation_charge: 0,
+                        procedure_charge: net,
                         payment_status: bal === 0 ? 'PAID' : paid > 0 ? 'PARTIAL' : 'PENDING',
                         eventTimes: [[adm.finalSettlement.billNumber, sDate, adm.dischargeTime].filter(Boolean).join(" · ")],
                         bill_numbers: adm.finalSettlement.billNumber ? [adm.finalSettlement.billNumber] : [],
@@ -315,6 +324,8 @@ function HistoricalSalesReport() {
                       total_amount: totalPeriodAdvance,
                       paid_amount: totalPeriodAdvance,
                       balance_amount: 0,
+                      consultation_charge: 0,
+                      procedure_charge: totalPeriodAdvance,
                       payment_status: 'PAID',
                       notes: `Active Inpatient Advance Deposit (${periodAdvances.length} payments)`,
                       eventTimes: periodAdvances.map((a: any) => [a.receiptNumber, a.date, a.time].filter(Boolean).join(" · ")),
@@ -420,6 +431,8 @@ function HistoricalSalesReport() {
         amount: rows.reduce((s, r) => s + Number(r.total_amount || 0), 0),
         paid: rows.reduce((s, r) => s + Number(r.paid_amount || 0), 0),
         balance: rows.reduce((s, r) => s + Number(r.balance_amount || 0), 0),
+        consultation: rows.reduce((s, r) => s + Number(r.consultation_charge || 0), 0),
+        procedure: rows.reduce((s, r) => s + Number(r.procedure_charge || 0), 0),
       };
     });
   }, [salesData, departmentFilter, doctorNames]);
@@ -432,8 +445,10 @@ function HistoricalSalesReport() {
         amount: acc.amount + Number(item.total_amount || 0),
         paid: acc.paid + Number(item.paid_amount || 0),
         balance: acc.balance + Number(item.balance_amount || 0),
+        consultation: acc.consultation + Number(item.consultation_charge || 0),
+        procedure: acc.procedure + Number(item.procedure_charge || 0),
       }),
-      { patients: 0, bills: 0, amount: 0, paid: 0, balance: 0 }
+      { patients: 0, bills: 0, amount: 0, paid: 0, balance: 0, consultation: 0, procedure: 0 }
     );
   }, [opdSalesList]);
 
@@ -445,8 +460,10 @@ function HistoricalSalesReport() {
         amount: acc.amount + Number(item.total_amount || 0),
         paid: acc.paid + Number(item.paid_amount || 0),
         balance: acc.balance + Number(item.balance_amount || 0),
+        consultation: acc.consultation + Number(item.consultation_charge || 0),
+        procedure: acc.procedure + Number(item.procedure_charge || 0),
       }),
-      { patients: 0, bills: 0, amount: 0, paid: 0, balance: 0 }
+      { patients: 0, bills: 0, amount: 0, paid: 0, balance: 0, consultation: 0, procedure: 0 }
     );
   }, [ipdSalesList]);
 
@@ -456,6 +473,8 @@ function HistoricalSalesReport() {
     totalAmount: opdStats.amount + ipdStats.amount,
     paidAmount: opdStats.paid + ipdStats.paid,
     balanceAmount: opdStats.balance + ipdStats.balance,
+    consultationCharge: opdStats.consultation + ipdStats.consultation,
+    procedureCharge: opdStats.procedure + ipdStats.procedure,
   }), [opdStats, ipdStats]);
 
   // Filtered patients for display according to department, doctor, and search
@@ -768,6 +787,14 @@ function HistoricalSalesReport() {
               </p>
             </div>
             <div>
+              <span className="text-slate-500 text-[11px]">Consultation Charges:</span>
+              <p className="font-bold text-slate-800">₹{opdStats.consultation.toFixed(2)}</p>
+            </div>
+            <div>
+              <span className="text-slate-500 text-[11px]">Procedure Charges:</span>
+              <p className="font-bold text-slate-800">₹{opdStats.procedure.toFixed(2)}</p>
+            </div>
+            <div>
               <span className="text-slate-500 text-[11px]">Patients:</span>
               <p className="font-bold text-slate-800">{opdStats.patients} patients</p>
             </div>
@@ -1025,6 +1052,12 @@ function HistoricalSalesReport() {
                     Bills / Stays
                   </th>
                   <th className="px-4 py-3 text-right text-xs font-bold text-slate-600 uppercase tracking-wider">
+                    Consult (₹)
+                  </th>
+                  <th className="px-4 py-3 text-right text-xs font-bold text-slate-600 uppercase tracking-wider">
+                    Procedures (₹)
+                  </th>
+                  <th className="px-4 py-3 text-right text-xs font-bold text-slate-600 uppercase tracking-wider">
                     Total Amount (₹)
                   </th>
                   <th className="px-4 py-3 text-right text-xs font-bold text-slate-600 uppercase tracking-wider">
@@ -1094,6 +1127,14 @@ function HistoricalSalesReport() {
 
                     <td className="px-4 py-3.5 whitespace-nowrap text-center text-xs font-bold text-slate-700">
                       {row.total_bills}
+                    </td>
+
+                    <td className="px-4 py-3.5 whitespace-nowrap text-right font-semibold text-slate-700 tabular-nums">
+                      ₹{Number(row.consultation_charge || 0).toFixed(2)}
+                    </td>
+
+                    <td className="px-4 py-3.5 whitespace-nowrap text-right font-semibold text-slate-700 tabular-nums">
+                      ₹{Number(row.procedure_charge || 0).toFixed(2)}
                     </td>
 
                     <td className="px-4 py-3.5 whitespace-nowrap text-right font-bold text-slate-900">
